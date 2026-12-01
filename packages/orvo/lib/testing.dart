@@ -4,13 +4,6 @@
 library;
 
 export 'core.dart';
-export 'src/core/lifecycle.dart'
-    show
-        AppLifecycle,
-        LifecycleController,
-        LifecycleHook,
-        LifecycleTransition,
-        RawLifecycleState;
 export 'src/core/observer.dart'
     show
         Cause,

@@ -66,12 +66,12 @@ Amaç: API'yi gerçek bir uygulamada sınamak.
 | P3 ✅ | AsyncValue | Sealed `AsyncValue` (ADR-0008), async türetilmiş node, generation sayacı ve `CancelSignal` (ADR-0010), önceki veriyi koruma (INV-30) | INV-22, INV-30, INV-31 testleri; yarış durumu senaryoları |
 | P4 ✅ | Action | Concurrency politikaları: drop, restart, queue, debounce (ADR-0010) | Her politika için senaryo testi; bloc'un `restartable` sınırlamasıyla karşılaştırma |
 | P5 ✅ | Test kiti | `testing.dart`: bağımlılıksız; container, override, sahte saat, scheduler pump, yaşam döngüsü simülasyonu | Kendi testleri; dart2js'te de çalışıyor |
-| P6 | Dogfood | Örnek uygulama ve E2E testleri public API ile; liste, async ve action senaryoları | E2E testleri 7 hedefte yeşil |
+| P6 ✅ | Dogfood | Örnek uygulama ve E2E testleri public API ile; liste, async ve action senaryoları | E2E testleri 7 hedefte yeşil |
 
 Çıkış kriterleri:
-- [ ] Gerçek bir üretim uygulamasında en az bir modül bu paketle çalışıyor
+- [ ] Gerçek bir üretim uygulamasında en az bir modül bu paketle çalışıyor *(kullanıcının uygulaması gerekiyor; örnek uygulama bunun yerini tutmaz)*
 - [ ] Dogfood sırasında bulunan her API sorunu ya bir ADR ile çözülmüş ya da bilinçli olarak 1.1'e ertelenmiş
-- [ ] Örnek uygulama (`example/`) liste, async, action ve arka plana alma senaryolarını kapsıyor
+- [x] Örnek uygulama (`example/`) liste, async, action ve arka plana alma senaryolarını kapsıyor (not uygulaması, yalnızca public API)
 
 ## 1.0: Lansman
 
@@ -84,7 +84,7 @@ Amaç: bir state management paketi olarak yayınlamak.
 - provider/riverpod/bloc'tan geçiş rehberi ve `orvo-migrate` skill'i
 
 Çıkış kriterleri:
-- [ ] pub.dev'de 160/160 ve `is:wasm-ready` (`pana` CI'da)
+- [ ] pub.dev'de 160/160 ve `is:wasm-ready` (`pana` CI'da). *01.12.2026: yerelde pana 0.23.19 ile 160/160 ve WASM-ready; CI işi eklendi. Yayın sonrası pub.dev'de doğrulanacak.*
 - [ ] Release entegrasyon testleri Android, iOS, macOS, Windows, Linux ve Chrome/Safari/Firefox'ta yeşil (Safari ve Firefox'ta Wasm derlemesi varsayılan olarak JS'e düşer; iki yol da test edilir)
 - [ ] Public API'nin %100'ü belgeli; README ve skill dosyalarındaki her kod bloğu CI'da derleniyor
 - [ ] Her `OV0xx` hata kodunun bir doküman sayfası var

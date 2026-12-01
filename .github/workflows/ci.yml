@@ -127,3 +127,25 @@ jobs:
       - name: Behavior table
         working-directory: packages/orvo_benchmarks
         run: dart run bin/correctness.dart
+
+  pana:
+    # pub.dev score (target 160/160) and Wasm readiness of packages/orvo.
+    # pana scores a standalone package, so the workspace settings are
+    # removed from a copy first.
+    name: pana (pub.dev score)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: dart pub global activate pana
+      - name: Score a standalone copy
+        run: |
+          mkdir -p /tmp/pana && cp -r packages/orvo /tmp/pana/orvo
+          cd /tmp/pana/orvo
+          sed -i '/^resolution: workspace$/d; /^publish_to: none$/d' pubspec.yaml
+          sed -i '/^resolution: workspace$/d' example/pubspec.yaml
+          dart pub global run pana --no-warning --exit-code-threshold 0 . | tee pana.txt
+          grep -q 'WASM-ready' pana.txt

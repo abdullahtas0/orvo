@@ -41,3 +41,11 @@ export 'src/core/errors.dart'
         MissingScopeError,
         OrvoError,
         WriteDuringComputeError;
+export 'src/core/lifecycle.dart'
+    show
+        AppLifecycle,
+        LifecycleController,
+        LifecycleHook,
+        LifecycleHookErrors,
+        LifecycleTransition,
+        RawLifecycleState;
