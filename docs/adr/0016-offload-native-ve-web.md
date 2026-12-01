@@ -16,7 +16,7 @@
   - web (JS ve Wasm) → ana thread'de çalıştırma. Debug modda gözlemci API'sine bir "web'de offload edilemedi" olayı düşer (süreyle birlikte), böylece DevTools'ta görünür.
 - Kullanıcı platform ayrımı yapmaz. Aynı kod her hedefte derlenir ve çalışır.
 - **State isolate'ler arasında paylaşılmaz.** Graf ana isolate'te yaşar, isolate'e yalnızca saf hesaplama gider.
-- Offload edilen fonksiyon top-level veya static olmalı. Gönderilemeyen nesneleri yakalayan closure'lar runtime'da patlar. Bunu `vega_lint`'te bir kural yakalar.
+- Offload edilen fonksiyon top-level veya static olmalı. Gönderilemeyen nesneleri yakalayan closure'lar runtime'da patlar. Bunu `orvo_lint`'te bir kural yakalar.
 - Web Worker desteği 2.x'te, ancak talep ve olgun bir Dart çözümü varsa.
 
 ## Sonuçlar
@@ -28,4 +28,4 @@
 - Faz 0: `Offloader` arayüzü, native ve web uygulamaları, testler
 - 1.1: query decode
 - 1.2: persist codec, collection dönüşümleri
-- 1.x: `vega_lint` closure kuralı
+- 1.x: `orvo_lint` closure kuralı

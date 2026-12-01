@@ -54,7 +54,7 @@ Amaç: bir state management paketi olarak yayınlamak.
 - [ ] pub.dev'de 160/160 ve `is:wasm-ready` (`pana` CI'da)
 - [ ] Release entegrasyon testleri Android, iOS, macOS, Windows, Linux ve Chrome/Safari/Firefox'ta yeşil (Safari ve Firefox'ta Wasm derlemesi varsayılan olarak JS'e düşer; iki yol da test edilir)
 - [ ] Public API'nin %100'ü belgeli; README ve skill dosyalarındaki her kod bloğu CI'da derleniyor
-- [ ] Her `VG0xx` hata kodunun bir doküman sayfası var
+- [ ] Her `OV0xx` hata kodunun bir doküman sayfası var
 - [ ] VISION'daki her "daha iyi" iddiası bir benchmark ya da senaryo testine bağlı
 
 ## 1.x: Platform genişlemesi
@@ -63,7 +63,7 @@ Her modül opsiyonel bir import yolunda gelir. Her biri için rakip paketle kar�
 
 | Sürüm adayı | Modül | Kapsam |
 |---|---|---|
-| 1.1 | `vega_lint` | 2–3 kritik kural (ör. callback içinde `watch`), analyzer plugin |
+| 1.1 | `orvo_lint` | 2–3 kritik kural (ör. callback içinde `watch`), analyzer plugin |
 | 1.1 | `query.dart` | staleTime/cacheTime, stale-while-revalidate, istek birleştirme, dönüşte ve bağlantı gelince tazeleme, retry/backoff, isteğe bağlı decode offload |
 | 1.2 | `collection.dart` | Sayfalama, sonsuz liste, optimistic update |
 | 1.2 | `persist.dart` | `Codec` + `PersistKey` ([ADR-0011](adr/0011-persistence-codec.md)), offline kuyruk |

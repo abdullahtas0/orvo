@@ -34,7 +34,7 @@ Bu repo, Flutter için bir state management paketi (`orvo`) ve onun üzerine kur
 - Yaşam döngüsünde kaydetme `hidden`'a bağlanır, `paused`/`detached`'a değil (bunlar web ve masaüstünde gelmez).
 - Conditional import'ta `dart.library.html` kullanılmaz (dart2wasm'de false); `dart.library.io` / `dart.library.js_interop` kullanılır.
 - Codegen ve reflection yok ([ADR-0003](docs/adr/0003-codegen-yok.md)).
-- Analyzer'a bağlı her şey `vega_lint` paketinde durur, ana pakette asla durmaz.
+- Analyzer'a bağlı her şey `orvo_lint` paketinde durur, ana pakette asla durmaz.
 
 ## Ortam
 
