@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Bu repo, Flutter için bir state management paketi (çalışma adı `nova_state`) ve onun üzerine kurulacak durum platformu. AI ile birlikte sıfırdan yazılıyor. Bu dosya her AI oturumunun uyması gereken kuralları içerir.
+Bu repo, Flutter için bir state management paketi (`vega`) ve onun üzerine kurulacak durum platformu. AI ile birlikte sıfırdan yazılıyor. Bu dosya her AI oturumunun uyması gereken kuralları içerir.
 
 ## Hesap ve kimlik (kesin kural)
 
@@ -30,7 +30,7 @@ Bu repo, Flutter için bir state management paketi (çalışma adı `nova_state`
 - Hiçbir public import yolu `dart:io` veya `dart:isolate`'i koşulsuz import etmez. Web ve Wasm her zaman çalışmalı.
 - Ana paketin runtime bağımlılıkları yalnızca Flutter SDK, `meta` ve `collection`. Yeni bağımlılık ADR gerektirir.
 - Codegen ve reflection yok ([ADR-0003](docs/adr/0003-codegen-yok.md)).
-- Analyzer'a bağlı her şey `nova_state_lint` paketinde durur, ana pakette asla durmaz.
+- Analyzer'a bağlı her şey `vega_lint` paketinde durur, ana pakette asla durmaz.
 
 ## Ortam
 
