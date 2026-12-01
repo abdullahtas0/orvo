@@ -109,6 +109,9 @@ final class EventData {
     this.version,
     this.causeWriteId,
     this.causeNodeId,
+    this.causedBy,
+    this.writerId,
+    this.writerLabel,
     this.changed,
     this.micros,
     this.error,
@@ -118,6 +121,7 @@ final class EventData {
   factory EventData.fromJson(Map<String, Object?> json) {
     final node = json['node'] as Map<String, Object?>?;
     final cause = json['cause'] as Map<String, Object?>?;
+    final writer = json['writer'] as Map<String, Object?>?;
     return EventData(
       container: json['c']! as int,
       type: json['t']! as String,
@@ -130,6 +134,9 @@ final class EventData {
       version: json['version'] as int?,
       causeWriteId: cause?['writeId'] as int?,
       causeNodeId: cause?['changed'] as int?,
+      causedBy: json['causedBy'] as int?,
+      writerId: writer?['id'] as int?,
+      writerLabel: writer?['label'] as String?,
       changed: json['changed'] as bool?,
       micros: json['us'] as int?,
       error: json['error'] as String?,
@@ -159,6 +166,13 @@ final class EventData {
   final int? causeWriteId;
   final int? causeNodeId;
 
+  /// For `written` by an effect: the write that scheduled the effect's run
+  /// (null for its first run), and the effect. The write may come after an
+  /// `await` in work the run started.
+  final int? causedBy;
+  final int? writerId;
+  final String? writerLabel;
+
   /// For `computed`: whether the result differed.
   final bool? changed;
 
@@ -172,7 +186,9 @@ final class EventData {
   /// One line describing the event, for the timeline.
   String get summary => switch (type) {
     'created' => 'created',
-    'written' => 'written: ${value ?? ''} (write #$writeId)',
+    'written' =>
+      'written: ${value ?? ''} (write #$writeId'
+          '${writerLabel == null ? '' : ', by $writerLabel'})',
     'changed' => 'changed to ${value ?? ''} (v$version)',
     'computed' =>
       'computed${changed == true ? '' : ', unchanged'} in $micros µs',
@@ -246,26 +262,41 @@ List<EventData> causeChain(EventData event, List<EventData> events) {
   var current = event;
   final seen = <EventData>{event};
   while (true) {
-    if (current.type == 'written') break;
-    final writeId = current.causeWriteId;
-    if (writeId == null) break;
-    // A derived node or effect points at the dependency that changed; a
-    // source's own change (committed when first read) points at its write.
-    final nodeId = current.causeNodeId ?? current.nodeId;
-    final index = events.indexOf(current);
-    EventData? previous;
-    for (var i = (index < 0 ? events.length : index) - 1; i >= 0; i--) {
-      final e = events[i];
-      if (e.container != event.container || e.nodeId != nodeId) continue;
-      if ((e.type == 'changed' && e.causeWriteId == writeId) ||
-          (e.type == 'written' && e.writeId == writeId)) {
-        previous = e;
-        break;
-      }
-    }
+    final previous = _causeOf(current, event.container, events);
     if (previous == null || !seen.add(previous)) break;
     chain.add(previous);
     current = previous;
   }
   return chain.reversed.toList();
+}
+
+/// The event that directly caused [event], or null.
+EventData? _causeOf(EventData event, int container, List<EventData> events) {
+  final bool Function(EventData) matches;
+  if (event.type == 'written') {
+    // A write made directly has no cause. One made by an effect points at
+    // the effect's run that was scheduled by the same write.
+    final writer = event.writerId;
+    if (writer == null) return null;
+    matches = (e) =>
+        e.type == 'effect' &&
+        e.nodeId == writer &&
+        e.causeWriteId == event.causedBy;
+  } else {
+    final writeId = event.causeWriteId;
+    if (writeId == null) return null;
+    // A derived node or effect points at the dependency that changed; a
+    // source's own change (committed when first read) points at its write.
+    final nodeId = event.causeNodeId ?? event.nodeId;
+    matches = (e) =>
+        e.nodeId == nodeId &&
+        ((e.type == 'changed' && e.causeWriteId == writeId) ||
+            (e.type == 'written' && e.writeId == writeId));
+  }
+  final index = events.indexOf(event);
+  for (var i = (index < 0 ? events.length : index) - 1; i >= 0; i--) {
+    final e = events[i];
+    if (e.container == container && matches(e)) return e;
+  }
+  return null;
 }

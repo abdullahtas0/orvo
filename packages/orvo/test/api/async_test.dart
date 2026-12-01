@@ -217,4 +217,43 @@ void main() {
     expect(calls, ['early', 'late']);
     expect(signal.whenCancelled, completes);
   });
+
+  test('ADR-0015: the result of a load is linked to the write that started '
+      'it, across the await', () async {
+    final events = <GraphEvent>[];
+    final c = OrvoContainer(observer: _Collect(events));
+    addTearDown(c.dispose);
+    final id = state((ref) => 1, name: 'id');
+    final user = asyncDerived((ref) async {
+      final current = ref.watch(id);
+      await Future<void>.delayed(Duration.zero);
+      return 'user $current';
+    }, name: 'user');
+    c.read(user);
+    await settle();
+    await settle();
+    events.clear();
+
+    c.set(id.to(2));
+    await settle();
+    await settle();
+
+    final writes = events.whereType<SourceWritten>().toList();
+    final idWrite = writes.firstWhere((w) => w.node!.label == 'id');
+    final userWrites = writes.where((w) => w.node!.label == 'user').toList();
+    // Loading (inside the run) and data (after the await).
+    expect(userWrites, hasLength(2));
+    for (final w in userWrites) {
+      expect(w.causedBy, idWrite.writeId);
+      expect(w.writer?.label, 'async(user)');
+    }
+  });
+}
+
+final class _Collect implements GraphObserver {
+  _Collect(this.events);
+  final List<GraphEvent> events;
+
+  @override
+  void onEvent(GraphEvent event) => events.add(event);
 }

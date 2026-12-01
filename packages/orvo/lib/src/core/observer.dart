@@ -96,13 +96,27 @@ final class NodeCreated extends GraphEvent {
 /// it (ADR-0018); [NodeChanged] reports a committed change.
 final class SourceWritten extends GraphEvent {
   /// Creates the event.
-  const SourceWritten(NodeRef super.node, this.writeId, this.value);
+  const SourceWritten(
+    NodeRef super.node,
+    this.writeId,
+    this.value, {
+    this.causedBy,
+    this.writer,
+  });
 
   /// Increases with every write in the graph.
   final int writeId;
 
   /// Summary of the written value.
   final String value;
+
+  /// The write that led to this one, or null: set when an effect makes this
+  /// write, during its run or later in async work the run started. It is the
+  /// write that scheduled that run ([EffectRan.cause]); null for a first run.
+  final int? causedBy;
+
+  /// The effect that made this write, or null for a write made directly.
+  final NodeRef? writer;
 }
 
 /// A node's value changed and its version increased.

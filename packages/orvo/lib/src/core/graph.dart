@@ -90,6 +90,30 @@ final class Graph {
     _pendingCount++;
   }
 
+  /// The effect run in progress and the write that scheduled it, while an
+  /// observer is attached; writes record it as their cause (ADR-0015).
+  WriteContext? _writeContext;
+
+  /// What a write made now would record as its cause: the effect running and
+  /// the write that scheduled it. Null outside effect runs and when no
+  /// observer is attached (nothing is allocated then).
+  ///
+  /// Async work started by an effect captures this before its first `await`
+  /// and writes its result inside [runWithWriteContext], so the result is
+  /// linked to the change that started the work.
+  WriteContext? get currentWriteContext => _writeContext;
+
+  /// Runs [body] with [context] as the cause of the writes it makes.
+  T runWithWriteContext<T>(WriteContext? context, T Function() body) {
+    final previous = _writeContext;
+    _writeContext = context;
+    try {
+      return body();
+    } finally {
+      _writeContext = previous;
+    }
+  }
+
   /// Torn off once: a fresh tear-off on every flush request allocates.
   late final void Function() _scheduledFlush = _runScheduledFlush;
 
@@ -253,6 +277,19 @@ final class Graph {
 
   String _describe(bool sensitive, Object? value) =>
       sensitive ? redactedValue : describeValue(value);
+}
+
+/// The cause recorded by writes an effect makes: the effect, and the write
+/// that scheduled its run (null for a first run). See
+/// [Graph.currentWriteContext].
+final class WriteContext {
+  WriteContext._(this.writeId, this.writer);
+
+  /// The write that scheduled the effect's run, or null for a first run.
+  final int? writeId;
+
+  /// The effect that is writing.
+  final EffectNode writer;
 }
 
 /// Takes a snapshot of every node and effect reachable from [roots]
@@ -544,9 +581,19 @@ final class SourceNode<T> extends Node<T> {
     _hasPending = true;
     final writeId = _lastWriteId = ++graph._writeCounter;
     graph._currentWriteId = writeId;
-    graph.observer?.onEvent(
-      SourceWritten(ref, writeId, graph._describe(sensitive, next)),
-    );
+    final observer = graph.observer;
+    if (observer != null) {
+      final context = graph._writeContext;
+      observer.onEvent(
+        SourceWritten(
+          ref,
+          writeId,
+          graph._describe(sensitive, next),
+          causedBy: context?.writeId,
+          writer: context?.writer.ref,
+        ),
+      );
+    }
     graph._globalVersion++;
     final observers = _observers;
     // Unobserved: nothing to mark and nothing can have been queued (F0.8).
@@ -1051,12 +1098,21 @@ final class EffectNode with _Computation {
     final observer = _graph.observer;
     final stopwatch = observer == null ? null : (Stopwatch()..start());
     final writesBefore = _graph._writeCounter;
+    final previousContext = _graph._writeContext;
+    if (observer != null) {
+      // A first run has no cause (its write id is still 0).
+      _graph._writeContext = WriteContext._(
+        _causeWriteId == 0 ? null : _causeWriteId,
+        this,
+      );
+    }
     try {
       _track(_run);
     } on Object catch (error, stack) {
       observer?.onEvent(ComputationFailed(ref, error, stack));
       rethrow;
     } finally {
+      _graph._writeContext = previousContext;
       observer?.onEvent(
         EffectRan(ref, _cause(changedDependency), stopwatch!.elapsed),
       );

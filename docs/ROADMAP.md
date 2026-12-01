@@ -84,7 +84,7 @@ Amaç: bir state management paketi olarak yayınlamak.
 
 İçerik:
 - Faz 0 ve 0.x'in tamamı, API dondurulmuş
-- DevTools uzantısı: canlı bağımlılık grafı, node değerleri, olay zaman çizelgesi ✅ *(02.12.2026: `extension/devtools`, kaynak `packages/orvo_devtools_extension`. Gerçek DevTools'ta macOS örnek uygulamasıyla elle doğrulandı; protokol gerçek VM service üzerinden test ediliyor. Eksik: `await` sonrasında yazılan sonuçların nedeni, yüklemeyi başlatan değişikliğe bağlanmıyor.)*
+- DevTools uzantısı: canlı bağımlılık grafı, node değerleri, olay zaman çizelgesi ✅ *(02.12.2026: `extension/devtools`, kaynak `packages/orvo_devtools_extension`. Gerçek DevTools'ta macOS örnek uygulamasıyla elle doğrulandı; protokol gerçek VM service üzerinden test ediliyor. Async yüklemelerin `await` sonrasında yazdığı sonuçlar da yüklemeyi başlatan değişikliğe bağlanıyor.)*
 - README (ilk 10 dakika), dartdoc, hata kodu sayfaları, agent skill dosyaları, `llms.txt`
 - provider/riverpod/bloc'tan geçiş rehberi ve `orvo-migrate` skill'i
 

@@ -222,4 +222,73 @@ void main() {
       });
     });
   });
+
+  group('ADR-0015: writes made because of other writes', () {
+    test('a write made by an effect records the write that ran it', () {
+      final graph = Graph(observer: recorder);
+      final query = graph.source('', label: 'query');
+      final results = graph.source(0, label: 'results');
+      final effect = graph.effect(
+        () => results.value = query.value.length,
+        label: 'search',
+      );
+      recorder.clear();
+
+      query.value = 'abc';
+
+      final writes = recorder.of<SourceWritten>();
+      expect(writes.map((w) => w.node!.label), ['query', 'results']);
+      expect(writes[0].causedBy, isNull);
+      expect(writes[0].writer, isNull);
+      expect(writes[1].causedBy, writes[0].writeId);
+      expect(writes[1].writer, effect.ref);
+    });
+
+    test("an effect's first run is caused by no write", () {
+      final graph = Graph(observer: recorder);
+      final results = graph.source(0, label: 'results');
+      final effect = graph.effect(() => results.value = 1, label: 'init');
+
+      final write = recorder.of<SourceWritten>().single;
+      expect(write.causedBy, isNull);
+      expect(write.writer, effect.ref);
+    });
+
+    test('a write after an await is attributed through the context the '
+        'effect captured', () {
+      final graph = Graph(observer: recorder);
+      final id = graph.source(1, label: 'id');
+      final user = graph.source('', label: 'user');
+      WriteContext? captured;
+      final effect = graph.effect(() {
+        id.value;
+        captured = graph.currentWriteContext;
+      }, label: 'load');
+      id.value = 2;
+      final trigger = recorder.of<SourceWritten>().last;
+      recorder.clear();
+
+      // Later, outside the run: the result is written with that context.
+      graph.runWithWriteContext(captured, () => user.value = 'user 2');
+
+      final write = recorder.of<SourceWritten>().single;
+      expect(write.causedBy, trigger.writeId);
+      expect(write.writer, effect.ref);
+      // The context ends with the body.
+      user.value = 'later';
+      expect(recorder.of<SourceWritten>().last.causedBy, isNull);
+    });
+
+    test('without an observer no context is captured', () {
+      final graph = Graph();
+      final a = graph.source(0);
+      WriteContext? captured;
+      graph.effect(() {
+        a.value;
+        captured = graph.currentWriteContext;
+      });
+      a.value = 1;
+      expect(captured, isNull);
+    });
+  });
 }
