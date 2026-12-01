@@ -464,6 +464,15 @@ final class SourceNode<T> extends Node<T> {
     return _value;
   }
 
+  @override
+  T peek() {
+    // Nothing is tracked here, so the active computation need not be
+    // cleared (F0.8: avoids a try/finally on every untracked read).
+    _checkNotDisposed();
+    _refresh();
+    return _value;
+  }
+
   /// Writes a new value. Does nothing if it equals the current value.
   set value(T next) {
     _checkNotDisposed();
@@ -484,13 +493,15 @@ final class SourceNode<T> extends Node<T> {
       SourceWritten(ref, writeId, graph._describe(sensitive, next)),
     );
     graph._globalVersion++;
+    final observers = _observers;
+    // Unobserved: nothing to mark and nothing can have been queued (F0.8).
+    if (observers.isEmpty) return;
     graph._batchDepth++;
     try {
       // Observers re-validate by version, so a write that is undone before
       // they look is not treated as a change.
       // Marking never subscribes or unsubscribes, so the list cannot change
       // while it is iterated.
-      final observers = _observers;
       for (var i = 0; i < observers.length; i++) {
         observers[i]._mark(_State.check);
       }
@@ -696,6 +707,15 @@ final class DerivedNode<T> extends Node<T> with _Computation {
   T get value {
     _updateIfNeeded();
     graph._track(this);
+    if (_error != null) Error.throwWithStackTrace(_error!, _errorStack!);
+    return _value as T;
+  }
+
+  @override
+  T peek() {
+    // See SourceNode.peek: validation and recomputation manage the active
+    // computation themselves; this read itself is not tracked.
+    _updateIfNeeded();
     if (_error != null) Error.throwWithStackTrace(_error!, _errorStack!);
     return _value as T;
   }
