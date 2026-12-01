@@ -70,7 +70,8 @@ final class Graph {
   /// Derived nodes currently computing, outermost first. Used for cycle paths.
   final List<DerivedNode<Object?>> _computingStack = [];
 
-  final List<EffectNode> _pending = [];
+  /// Effects and watchers waiting for the next flush.
+  final List<_Computation> _pending = [];
 
   /// Creates a writable node.
   ///
@@ -109,6 +110,14 @@ final class Graph {
     }
     return effect;
   }
+
+  /// Creates a watcher: it records what a body reads when you call
+  /// [WatcherNode.track], and calls [onInvalidate] once (through the
+  /// scheduler) when one of those nodes changes. It stays silent until
+  /// tracked again. Widgets use this: invalidation marks them for rebuild,
+  /// and the rebuild tracks again.
+  WatcherNode watcher(void Function() onInvalidate, {String? label}) =>
+      WatcherNode._(this, onInvalidate, label);
 
   /// Runs [fn] and defers effects until it returns. Batches nest.
   T batch<T>(T Function() fn) {
@@ -174,7 +183,7 @@ final class Graph {
           errors.add((EffectLoopError(maxFlushPasses), StackTrace.current));
           break;
         }
-        final batch = List<EffectNode>.of(_pending);
+        final batch = List<_Computation>.of(_pending);
         _pending.clear();
         for (final effect in batch) {
           // One failing effect must not stop the others (INV-12).
@@ -414,6 +423,9 @@ mixin _Computation {
   bool get _isSubscribed;
 
   void _mark(_State state);
+
+  /// Called by the flush for queued computations (effects and watchers).
+  void _runIfNeeded() {}
 
   void _addDependency(Node<Object?> node) {
     if (!_diverged) {
@@ -748,6 +760,7 @@ final class EffectNode with _Computation {
     }
   }
 
+  @override
   void _runIfNeeded() {
     if (_disposed) return;
     try {
@@ -789,6 +802,96 @@ final class EffectNode with _Computation {
 
   /// Stops the effect and unsubscribes it from everything it read. It never
   /// runs again (INV-20).
+  void dispose() {
+    if (_disposed) return;
+    for (final dep in _deps) {
+      _unsubscribeFrom(dep);
+    }
+    _deps = const [];
+    _depVersions = const [];
+    _disposed = true;
+    _graph.observer?.onEvent(NodeDisposed(ref));
+  }
+}
+
+/// Tracks what an external body reads and reports, once, when any of it
+/// changes. See [Graph.watcher].
+final class WatcherNode with _Computation {
+  WatcherNode._(this._graph, this._onInvalidate, String? label)
+    : _label = label,
+      id = _graph._nextId() {
+    // Not clean until first tracked: marks are ignored before that.
+    _state = _State.dirty;
+    _graph.observer?.onEvent(NodeCreated(ref));
+  }
+
+  @override
+  final Graph _graph;
+
+  /// Graph-unique id.
+  final int id;
+
+  final String? _label;
+  final void Function() _onInvalidate;
+  bool _disposed = false;
+
+  @override
+  String get label => _label ?? 'watcher#$id';
+
+  /// A reference to this watcher for events.
+  NodeRef get ref => NodeRef(id, label, 'watcher');
+
+  /// Whether [dispose] has been called.
+  bool get isDisposed => _disposed;
+
+  /// Number of times [_onInvalidate] has been called. For tests.
+  int invalidationCount = 0;
+
+  @override
+  bool get _isSubscribed => !_disposed;
+
+  /// The nodes read by the last [track], in read order.
+  List<Node<Object?>> get dependencies => List.unmodifiable(_deps);
+
+  /// Runs [body], recording the nodes it reads as this watcher's
+  /// dependencies (replacing the previous ones), and re-arms invalidation.
+  T track<T>(T Function() body) {
+    if (_disposed) throw DisposedNodeError(label);
+    _state = _State.clean;
+    final result = _track(body);
+    // A node read during the body may have changed during the body. The
+    // write could not schedule this watcher (it was not subscribed yet), so
+    // queue it and ask for a flush here.
+    if (!_disposed && _changedDependency() != null) {
+      _mark(_State.dirty);
+      _graph._requestFlush();
+    }
+    return result;
+  }
+
+  @override
+  void _mark(_State state) {
+    if (_disposed || _state != _State.clean) return;
+    _state = state;
+    _causeWriteId = _graph._currentWriteId;
+    _graph._pending.add(this);
+  }
+
+  @override
+  void _runIfNeeded() {
+    if (_disposed || _state == _State.clean) return;
+    // A write that was undone before the flush is not a change.
+    if (_state == _State.check && _changedDependency() == null) {
+      _state = _State.clean;
+      return;
+    }
+    // Stays non-clean until tracked again, so it reports only once.
+    _state = _State.dirty;
+    invalidationCount++;
+    _onInvalidate();
+  }
+
+  /// Unsubscribes from everything. It never reports again.
   void dispose() {
     if (_disposed) return;
     for (final dep in _deps) {

@@ -57,6 +57,17 @@ Amaç: API'yi gerçek bir uygulamada sınamak.
 - Uygulama yaşam döngüsü farkındalığı: arka planda duraklatma, dönüşte tazeleme
 - `testing.dart` (bağımlılıksız; `flutter_test` import etmez, ayrı test paketi yok): override, sahte saat, scheduler pump, yaşam döngüsü simülasyonu
 
+### Faz 0.x iş paketleri
+
+| # | Paket | İçerik | Bitti sayılır |
+|---|---|---|---|
+| P1 ✅ | Container ve tanımlar | Saf Dart: `state` / `derived` tanımları, `Ref` (`watch`, `read`, `set`), `OrvoContainer` (graf + yaşam döngüsü + scheduler), test ve scope için override; widget'lar için çekirdekte izleyici (build sırasında okunanları izler, değişince haber verir) | Tanımlar bir container'da tembel oluşuyor, override'lar çalışıyor, property testleri public API üzerinden de geçiyor |
+| P2 | Flutter binding | `OrvoScope`, `OrvoBuilder` / `OrvoWidget` ile `ref.watch`; değişince yalnızca ilgili element yeniden çizilir; TickerMode kapalıyken bildirim duraklar; kare süresi benchmark'ı (F0.7'den) | Widget testleri, rebuild sayısı testleri, riverpod ve signals ile karşılaştırmalı rebuild benchmark'ı |
+| P3 | AsyncValue | Sealed `AsyncValue` (ADR-0008), async türetilmiş node, generation sayacı ve `CancelSignal` (ADR-0010), önceki veriyi koruma (INV-30) | INV-22, INV-30, INV-31 testleri; yarış durumu senaryoları |
+| P4 | Action | Concurrency politikaları: drop, restart, queue, debounce (ADR-0010) | Her politika için senaryo testi; bloc'un `restartable` sınırlamasıyla karşılaştırma |
+| P5 | Test kiti | `testing.dart`: bağımlılıksız; container, override, sahte saat, scheduler pump, yaşam döngüsü simülasyonu | Kendi testleri; dart2js'te de çalışıyor |
+| P6 | Dogfood | Örnek uygulama ve E2E testleri public API ile; liste, async ve action senaryoları | E2E testleri 7 hedefte yeşil |
+
 Çıkış kriterleri:
 - [ ] Gerçek bir üretim uygulamasında en az bir modül bu paketle çalışıyor
 - [ ] Dogfood sırasında bulunan her API sorunu ya bir ADR ile çözülmüş ya da bilinçli olarak 1.1'e ertelenmiş
