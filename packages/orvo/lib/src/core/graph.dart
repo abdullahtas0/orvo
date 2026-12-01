@@ -354,8 +354,11 @@ final class SourceNode<T> extends Node<T> {
     try {
       // Observers re-validate by version, so a write that is undone before
       // they look is not treated as a change.
-      for (final observer in List<_Computation>.of(_observers)) {
-        observer._mark(_State.check);
+      // Marking never subscribes or unsubscribes, so the list cannot change
+      // while it is iterated.
+      final observers = _observers;
+      for (var i = 0; i < observers.length; i++) {
+        observers[i]._mark(_State.check);
       }
     } finally {
       graph._batchDepth--;
@@ -378,11 +381,16 @@ mixin _Computation {
 
   List<Node<Object?>> _deps = const [];
   List<int> _depVersions = const [];
+
+  // Tracking state of the current run. A computation usually reads the same
+  // dependencies in the same order as last time; reads are matched against
+  // the previous list position by position, which allocates nothing and
+  // skips resubscribing. Only when a read differs ("diverges") is a new list
+  // built.
+  int _cursor = 0;
+  bool _diverged = false;
   List<Node<Object?>>? _newDeps;
   List<int>? _newDepVersions;
-
-  /// Dependencies recorded in the current run, to keep edges unique.
-  Set<Node<Object?>>? _newDepSet;
   _State _state = _State.dirty;
 
   /// The write whose propagation last marked this computation.
@@ -394,8 +402,26 @@ mixin _Computation {
   void _mark(_State state);
 
   void _addDependency(Node<Object?> node) {
-    if (!_newDepSet!.add(node)) return;
-    _newDeps!.add(node);
+    if (!_diverged) {
+      final cursor = _cursor;
+      if (cursor < _deps.length && identical(_deps[cursor], node)) {
+        _depVersions[cursor] = node._version;
+        _cursor = cursor + 1;
+        return;
+      }
+      // A repeated read of a dependency already matched in this run.
+      for (var i = 0; i < cursor; i++) {
+        if (identical(_deps[i], node)) return;
+      }
+      _diverged = true;
+      _newDeps = _deps.sublist(0, cursor);
+      _newDepVersions = _depVersions.sublist(0, cursor);
+    }
+    final deps = _newDeps!;
+    for (var i = 0; i < deps.length; i++) {
+      if (identical(deps[i], node)) return;
+    }
+    deps.add(node);
     _newDepVersions!.add(node._version);
   }
 
@@ -406,21 +432,31 @@ mixin _Computation {
     // itself throws CycleError before recomputing.
     final graph = _graph;
     final previousActive = graph._active;
-    _newDeps = [];
-    _newDepVersions = [];
-    _newDepSet = Set<Node<Object?>>.identity();
+    _cursor = 0;
+    _diverged = false;
     graph._active = this;
     try {
       return body();
     } finally {
       graph._active = previousActive;
       final oldDeps = _deps;
-      _deps = _newDeps!;
-      _depVersions = _newDepVersions!;
-      _newDeps = null;
-      _newDepVersions = null;
-      _newDepSet = null;
-      if (_isSubscribed) _resubscribe(oldDeps, _deps);
+      if (_diverged) {
+        _deps = _newDeps!;
+        _depVersions = _newDepVersions!;
+        _newDeps = null;
+        _newDepVersions = null;
+        if (_isSubscribed) _resubscribe(oldDeps, _deps);
+      } else if (_cursor < oldDeps.length) {
+        // Same order, but fewer dependencies than last time.
+        _deps = oldDeps.sublist(0, _cursor);
+        _depVersions = _depVersions.sublist(0, _cursor);
+        if (_isSubscribed) {
+          for (var i = _cursor; i < oldDeps.length; i++) {
+            _unsubscribeFrom(oldDeps[i]);
+          }
+        }
+      }
+      // Otherwise the dependencies are exactly the same: nothing to do.
     }
   }
 
@@ -602,8 +638,9 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     if (_state == _State.clean) {
       _state = state;
       _causeWriteId = graph._currentWriteId;
-      for (final observer in List<_Computation>.of(_observers)) {
-        observer._mark(_State.check);
+      final observers = _observers;
+      for (var i = 0; i < observers.length; i++) {
+        observers[i]._mark(_State.check);
       }
     } else if (state == _State.dirty) {
       _state = _State.dirty;

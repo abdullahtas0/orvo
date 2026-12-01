@@ -107,3 +107,23 @@ jobs:
       - run: flutter pub get
       - run: flutter build web --wasm
         working-directory: packages/orvo/example
+
+  benchmarks-correctness:
+    # Adapter checks and the behavior comparison with riverpod and
+    # preact_signals (packages/orvo/benchmark/RESULTS.md). Timing benchmarks
+    # are not run in CI: hosted runners are too noisy for them.
+    name: benchmarks (adapters, behavior table)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Adapter tests
+        working-directory: packages/orvo_benchmarks
+        run: dart test
+      - name: Behavior table
+        working-directory: packages/orvo_benchmarks
+        run: dart run bin/correctness.dart
