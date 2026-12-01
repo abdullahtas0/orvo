@@ -17,6 +17,7 @@
 library;
 
 import 'errors.dart';
+import 'observer.dart';
 import 'scheduler.dart';
 
 /// Decides whether two values are equal. Defaults to `==` (INV-05).
@@ -29,13 +30,34 @@ const int maxFlushPasses = 100;
 
 /// An isolated reactive graph. Nodes from different graphs must not be mixed.
 final class Graph {
-  /// Creates a graph. [scheduler] decides when effects run after writes;
-  /// reads are always current regardless of it.
-  Graph({this.scheduler = const SyncScheduler()});
+  /// Creates a graph.
+  ///
+  /// [scheduler] decides when effects run after writes; reads are always
+  /// current regardless of it. [observer] receives every event (ADR-0015).
+  /// [describeValue] turns values into the text events carry; by default only
+  /// the type is shown, never the content (INV-51).
+  Graph({
+    this.scheduler = const SyncScheduler(),
+    this.observer,
+    this.describeValue = describeTypeOnly,
+  });
 
   /// Decides when pending effects run.
   final FlushScheduler scheduler;
 
+  /// Receives every event, or null. Without an observer each hook costs one
+  /// null check (INV-50).
+  final GraphObserver? observer;
+
+  /// Summarizes values for events.
+  final ValueDescriber describeValue;
+
+  int _writeCounter = 0;
+
+  /// The write being propagated; computations marked during the propagation
+  /// record it as their cause.
+  int _currentWriteId = 0;
+  int _effectRunsInFlush = 0;
   int _globalVersion = 0;
   int _batchDepth = 0;
   int _idCounter = 0;
@@ -51,8 +73,15 @@ final class Graph {
   final List<EffectNode> _pending = [];
 
   /// Creates a writable node.
-  SourceNode<T> source<T>(T initial, {Equality<T>? equals, String? label}) =>
-      SourceNode<T>._(this, initial, equals, label);
+  ///
+  /// Events never show the value of a [sensitive] node, whatever
+  /// [describeValue] does (INV-51).
+  SourceNode<T> source<T>(
+    T initial, {
+    Equality<T>? equals,
+    String? label,
+    bool sensitive = false,
+  }) => SourceNode<T>._(this, initial, equals, label, sensitive);
 
   /// Creates a node computed from other nodes. [compute] runs lazily, on the
   /// first read, and again only when a dependency it read has changed.
@@ -60,7 +89,8 @@ final class Graph {
     T Function() compute, {
     Equality<T>? equals,
     String? label,
-  }) => DerivedNode<T>._(this, compute, equals, label);
+    bool sensitive = false,
+  }) => DerivedNode<T>._(this, compute, equals, label, sensitive);
 
   /// Creates an effect: [run] executes now and again whenever a node it read
   /// has changed. Call [EffectNode.dispose] to stop it.
@@ -71,7 +101,7 @@ final class Graph {
     } else {
       _batchDepth++;
       try {
-        effect._execute();
+        effect._execute(null);
       } finally {
         _batchDepth--;
       }
@@ -128,8 +158,11 @@ final class Graph {
   void _flush() {
     _flushing = true;
     final errors = <(Object, StackTrace)>[];
+    final observer = this.observer;
+    observer?.onEvent(FlushStarted(_pending.length));
+    _effectRunsInFlush = 0;
+    var passes = 0;
     try {
-      var passes = 0;
       while (_pending.isNotEmpty) {
         if (++passes > maxFlushPasses) {
           // Leave the looping effects clean, so a later change can schedule
@@ -154,6 +187,7 @@ final class Graph {
       }
     } finally {
       _flushing = false;
+      observer?.onEvent(FlushFinished(_effectRunsInFlush, passes));
     }
     // Every error is reported, none is dropped (INV-31).
     if (errors.length == 1) {
@@ -162,7 +196,10 @@ final class Graph {
     if (errors.isNotEmpty) throw EffectErrors(errors);
   }
 
-  String _nextLabel(String kind) => '$kind#${++_idCounter}';
+  int _nextId() => ++_idCounter;
+
+  String _describe(bool sensitive, Object? value) =>
+      sensitive ? redactedValue : describeValue(value);
 }
 
 /// Freshness of a computation relative to its dependencies.
@@ -179,14 +216,29 @@ enum _State {
 
 /// A node in the graph whose value can be read.
 sealed class Node<T> {
-  Node._(this.graph, String? label, String kind)
-    : label = label ?? graph._nextLabel(kind);
+  Node._(this.graph, String? label, this.kind, this.sensitive)
+    : id = graph._nextId() {
+    this.label = label ?? '$kind#$id';
+    graph.observer?.onEvent(NodeCreated(ref));
+  }
 
   /// The graph this node belongs to.
   final Graph graph;
 
+  /// Graph-unique id.
+  final int id;
+
+  /// `source` or `derived`.
+  final String kind;
+
+  /// Whether events must never show this node's value (INV-51).
+  final bool sensitive;
+
   /// Name used in error messages and diagnostics.
-  final String label;
+  late final String label;
+
+  /// A reference to this node for events.
+  NodeRef get ref => NodeRef(id, label, kind);
 
   int _version = 0;
   bool _disposed = false;
@@ -231,9 +283,17 @@ sealed class Node<T> {
 
 /// A writable node.
 final class SourceNode<T> extends Node<T> {
-  SourceNode._(Graph graph, this._value, Equality<T>? equals, String? label)
-    : _equals = equals ?? _defaultEquals,
-      super._(graph, label, 'source');
+  SourceNode._(
+    Graph graph,
+    this._value,
+    Equality<T>? equals,
+    String? label,
+    bool sensitive,
+  ) : _equals = equals ?? _defaultEquals,
+      super._(graph, label, 'source', sensitive);
+
+  /// The last write to this source, for causes.
+  int _lastWriteId = 0;
 
   /// The committed value; [version] identifies it.
   T _value;
@@ -255,6 +315,14 @@ final class SourceNode<T> extends Node<T> {
     if (!_equals(_value, next)) {
       _value = next;
       _version++;
+      graph.observer?.onEvent(
+        NodeChanged(
+          ref,
+          _version,
+          graph._describe(sensitive, next),
+          Cause(writeId: _lastWriteId),
+        ),
+      );
     }
   }
 
@@ -276,6 +344,11 @@ final class SourceNode<T> extends Node<T> {
     if (!_hasPending && _equals(_value, next)) return;
     _pending = next;
     _hasPending = true;
+    final writeId = _lastWriteId = ++graph._writeCounter;
+    graph._currentWriteId = writeId;
+    graph.observer?.onEvent(
+      SourceWritten(ref, writeId, graph._describe(sensitive, next)),
+    );
     graph._globalVersion++;
     graph._batchDepth++;
     try {
@@ -292,7 +365,9 @@ final class SourceNode<T> extends Node<T> {
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
+    graph.observer?.onEvent(NodeDisposed(ref));
   }
 }
 
@@ -309,6 +384,9 @@ mixin _Computation {
   /// Dependencies recorded in the current run, to keep edges unique.
   Set<Node<Object?>>? _newDepSet;
   _State _state = _State.dirty;
+
+  /// The write whose propagation last marked this computation.
+  int _causeWriteId = 0;
 
   /// Whether this computation is subscribed to its dependencies.
   bool get _isSubscribed;
@@ -370,22 +448,32 @@ mixin _Computation {
     }
   }
 
-  /// Re-validates dependencies in read order. Returns true if one changed.
-  bool _dependenciesChanged() {
+  /// Re-validates dependencies in read order. Returns the first one that
+  /// changed, or null.
+  Node<Object?>? _changedDependency() {
     for (var i = 0; i < _deps.length; i++) {
       final dep = _deps[i];
       dep._refresh();
-      if (dep._version != _depVersions[i]) return true;
+      if (dep._version != _depVersions[i]) return dep;
     }
-    return false;
+    return null;
   }
+
+  Cause _cause(Node<Object?>? changed) => changed == null
+      ? Cause.initial
+      : Cause(writeId: _causeWriteId, changedDependency: changed.ref);
 }
 
 /// A node computed from other nodes.
 final class DerivedNode<T> extends Node<T> with _Computation {
-  DerivedNode._(Graph graph, this._compute, Equality<T>? equals, String? label)
-    : _equals = equals ?? _defaultEquals,
-      super._(graph, label, 'derived');
+  DerivedNode._(
+    Graph graph,
+    this._compute,
+    Equality<T>? equals,
+    String? label,
+    bool sensitive,
+  ) : _equals = equals ?? _defaultEquals,
+      super._(graph, label, 'derived', sensitive);
 
   final T Function() _compute;
   final Equality<T> _equals;
@@ -441,8 +529,11 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     _computing = true;
     graph._computingStack.add(this);
     try {
-      if (!_hasValue || _state == _State.dirty || _dependenciesChanged()) {
-        _recompute();
+      if (!_hasValue) {
+        _recompute(null);
+      } else {
+        final changed = _changedDependency();
+        if (changed != null) _recompute(changed);
       }
     } finally {
       graph._computingStack.removeLast();
@@ -452,8 +543,12 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     _seenGlobalVersion = graph._globalVersion;
   }
 
-  void _recompute() {
+  /// Recomputes; [changedDependency] is what made it necessary (null for the
+  /// first computation).
+  void _recompute(Node<Object?>? changedDependency) {
     computeCount++;
+    final observer = graph.observer;
+    final stopwatch = observer == null ? null : (Stopwatch()..start());
     T? next;
     Object? error;
     StackTrace? errorStack;
@@ -463,6 +558,7 @@ final class DerivedNode<T> extends Node<T> with _Computation {
       error = e;
       errorStack = stack;
     }
+    final bool changed;
     if (error != null) {
       // An error is always treated as a change (INV-31: it must be seen).
       _error = error;
@@ -470,21 +566,42 @@ final class DerivedNode<T> extends Node<T> with _Computation {
       _hasValue = true;
       _value = null;
       _version++;
-      return;
+      changed = true;
+    } else {
+      changed =
+          !_hasValue || _error != null || !_equals(_value as T, next as T);
+      _error = null;
+      _errorStack = null;
+      _value = next;
+      _hasValue = true;
+      if (changed) _version++;
     }
-    final changed =
-        !_hasValue || _error != null || !_equals(_value as T, next as T);
-    _error = null;
-    _errorStack = null;
-    _value = next;
-    _hasValue = true;
-    if (changed) _version++;
+    if (observer != null) {
+      final cause = _cause(changedDependency);
+      observer.onEvent(NodeComputed(ref, cause, changed, stopwatch!.elapsed));
+      if (error != null) {
+        observer.onEvent(ComputationFailed(ref, error, errorStack!));
+      }
+      if (changed) {
+        observer.onEvent(
+          NodeChanged(
+            ref,
+            _version,
+            error != null
+                ? '<error: ${error.runtimeType}>'
+                : graph._describe(sensitive, next),
+            cause,
+          ),
+        );
+      }
+    }
   }
 
   @override
   void _mark(_State state) {
     if (_state == _State.clean) {
       _state = state;
+      _causeWriteId = graph._currentWriteId;
       for (final observer in List<_Computation>.of(_observers)) {
         observer._mark(_State.check);
       }
@@ -527,19 +644,28 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     _error = null;
     _hasValue = false;
     _disposed = true;
+    graph.observer?.onEvent(NodeDisposed(ref));
   }
 }
 
 /// A side effect that re-runs when a node it read changes.
 final class EffectNode with _Computation {
-  EffectNode._(this._graph, this._run, String? label)
-    : label = label ?? _graph._nextLabel('effect');
+  EffectNode._(this._graph, this._run, String? label) : id = _graph._nextId() {
+    this.label = label ?? 'effect#$id';
+    _graph.observer?.onEvent(NodeCreated(ref));
+  }
 
   @override
   final Graph _graph;
 
+  /// Graph-unique id.
+  final int id;
+
   @override
-  final String label;
+  late final String label;
+
+  /// A reference to this effect for events.
+  NodeRef get ref => NodeRef(id, label, 'effect');
 
   final void Function() _run;
   bool _disposed = false;
@@ -561,6 +687,7 @@ final class EffectNode with _Computation {
     if (_disposed) return;
     if (_state == _State.clean) {
       _state = state;
+      _causeWriteId = _graph._currentWriteId;
       _graph._pending.add(this);
     } else if (state == _State.dirty) {
       _state = _State.dirty;
@@ -570,8 +697,11 @@ final class EffectNode with _Computation {
   void _runIfNeeded() {
     if (_disposed) return;
     try {
-      if (_state == _State.dirty || _dependenciesChanged()) {
-        _execute();
+      if (_state == _State.dirty) {
+        _execute(null);
+      } else {
+        final changed = _changedDependency();
+        if (changed != null) _execute(changed);
       }
     } finally {
       // Even if validation or the run throws, the effect must be clean, or it
@@ -580,13 +710,27 @@ final class EffectNode with _Computation {
     }
   }
 
-  void _execute() {
+  /// Runs the effect; [changedDependency] is what made it necessary (null for
+  /// the first run or a self-triggered rerun).
+  void _execute(Node<Object?>? changedDependency) {
     runCount++;
+    _graph._effectRunsInFlush++;
     _state = _State.clean;
-    _track(_run);
+    final observer = _graph.observer;
+    final stopwatch = observer == null ? null : (Stopwatch()..start());
+    try {
+      _track(_run);
+    } on Object catch (error, stack) {
+      observer?.onEvent(ComputationFailed(ref, error, stack));
+      rethrow;
+    } finally {
+      observer?.onEvent(
+        EffectRan(ref, _cause(changedDependency), stopwatch!.elapsed),
+      );
+    }
     // The run may have written a node it read (it was not subscribed yet on
     // the first run, so it was not notified). If so, it is already stale.
-    if (!_disposed && _dependenciesChanged()) _mark(_State.dirty);
+    if (!_disposed && _changedDependency() != null) _mark(_State.dirty);
   }
 
   /// Stops the effect and unsubscribes it from everything it read. It never
@@ -599,5 +743,6 @@ final class EffectNode with _Computation {
     _deps = const [];
     _depVersions = const [];
     _disposed = true;
+    _graph.observer?.onEvent(NodeDisposed(ref));
   }
 }
