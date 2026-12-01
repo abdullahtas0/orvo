@@ -521,6 +521,18 @@ mixin _Computation {
     return null;
   }
 
+  /// Appends [node] to the dependencies outside a tracked run (see
+  /// [WatcherNode.extend] and [EffectNode.extend]).
+  void _extendWith(Node<Object?> node) {
+    for (final dep in _deps) {
+      if (identical(dep, node)) return;
+    }
+    node._refresh();
+    _deps = [..._deps, node];
+    _depVersions = [..._depVersions, node._version];
+    if (_isSubscribed) _subscribeTo(node);
+  }
+
   Cause _cause(Node<Object?>? changed) => changed == null
       ? Cause.initial
       : Cause(writeId: _causeWriteId, changedDependency: changed.ref);
@@ -800,6 +812,17 @@ final class EffectNode with _Computation {
     if (!_disposed && _changedDependency() != null) _mark(_State.dirty);
   }
 
+  /// Whether the effect body is running right now (reads are recorded).
+  bool get isTracking => identical(_graph._active, this);
+
+  /// Adds [node] to this effect's dependencies outside its run: for reads
+  /// made after an `await` in work the run started. The next run replaces
+  /// the list as usual.
+  void extend(Node<Object?> node) {
+    if (_disposed || isTracking) return;
+    _extendWith(node);
+  }
+
   /// Stops the effect and unsubscribes it from everything it read. It never
   /// runs again (INV-20).
   void dispose() {
@@ -878,13 +901,7 @@ final class WatcherNode with _Computation {
   /// the list as usual.
   void extend(Node<Object?> node) {
     if (_disposed || isTracking) return;
-    for (final dep in _deps) {
-      if (identical(dep, node)) return;
-    }
-    node._refresh();
-    _deps = [..._deps, node];
-    _depVersions = [..._depVersions, node._version];
-    _subscribeTo(node);
+    _extendWith(node);
   }
 
   @override
