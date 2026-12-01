@@ -85,3 +85,27 @@ dart run --enable-asserts bin/correctness.dart  # asserts on; the table prints,
                                                 # then the process does not exit
 dart compile exe bin/compare.dart -o /tmp/compare && /tmp/compare
 ```
+
+## Memory: 10k sources + 10k derived (F0.7), 2026-12-01
+
+**Method:** each library runs `bin/memory.dart` in its own AOT process (`packages/orvo_benchmarks`). The process builds and reads 10,000 sources and 10,000 derived nodes and keeps them reachable until exit. The maximum resident set size comes from `/usr/bin/time -l`; the `baseline` run, which allocates nothing, is subtracted. There is no portable way to force GC in Dart, so peak RSS per process is used instead of in-process deltas. Three runs each varied by less than 1%. Environment: Apple M1, macOS 27.0.1, Dart 3.14.0.
+
+| Library | Peak RSS | Above baseline (20k nodes) | Per node |
+|---|---|---|---|
+| preact_signals 7.0.0 | 21.0–21.1 MB | +6.2 MB | ~310 B |
+| **orvo** | 24.4–24.8 MB | +9.7 MB | ~485 B |
+| riverpod 3.5.0 | 89.9–90.5 MB | +75 MB | ~3.75 KB |
+
+**Change:** before this measurement, orvo used 30.3 MB (+15.5 MB, ~775 B per node). Two allocations were removed:
+- the default label string built for every node; labels are now built on first use;
+- an empty observer list allocated for every node; it is now allocated on the first observer.
+
+Timing was rechecked afterwards: diamond 108.8 ms, chain 193.6 ms (unchanged); creating 10k + 10k nodes now takes 2.1 ms (was 3.5–8.6 ms).
+
+**Reproduce:**
+
+```
+cd packages/orvo_benchmarks
+dart compile exe bin/memory.dart -o /tmp/memory
+for lib in baseline 0 2 3; do /usr/bin/time -l /tmp/memory $lib; done
+```

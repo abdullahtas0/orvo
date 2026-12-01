@@ -217,8 +217,8 @@ enum _State {
 /// A node in the graph whose value can be read.
 sealed class Node<T> {
   Node._(this.graph, String? label, this.kind, this.sensitive)
-    : id = graph._nextId() {
-    this.label = label ?? '$kind#$id';
+    : _label = label,
+      id = graph._nextId() {
     graph.observer?.onEvent(NodeCreated(ref));
   }
 
@@ -234,8 +234,11 @@ sealed class Node<T> {
   /// Whether events must never show this node's value (INV-51).
   final bool sensitive;
 
-  /// Name used in error messages and diagnostics.
-  late final String label;
+  final String? _label;
+
+  /// Name used in error messages and diagnostics. Built on first use, so
+  /// nodes without an explicit label cost no string until one is needed.
+  String get label => _label ?? '$kind#$id';
 
   /// A reference to this node for events.
   NodeRef get ref => NodeRef(id, label, kind);
@@ -243,7 +246,8 @@ sealed class Node<T> {
   int _version = 0;
   bool _disposed = false;
 
-  final List<_Computation> _observers = [];
+  /// Allocated on the first observer; most nodes never get one.
+  List<_Computation> _observers = const [];
 
   /// Increases each time the value changes.
   int get version {
@@ -272,9 +276,19 @@ sealed class Node<T> {
   /// [DisposedNodeError].
   void dispose();
 
-  void _addObserver(_Computation observer) => _observers.add(observer);
+  void _addObserver(_Computation observer) {
+    if (_observers.isEmpty) {
+      _observers = [observer];
+    } else {
+      _observers.add(observer);
+    }
+  }
 
-  void _removeObserver(_Computation observer) => _observers.remove(observer);
+  void _removeObserver(_Computation observer) {
+    // The initial list is const and would throw on remove.
+    if (_observers.isEmpty) return;
+    _observers.remove(observer);
+  }
 
   void _checkNotDisposed() {
     if (_disposed) throw DisposedNodeError(label);
@@ -687,8 +701,9 @@ final class DerivedNode<T> extends Node<T> with _Computation {
 
 /// A side effect that re-runs when a node it read changes.
 final class EffectNode with _Computation {
-  EffectNode._(this._graph, this._run, String? label) : id = _graph._nextId() {
-    this.label = label ?? 'effect#$id';
+  EffectNode._(this._graph, this._run, String? label)
+    : _label = label,
+      id = _graph._nextId() {
     _graph.observer?.onEvent(NodeCreated(ref));
   }
 
@@ -698,8 +713,10 @@ final class EffectNode with _Computation {
   /// Graph-unique id.
   final int id;
 
+  final String? _label;
+
   @override
-  late final String label;
+  String get label => _label ?? 'effect#$id';
 
   /// A reference to this effect for events.
   NodeRef get ref => NodeRef(id, label, 'effect');
