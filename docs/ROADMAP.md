@@ -1,0 +1,80 @@
+# Yol haritası
+
+Takvim yok. Her faz, çıkış kriterleri karşılandığında biter. Kriterler ölçülebilir olmalı. "Hazır gibi" bir kriter değildir.
+
+## Faz 0: Temel (0.1.x)
+
+Amaç: üzerine her şeyin kurulacağı çekirdeği doğru ve ölçülmüş hâle getirmek. Bu fazda kullanıcıya yönelik API yalnızca test için var.
+
+İçerik:
+- Reaktif graf: node, türetilmiş node, dinamik bağımlılık, glitch'siz yayılım
+- Phase-aware scheduler ([ADR-0007](adr/0007-phase-aware-scheduler.md))
+- Yaşam döngüsü kancaları ([ADR-0012](adr/0012-uygulama-yasam-dongusu-cekirdekte.md))
+- Gözlemci API'si ([ADR-0015](adr/0015-gozlemci-api-cekirdekle-birlikte.md))
+- Benchmark seti ve değişmez testleri
+
+Çıkış kriterleri:
+- [ ] [INVARIANTS.md](INVARIANTS.md) içindeki her kural için en az bir property-based test ve bir senaryo testi var, hepsi yeşil
+- [ ] 5 benchmark (diamond, 10k node heap/GC, rebuild frame timing, cycle, action thrashing) CI'da tekrarlanabilir koşuyor
+- [ ] Aynı benchmark'lar riverpod ve signals ile de yazılmış, sonuçlar `benchmark/RESULTS.md`'de yayınlanmış
+- [ ] `lib/src/core/` Flutter import etmiyor ve bu CI'da kontrol ediliyor
+
+## Faz 0.x: Dogfood
+
+Amaç: API'yi gerçek bir uygulamada sınamak.
+
+İçerik:
+- Kök scope ve context'siz ref ([ADR-0005](adr/0005-hiyerarsik-scope-ve-ref.md))
+- Flutter binding ve `ref.watch` ([ADR-0006](adr/0006-tek-okuma-kurali.md))
+- `AsyncValue` ([ADR-0008](adr/0008-asyncvalue-sealed-4-durum.md)), `watchAll` ([ADR-0009](adr/0009-watchall-semantigi.md))
+- Concurrency politikalı `Action` ve iptal ([ADR-0010](adr/0010-iptal-modeli.md))
+- Uygulama yaşam döngüsü farkındalığı: arka planda duraklatma, dönüşte tazeleme
+- `testing.dart`: override, sahte saat, scheduler pump, yaşam döngüsü simülasyonu
+
+Çıkış kriterleri:
+- [ ] Gerçek bir üretim uygulamasında en az bir modül bu paketle çalışıyor
+- [ ] Dogfood sırasında bulunan her API sorunu ya bir ADR ile çözülmüş ya da bilinçli olarak 1.1'e ertelenmiş
+- [ ] Örnek uygulama (`example/`) liste, async, action ve arka plana alma senaryolarını kapsıyor
+
+## 1.0: Lansman
+
+Amaç: bir state management paketi olarak yayınlamak.
+
+İçerik:
+- Faz 0 ve 0.x'in tamamı, API dondurulmuş
+- DevTools uzantısı: canlı bağımlılık grafı, node değerleri, olay zaman çizelgesi
+- README (ilk 10 dakika), dartdoc, hata kodu sayfaları, agent skill dosyaları, `llms.txt`
+- provider/riverpod/bloc'tan geçiş rehberi ve `orvo-migrate` skill'i
+
+Çıkış kriterleri:
+- [ ] pub.dev'de 160/160 ve `is:wasm-ready` (`pana` CI'da)
+- [ ] Public API'nin %100'ü belgeli; README ve skill dosyalarındaki her kod bloğu CI'da derleniyor
+- [ ] Her `NS0xx` hata kodunun bir doküman sayfası var
+- [ ] VISION'daki her "daha iyi" iddiası bir benchmark ya da senaryo testine bağlı
+
+## 1.x: Platform genişlemesi
+
+Her modül opsiyonel bir import yolunda gelir. Her biri için rakip paketle karşılaştırmalı bir senaryo testi çıkış kriteridir.
+
+| Sürüm adayı | Modül | Kapsam |
+|---|---|---|
+| 1.1 | `orvo_lint` | 2–3 kritik kural (ör. callback içinde `watch`), analyzer plugin |
+| 1.1 | `query.dart` | staleTime/cacheTime, stale-while-revalidate, istek birleştirme, dönüşte ve bağlantı gelince tazeleme, retry/backoff |
+| 1.2 | `collection.dart` | Sayfalama, sonsuz liste, optimistic update |
+| 1.2 | `persist.dart` | `Codec` + `PersistKey` ([ADR-0011](adr/0011-persistence-codec.md)), offline kuyruk |
+| 1.3 | Restoration | Android process death sonrası `RestorationScope` ile durum geri yükleme |
+
+Sıra kuralı: persist, query cache'in üzerine oturduğu için query'den önce gelemez.
+
+## 2.x: Kanıtlanmış ihtiyaçlar
+
+Yalnızca issue/talep kanıtı varsa:
+- Saf Dart çekirdek paketi (`lib/src/core/` olduğu gibi ayrılır)
+- Formlar, router entegrasyonu
+- Kırıcı API düzeltmeleri
+
+## Kapsam dışı (şimdilik)
+
+- **Codemod:** riverpod/bloc'tan güvenilir AST dönüşümü başlı başına bir ürün. Yerine ajan destekli geçiş skill'i var. Talep kanıtlanırsa yeniden değerlendirilir.
+- **Isolate modülü:** `Isolate.run` zaten var, Wasm'da isolate desteklenmiyor. Dokümanda bir tarif olarak kalır.
+- **Rakiplere runtime köprüleri:** [ADR-0014](adr/0014-interop-yalnizca-dokuman.md).
