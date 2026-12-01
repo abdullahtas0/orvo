@@ -41,7 +41,7 @@ Sıra bağımlılığa göre. Her paket kendi PR'ı ve testleriyle biter. Bir pa
 
 F0.7 ölçümüne göre orvo, senkron yazma+okumada riverpod'dan 7–14× hızlı, preact_signals'tan ise yaklaşık 1,8× yavaş. Hedef "en iyi" olduğu için bu fark kapatılacak.
 
-- **Kriter:** diamond ve zincir iş yüklerinde preact_signals'a göre ≤1,2× süre, node başına bellek ≤1,2×, bütün değişmez ve property testleri yeşil kalarak. (01.12.2026 itibarıyla: süre ~1,7× diamond / ~1,6× zincir, bellek ~1,6×. Profil dayalı ilk tur tamamlandı; sıradaki adım yapısal: bit-flag durum, sürüm taşıyan bağlı kenar düğümleri. Ayrıntı: RESULTS.md.)
+- **Kriter:** diamond ve zincir iş yüklerinde preact_signals'a göre ≤1,2× süre, node başına bellek ≤1,2×, bütün değişmez ve property testleri yeşil kalarak. (02.12.2026 itibarıyla: süre ~1,67× diamond / ~1,58× zincir, bellek ~1,6×. İkinci tur ilkel işlemleri ayrıştırdı: yazma ve temiz okuma artık signals'tan hızlı. Fark yeniden hesaplama ve effect yolunda (1,9–3,1×) ve tek bir noktada toplanmıyor. Sıradaki adım yapısal: bit-flag durum, sürüm taşıyan bağlı kenar düğümleri, intrusive effect kuyruğu. Ayrıntı: RESULTS.md.)
 - **Yöntem:** önce sembollü bir profil alınacak (AOT `sample` çıktısında sembol yoktu); tahminle optimizasyon yapılmayacak.
 - **Sıra:** 1.0'dan önce. Dogfood (0.x) ile paralel yürüyebilir.
 

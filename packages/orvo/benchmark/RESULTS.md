@@ -171,3 +171,32 @@ dart run tool/profile.dart ws://127.0.0.1:8181/ws 6
 - a single `try/finally` level on the hot path.
 
 This changes the core data structures, so it will be done as a separate step behind the full invariant and property test suites.
+
+## F0.8 round 2: primitive operations, 2026-12-02
+
+`packages/orvo_benchmarks/tool/primitives.dart`, AOT, Apple M1, 5M operations (fan-in: 1M). It splits the composite gap into single operations:
+
+| Operation | orvo | preact_signals 7.0.0 | Ratio |
+|---|---|---|---|
+| Write an unobserved source | 23 ms | 51 ms | **0.45x** |
+| Read a clean derived (untracked) | 14 ms | 21 ms | **0.67x** |
+| Write, then read one derived | 323 ms | 167 ms | 1.93x |
+| Write one of 10 sources, read the derived | 285 ms | 135 ms | 2.11x |
+| Write with an effect observing a derived | 1090 ms | 355 ms | 3.07x |
+
+Changes kept this round (each measured on its own):
+- `peek()` no longer clears the active computation in a `try/finally`: nothing is tracked there. Clean reads went from 29 ms to 14 ms.
+- A write to a source nobody observes returns right after bumping the global version: there is nothing to mark and nothing to flush. Writes went from 33 ms to 23 ms.
+
+Tried and rejected, because there was no measurable AOT gain:
+- inlining tracking into `_recompute` (no generic `_track` call);
+- `late T` instead of `T?` for the derived value;
+- removing the cycle-chain bookkeeping and its `try/finally`;
+- `identical` instead of `==` for equality.
+
+The ablations show the remaining cost is not in one place. It is spread over the recompute and push paths: validation, tracking, subscription lists, and the effect queue. The composite benchmarks therefore barely moved: diamond 99.8 to 97.1 ms, chain about 171 ms. The structural step is next, and it targets the "write, then read" and "observed" rows above:
+- one flags int instead of `_State` plus booleans;
+- dependency edges as linked nodes that carry the version, instead of parallel lists;
+- an intrusive effect queue.
+
+The F0.8 criterion (at most 1.2x on diamond and chain) is **not met yet**.
