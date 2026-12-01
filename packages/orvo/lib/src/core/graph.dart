@@ -869,6 +869,24 @@ final class WatcherNode with _Computation {
     return result;
   }
 
+  /// Whether [track] is running right now (reads are being recorded).
+  bool get isTracking => identical(_graph._active, this);
+
+  /// Adds [node] to the current dependencies without a [track] call: for
+  /// reads that belong to the last build but happen after it returned, such
+  /// as a `LayoutBuilder` callback during layout. The next [track] replaces
+  /// the list as usual.
+  void extend(Node<Object?> node) {
+    if (_disposed || isTracking) return;
+    for (final dep in _deps) {
+      if (identical(dep, node)) return;
+    }
+    node._refresh();
+    _deps = [..._deps, node];
+    _depVersions = [..._depVersions, node._version];
+    _subscribeTo(node);
+  }
+
   @override
   void _mark(_State state) {
     if (_disposed || _state != _State.clean) return;

@@ -1,6 +1,6 @@
 // The public definitions and container API (Phase 0.x P1), through the
 // public import only.
-import 'package:orvo/orvo.dart';
+import 'package:orvo/core.dart';
 import 'package:test/test.dart';
 
 final counter = state((ref) => 0, name: 'counter');
