@@ -1,7 +1,8 @@
 // End-to-end test of the notes example on real targets:
 //   flutter test integration_test -d <macos|linux|windows|ios|android id>
-//   flutter drive --driver=test_driver/integration_test.dart \
-//     --target=integration_test/app_test.dart -d web-server  (web)
+//   flutter drive --profile --driver=test_driver/integration_test.dart \
+//     --target=integration_test/app_test.dart -d <device>  (AOT, no asserts)
+//   flutter drive --release ... -d web-server  (web)
 //
 // A user flow through the public API: the list loads asynchronously, a tap
 // adds a note through a queued action, typing searches through a debounced
@@ -24,7 +25,12 @@ String statusText(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const Key('status'))).data!;
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // `tester.enterText` without a registered TestTextInput sends text to
+  // client id -1, which the framework accepts only in debug builds (an
+  // assert in services/text_input.dart). Registering it makes text entry
+  // work in profile and release builds too (flutter/flutter#161417).
+  binding.testTextInput.register();
 
   testWidgets('load, add, search, and save on hide', (tester) async {
     final repo = NotesRepository()..latency = const Duration(milliseconds: 50);

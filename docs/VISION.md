@@ -20,14 +20,15 @@ Rakiplerin (riverpod, bloc, provider, signals, mobx) yapamadığı, yapmadığı
 
 Öne çıkan alanlar (araştırmadaki issue kanıtlarına dayanıyor; ayrıntı ve doğrulama için gap-matrix'e bakın):
 
-| Alan | Neden önemli | Kanıt |
-|---|---|---|
-| Sadelik | Az kavram, tek okuma kuralı, kısa öğrenme süresi | riverpod #4008 (215 tepki, 202 yorum) |
-| Async doğruluğu | İptal, concurrency politikaları, yarış durumu yok | bloc #3069, state_beacon #194, riverpod mutation concurrency |
-| Cache | staleTime/cacheTime, stale-while-revalidate | riverpod #1664 |
-| Görünürlük | Canlı bağımlılık grafı ve olay zaman çizelgesi | riverpod #1039, bloc #2748, mobx #215 |
-| Yaşam döngüsü | Arka plan, geri dönüş, Android process death | gap-matrix'te doğrulanacak |
-| AI ile kullanım | Agent skill dosyaları, `llms.txt` | riverpod #4758 |
+| Alan | Neden önemli | Kanıt (ihtiyaç) | Doğrulama (bizim iddiamız) |
+|---|---|---|---|
+| Sadelik | Az kavram, tek okuma kuralı, kısa öğrenme süresi | riverpod #4008 (215 tepki, 202 yorum) | Ölçülebilir bir test yok. Dogfood'da (0.x çıkış kriteri) değerlendirilecek |
+| Async doğruluğu | İptal, concurrency politikaları, yarış durumu yok | bloc #3069, state_beacon #194, riverpod mutation concurrency | Aynı senaryo üç kütüphaneyle: `orvo_benchmarks/test/async_scenarios_test.dart` (iptal: bloc restartable; çift tıklama: riverpod Mutation, bloc Cubit). Yarış ve önceki veri: `orvo/test/api/async_test.dart`. riverpod #4808 senaryosu: `bin/correctness.dart` |
+| Performans | Rakiplerden yavaş olmamak | F0.7 ölçümü (aşağıdaki doğrulamayla aynı dosya) | `benchmark/RESULTS.md`: diamond ve zincirde preact_signals'la başa baş, riverpod'dan 23–27× hızlı; bellek ve kare süresi de ölçülmüş |
+| Cache | staleTime/cacheTime, stale-while-revalidate | riverpod #1664 | 1.1 kapsamı (`query.dart`) |
+| Görünürlük | Canlı bağımlılık grafı ve olay zaman çizelgesi | riverpod #1039, bloc #2748, mobx #215 | `orvo/test/devtools/` (gerçek VM service üzerinden protokol), `orvo_devtools_extension/test/`, `orvo/test/core/observer_test.dart` |
+| Yaşam döngüsü | Arka plan, geri dönüş, Android process death | gap-matrix'te doğrulanacak | `hidden`'da kaydetme 6 platformun olay sırasıyla: `orvo/test/core/lifecycle_test.dart`, E2E 7 hedefte. Process death 1.3 kapsamı |
+| AI ile kullanım | Agent skill dosyaları, `llms.txt` | riverpod #4758 | Skill ve README'deki her kod bloğu derleniyor: `orvo/test/docs_snippets_test.dart` |
 
 ## İlkeler
 
