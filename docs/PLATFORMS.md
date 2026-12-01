@@ -1,97 +1,167 @@
 # Platform sözleşmesi
 
-orvo, Flutter'ın desteklediği bütün hedeflerde birinci sınıf çalışır: **Android, iOS, web (JS), web (Wasm), macOS, Windows, Linux.** "Mobilde çalışıyor, diğerlerinde de büyük ihtimalle çalışır" kabul edilmez. Her davranış her hedefte tanımlı ve testli olmalı ([ADR-0017](adr/0017-platform-sozlesmesi.md)).
+Paket, Flutter'ın desteklediği bütün hedeflerde birinci sınıf çalışır: **Android, iOS, web (JS), web (Wasm), macOS, Windows, Linux.** "Mobilde çalışıyor, diğerlerinde de büyük ihtimalle çalışır" kabul edilmez. Her davranış her hedefte tanımlı ve testli olmalı ([ADR-0017](adr/0017-platform-sozlesmesi.md)).
 
-Bu sayfadaki Flutter davranışları yerel **Flutter 3.50.0** SDK kaynağından doğrulandı (01.12.2026). Kaynak satırları her bölümde verildi. İşletim sistemi ve tarayıcı davranışları ayrıca işaretlendi.
+**Doğrulama:** 01.12.2026'da yerel Flutter 3.50.0 SDK'sının framework ve engine kaynağından (`engine/src/flutter`, embedder'lar dahil) ve resmi Android, Apple, MDN ve Chrome dokümanlarından doğrulandı. Ayrıntılı kanıtlar: [research/verify/platformlar.md](research/verify/platformlar.md). Kısaltmalar: `FL` = `packages/flutter/lib/src`, `ENG` = `engine/src/flutter`.
 
 ## 1. Uygulama yaşam döngüsü
 
-Kaynak: `sky_engine/lib/ui/platform_dispatcher.dart:2377-2490` (`AppLifecycleState`), `widgets/app_lifecycle_listener.dart:138-170`.
+Kaynak: `sky_engine/lib/ui/platform_dispatcher.dart:2376-2490` (`AppLifecycleState`), `FL/widgets/app_lifecycle_listener.dart`, `FL/services/binding.dart:313-345` (ara durumların sentezi), web için `ENG/lib/web_ui/lib/src/engine/platform_dispatcher/app_lifecycle_state.dart`.
 
 | Durum | Android | iOS | Web (JS/Wasm) | macOS | Windows / Linux |
 |---|---|---|---|---|---|
-| `resumed` | ✅ odakta ve görünür | ✅ | ✅ | ✅ | ✅ |
-| `inactive` | ✅ görünür, odak yok (split screen, bildirim paneli, telefon araması) | ✅ (app switcher, Touch ID, kontrol merkezi) | ✅ sekme veya pencere odakta değil | ✅ önde değil ama penceresi görünür | ✅ aynı |
-| `hidden` | ✅ (`paused`'dan önce sentezlenir) | ✅ (sentezlenir) | ✅ sekme veya pencere görünmüyor | ✅ küçültülmüş veya görünmeyen masaüstünde | ✅ aynı |
-| `paused` | ✅ | ✅ | ❌ hiç girilmez | ❌ | ❌ |
-| `detached` | ✅ | ✅ | ✅ | ❌ (yalnızca başlangıç varsayılanı) | ❌ |
-| `onExitRequested` (iptal edilebilir çıkış) | — | — | — | ✅ | ✅ |
+| `resumed` | ✅ odakta ve görünür | ✅ | ✅ (başlangıç durumu, bkz. not 1) | ✅ | ✅ |
+| `inactive` | ✅ görünür, odak yok (split screen, bildirim paneli, telefon araması) | ✅ (app switcher, Touch ID, kontrol merkezi) | ✅ sekme veya pencere odakta değil (`blur`) | ✅ önde değil ama penceresi görünür | ✅ aynı |
+| `hidden` | ✅ (`paused`'dan önce sentezlenir) | ✅ (sentezlenir) | ✅ sekme görünmüyor (`visibilitychange`) | ✅ küçültülmüş veya görünmeyen masaüstünde | ✅ aynı |
+| `paused` | ✅ | ✅ | 🟡 engine göndermez; yalnızca multi-view'da son view kaldırılınca framework `detached`'dan önce sentezler | ❌ | ❌ |
+| `detached` | ✅ | ✅ | 🟡 yalnızca multi-view'da bütün view'lar kaldırılınca. **Sekme kapanması `detached` üretmez** | ❌ | ❌ |
+| `onExitRequested` (iptal edilebilir çıkış) | — | — | — | ✅ (Quit veya son pencere) | ✅ Windows: yalnızca sürecin son penceresi kapanırken; Linux: GTK `delete-event` |
+
+**Notlar:**
+1. **Web başlangıç durumu yanlış olabilir.** Web engine `resumed` ile başlar ve açılışta `document.visibilityState`'i okumaz. Sayfa arka plan sekmesinde açılırsa durum, ilk `visibilitychange` olayına kadar yanlış biçimde `resumed` kalır. Paketimiz açılışta gerçek görünürlüğü ayrıca kontrol etmeli.
+2. **Web'in dinlediği olaylar:** yalnızca `focus`, `blur`, `visibilitychange` ve view sayısı değişiklikleri. `pagehide`, `beforeunload` ve `freeze` dinlenmiyor. JS ve Wasm aynı `web_ui` kodunu kullanır, iki hedef arasında fark yok.
+3. **Doküman çelişkisi:** `AppLifecycleListener.onDetach`'in dokümanı "yalnızca iOS ve Android" diyor, ama kodda platform kontrolü yok. Web multi-view'da da çağrılıyor (`app_lifecycle_listener.dart:166-170` ile `:262-267`). Benzer şekilde `services/binding.dart:477` çıkış isteği için "yalnızca macOS ve Linux" diyor, oysa Windows engine'i de destekliyor. İki doküman da eskimiş.
+4. **macOS çıkış isteği:** Dart tarafı hazır olmadan gelen istek iptal edilemez (`required`) hâle gelir.
+5. **Framework uyarısı:** çıkış isteği için "Do not rely on this function as a place to save critical data" (`services/binding.dart:464-475`). Kalıcılaştırma `onExitRequested`'e bağlanmaz.
 
 **Tasarıma etkisi:**
 
-1. **Kalıcılaştırma `hidden`'da tetiklenir, `paused` veya `detached`'da değil.** `onPause` ve `onRestart` masaüstünde ve web'de hiç çağrılmaz. `onDetach` yalnızca iOS ve Android'de çağrılır (`app_lifecycle_listener.dart:143,152,169`). "Kapanmadan önce kaydet" mantığı `paused`'a bağlanırsa web ve masaüstünde veri kaybolur. `hidden` ise tek ortak sinyal; Flutter, platformlar arasında tek bir handler yazılabilsin diye mobilde bu durumu bilerek sentezliyor.
-2. **Yaşam döngüsünü normalize ederiz.** Çekirdek ham `AppLifecycleState` yerine üç kavram kullanır:
-   - **görünür / gizli:** `hidden` sınırı, bütün platformlarda geçerli
-   - **odakta / odak dışı:** `inactive` sınırı, bütün platformlarda geçerli
-   - **askıya alındı:** `paused`, yalnızca mobil
+1. **Kalıcılaştırma `hidden`'a geçişte başlar, senkron olarak.** `paused` ve `detached` web ve masaüstünde gelmez (web'de yalnızca multi-view özel durumunda gelir), çıkış isteği de güvenilir değil. Web'de de son güvenilir olay `visibilitychange` → hidden. `pagehide`, `beforeunload` ve `unload` mobilde güvenilmez (Chrome Page Lifecycle, MDN).
+2. **Yaşam döngüsü normalize edilir.** Çekirdek ham `AppLifecycleState` yerine üç kavram kullanır:
+   - **görünür / gizli:** `hidden` sınırı, bütün platformlarda
+   - **odakta / odak dışı:** `inactive` sınırı, bütün platformlarda
+   - **askıya alındı:** `paused`, pratikte yalnızca mobil
    Politikalar (duraklat, dönüşte tazele, kalıcılaştır) bu kavramlara bağlanır, platform adlarına değil ([ADR-0012](adr/0012-uygulama-yasam-dongusu-cekirdekte.md)).
-3. **Masaüstünde çıkış onayı:** kaydedilmemiş bir mutation varsa `onExitRequested` ile çıkış ertelenebilir. Bu, yalnızca masaüstüne özgü ve opsiyonel bir politikadır.
-4. **Arka planda frame çizilmez, ama timer'lar ve future'lar çalışmaya devam eder** (`scheduler/binding.dart:416-429`, gap-matrix). Duraklatma paketin işidir.
+3. **Masaüstünde çıkış onayı opsiyoneldir.** Kaydedilmemiş bir mutation varken `onExitRequested` ile çıkış ertelenebilir. Ama veri bu olaya güvenilerek kaydedilmez.
+4. **Arka planda zamanlanmış işe güvenilmez.** Flutter arka planda frame çizmez (`FL/scheduler/binding.dart:416-429`). Timer'ları ve future'ları Flutter durdurmaz, ama işletim sistemi ve tarayıcı süreci askıya alır ya da timer'ları kısar (bkz. §5). Polling ve "dönüşte tazele" politikaları zamanlayıcıya değil, `hidden → resumed` geçişine bağlanır.
+5. **Masaüstünde küçültülmüş pencerede rebuild durur.** Bu beklenen davranış (flutter/flutter#178198). "State güncellendi ama UI çizilmedi" durumu masaüstünde normaldir, dokümanda ve testlerde belirtilir.
 
 ## 2. Process death ve state restoration
 
-Kaynak: `services/restoration.dart:55-140`.
+Kaynak: `FL/services/restoration.dart`, `FL/services/system_channels.dart:478`, engine embedder'ları.
 
 | | Android | iOS | Web | macOS / Windows / Linux |
 |---|---|---|---|---|
-| OS uygulamayı öldürüp geri getirir | ✅ (test: "Don't keep activities") | ✅ (restoration ID gerekir, iOS 14+'ta profile/release modda test edilir) | — | — |
-| Restoration verisi uygulamaya yeniden verilir | ✅ | ✅ | ✅ tarayıcı geri/ileri butonunda yeni `rootBucket` | DOĞRULANAMADI (SDK dokümanı masaüstünden bahsetmiyor) |
+| Restoration | ✅ | ✅ | ❌ **desteklenmiyor** | ❌ **desteklenmiyor** |
+| Neden | `RestorationChannel.java` | `FlutterEngine.mm` | Web engine `flutter/restoration` kanalını uygulamıyor, `rootBucket` `null` döner. flutter/flutter#187707 (açık): "state restoration is not supported in Flutter web yet"; #65777 (2020'den beri açık) | Embedder'larda kanal yok, `rootBucket` `null` |
+| Nasıl test edilir | "Don't keep activities" ayarı | iOS 14+'ta profile/release modda | — | — |
+
+`restoration.dart`'taki "tarayıcının geri/ileri butonu" cümlesi yalnızca bir örnek senaryo. Web'de uygulanmış değil. macOS şablonundaki `applicationSupportsSecureRestorableState` ise AppKit'in pencere restoration'ı, Flutter'ın `RestorationManager`'ı ile ilgisi yok.
+
+**Boyut ve depolama:**
+- **Android:** Flutter, restoration verisini Bundle içinde `"framework"` anahtarıyla byte dizisi olarak saklar. Binder tamponu süreç başına **1 MB** ve süreçte paylaşımlı. Android dokümanı kaydedilen state için **50 KB**'ın altını öneriyor ([Parcelables and bundles](https://developer.android.com/guide/components/activities/parcelables-and-bundles)).
+- **iOS:** UIScene yolunda veri `NSUserActivity` içine, uygulama paketinin değişiklik zamanıyla birlikte yazılıyor (`FlutterSceneLifeCycle.mm:353-377`). Uygulama güncellenince eski verinin yok sayıldığı muhtemel; okuma tarafı DOĞRULANAMADI.
 
 **Tasarıma etkisi:**
-- Restoration verisi küçük tutulmalı ("bazı platformlar boyutu sınırlar"). Buraya veri değil, **kimlik** yazılır: sayfa numarası, seçili ID, filtre. Asıl veri cache'ten ya da persist'ten gelir.
-- Veri her değişiklikte proaktif olarak engine'e gönderilir. OS istediğinde senkron olarak hazır olmalı. orvo, restoration'a giden node'ları frame sonunda toplu yazar.
-- Web'de `rootBucket` uygulama çalışırken değişebilir (geri/ileri). Dinleyici yeni bucket'a geçmek zorunda. Bunun için ayrı bir test gerekir.
-- iOS'ta restoration, native projede bir ayar ister. orvo bunu kuramaz; dokümanda ve hata mesajında açıkça anlatılır.
+- **Restoration yalnızca Android ve iOS özelliğidir.** Diğer hedeflerde `rootBucket` `null` gelir ve paket bunu hatasız karşılar. "Restoration kapalı" durumu web ve masaüstünde test edilir.
+- Restoration'a veri değil, **kimlik** yazılır: sayfa numarası, seçili ID, filtre. Asıl veri cache'ten veya persist'ten gelir. Paket restoration verisi için bir bütçe uygular (Android için 50 KB'ın altı) ve aşılırsa debug modda uyarır.
+- Veri her değişiklikte proaktif olarak engine'e gönderilir; OS istediğinde senkron hazır olmalı. Paket, restoration'a giden node'ları frame sonunda toplu yazar.
+- `RestorationMixin` bir widget `State`'ine bağlıdır, ama `RestorationManager.rootBucket` ve `RestorationBucket` widget'sız da kullanılabilir. Paket, bucket'ı doğrudan sahiplenir.
+- iOS'ta restoration native projede bir ayar ister. Paket bunu kuramaz; dokümanda ve hata mesajında anlatılır.
 
 ## 3. Arka plan iş yükü (isolate)
 
-Kaynak: `foundation/constants.dart:95` (`kIsWasm`), ortak bağlam (dart2wasm'de `dart.library.isolate == false`).
+Kaynak: `FL/foundation/constants.dart:95` (`kIsWasm`, const), conditional import değerleri yerel olarak doğrulandı ([research/verify/araclar.md](research/verify/araclar.md)).
 
-| | Android / iOS / macOS / Windows / Linux | Web (JS) | Web (Wasm) |
+| | Native (Android, iOS, macOS, Windows, Linux) | Web (JS) | Web (Wasm) |
 |---|---|---|---|
 | `Isolate.run` | ✅ gerçek paralellik | ❌ | ❌ |
-| Flutter `compute` | Isolate'te çalışır | Ana thread'de çalışır | Ana thread'de çalışır |
+| Flutter `compute` | Isolate'te | Ana thread'de | Ana thread'de |
+| `TransferableTypedData` | ✅ | ❌ | ❌ (`UnsupportedError`) |
+
+Conditional import değerleri (VM / dart2js / dart2wasm):
+
+| Koşul | VM | dart2js | dart2wasm |
+|---|---|---|---|
+| `dart.library.io` | true | false | false |
+| `dart.library.isolate` | true | false | false |
+| `dart.library.js_interop` | false | true | true |
+| `dart.library.html` | false | true | **false** |
+
+Kural: varsayılan dosya + `if (dart.library.io)` / `if (dart.library.js_interop)`. **`dart.library.html` asla kullanılmaz:** dart2wasm'de false döner ve pana bunu Wasm uyumluluğunda reddeder.
 
 Ayrım Wasm ile Wasm olmayan arasında değil, **native ile web** arasında. Karar: [ADR-0016](adr/0016-offload-native-ve-web.md).
 
-## 4. Depolama (persist, 1.2)
+## 4. Diğer platform sinyalleri
+
+### Bellek baskısı (`didHaveMemoryPressure`)
+
+| Android | iOS | Web | Masaüstü |
+|---|---|---|---|
+| ✅, ama aşağıdaki nota bakın | ✅ (`UIApplicationDidReceiveMemoryWarningNotification`) | ❌ | ❌ |
+
+Android'de Flutter, `onTrimMemory` seviyesi 10 (`TRIM_MEMORY_RUNNING_LOW`) ve üstündeyse sinyal gönderir. API 34'ten beri uygulamalara yalnızca 20 (`UI_HIDDEN`) ve 40 (`BACKGROUND`) seviyeleri bildiriliyor ([ComponentCallbacks2](https://developer.android.com/reference/android/content/ComponentCallbacks2)). Bu yüzden Android'de `didHaveMemoryPressure` **her arka plana geçişte de** tetiklenir. Bu sonuç kaynak koddan ve sabitlerden çıkarıldı, cihazda doğrulanacak.
+
+**Tasarıma etkisi:** cache sınırları (LRU veya boyut) bu sinyalden bağımsız çalışır. Sinyal yalnızca ek bir boşaltma ipucudur.
+
+### Bağlantı (connectivity)
+
+Flutter çekirdeğinde bağlantı API'si yok. Web'de `navigator.onLine` güvenilmez: LAN bağlantısı internet olmasa da "online" sayılır, Chrome Linux'ta her zaman true döner ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/onLine)). Network Information API yalnızca Chromium'da var.
+
+**Tasarıma etkisi:** çekirdek bir `ConnectivitySource` arayüzü tanımlar, uygulaması plugin veya kullanıcı adaptörüyle gelir. "Online" sinyali yalnızca bir ipucudur; yeniden deneme ve tazeleme kararı gerçek istek hatasına dayanır. "Offline'da sorguyu durdur" varsayılan olarak kapalıdır.
+
+### Çoklu view ve çoklu pencere
+
+- **Web:** `multiViewEnabled` stabil ve dokümante. View'lar JS'ten eklenip kaldırılır, `runApp` yerine `runWidget` kullanılır ([embedding](https://docs.flutter.dev/platform-integration/web/embedding-flutter-web)).
+- **Masaüstü çoklu pencere:** Flutter 3.50'de yalnızca master kanalında, bir feature flag arkasında, "production'da kullanmayın" notuyla (flutter/flutter#177586, #30701).
+- **Yaşam döngüsü:** uygulama için tek bir durum var. Windows ve macOS bütün pencerelerini tek duruma birleştiriyor; Linux'un nasıl birleştirdiği DOĞRULANAMADI.
+
+**Tasarıma etkisi:** scope tek bir view varsaymaz. Yaşam döngüsü uygulama düzeyindedir, view düzeyinde değil.
+
+## 5. İşletim sistemi ve tarayıcı davranışları
+
+| Konu | Davranış | Kaynak |
+|---|---|---|
+| Chrome, gizli sekme | Timer'lar saniyede bir kontrol edilir. 5 dakika gizli kaldıktan sonra zincirleme timer'lar (5 ve üzeri) dakikada bire iner; koşul: sayfa 30 saniyedir sessiz ve WebRTC kullanılmıyor | [Chrome timer throttling](https://developer.chrome.com/blog/timer-throttling-in-chrome-88) |
+| Firefox, gizli sekme | Masaüstünde en az 1 saniye, Android'de 15 dakika | [MDN setTimeout](https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout) |
+| Safari, gizli sekme | Timer'lar 1 saniyeye yuvarlanır; iOS gizli sekmeleri fırsat buldukça tamamen askıya alır. Güncel Safari aralıkları DOĞRULANAMADI | [WebKit #98474](https://bugs.webkit.org/show_bug.cgi?id=98474), [WebKit blog](https://webkit.org/blog/8970/how-web-content-can-affect-power-usage/) |
+| `requestAnimationFrame` | Gizli sekmede durur | [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame) |
+| Chrome freeze/discard | Gizli sekme dondurulabilir (timer ve fetch callback'leri çalışmaz) veya atılabilir. `freeze`, `resume`, `wasDiscarded` yalnızca Chrome'da. Flutter bunları dinlemiyor | [Page Lifecycle API](https://developer.chrome.com/docs/web-platform/page-lifecycle-api) |
+| iOS arka plan | `applicationDidEnterBackground`'da yaklaşık 5 saniye, sonra kısa sürede askıya alınma. `beginBackgroundTask` ek süre verir, ama sabit bir limit yayımlanmıyor (`backgroundTimeRemaining` ile okunur). Dart timer'larının askıda durduğu bundan çıkıyor ama Flutter kaynağı bunu doğrudan söylemiyor: DOĞRULANAMADI | [Apple](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time) |
+| Android arka plan | OEM pil optimizasyonlarında periyodik timer'ların 1,5–2 dakika sonra durduğu raporlanmış (flutter/flutter#94094, açık bug raporu, resmi davranış değil) | flutter/flutter#94094 |
+| Safari ve Firefox'ta Wasm | Flutter 3.50'de `--wasm` derlemesi Safari 26.2+ ve Firefox 147+'da varsayılan olarak JS'e düşer; `wasmAllowList` açılmadıkça Wasm çalışmaz | [research/verify/araclar.md](research/verify/araclar.md) |
+
+**Tasarıma etkisi:** web persist adaptörü IndexedDB bağlantılarını kısa ömürlü tutar (dondurulmuş sekmedeki açık bağlantı diğer sekmeleri etkileyebilir; Chrome Page Lifecycle önerisi).
+
+## 6. Depolama (persist, 1.2)
 
 | | Native | Web |
 |---|---|---|
-| `dart:io` dosya | ✅ | ❌ (import edilirse paket web puanını kaybeder) |
+| `dart:io` dosya | ✅ | ❌ (import edilirse paket web desteğini kaybeder) |
 | Önerilen arka uç | Adaptör (dosya, sqlite, vb.) | Adaptör (IndexedDB / localStorage) |
 
-orvo bir depolama motoru dayatmaz. `persist.dart` bir arayüz ve codec tanımlar. Arka uçlar conditional import ya da kullanıcı adaptörüyle gelir. Ana pakette `dart:io` koşulsuz import edilmez ([INV-41](INVARIANTS.md)).
+Paket bir depolama motoru dayatmaz. `persist.dart` bir arayüz ve codec tanımlar, arka uçlar conditional import veya kullanıcı adaptörüyle gelir. Ana pakette `dart:io` koşulsuz import edilmez ([INV-41](INVARIANTS.md)).
 
-## 5. Platform davranışları: doğrulanacaklar
+## 7. Test matrisi (CI)
 
-Bunlar işletim sistemi ve tarayıcı davranışları. Faz 0'da resmi kaynaklarla doğrulanıp bu tabloya işlenecek:
+Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı ([research/verify/araclar.md](research/verify/araclar.md)).
 
-- [ ] Arka plandaki tarayıcı sekmesinde timer kısıtlaması (throttling): süreler ve tarayıcı farkları
-- [ ] iOS'ta arka plana geçince uygulamanın askıya alınana kadar ne kadar süre çalışabildiği
-- [ ] Android'de process death sonrası restoration verisinin boyut sınırı
-- [ ] Masaüstünde restoration desteği
-- [ ] Multi-view: web'de birden çok gömülü view ve masaüstünde çoklu pencere. Scope tek view varsaymamalı (`detached`: "bütün view'lar ayrıldığında")
-
-## 6. Test matrisi (CI)
-
-Her PR'da:
+**Her PR'da:**
 
 | Hedef | Komut | Kapsam |
 |---|---|---|
-| Dart VM | `dart test` (core) | Çekirdek değişmez testleri, Flutter'sız |
+| Biçim | `dart format --set-exit-if-changed .` | pana biçim hatalarını statik analiz puanından düşüyor |
+| Analiz | `flutter analyze` | Sıfır hata, uyarı ve info |
+| Alt sınır bağımlılıklar | `flutter pub downgrade` + `flutter analyze` | pana'nın "dependency constraint lower bounds" kontrolü (20 puan) |
+| Dart VM | `dart test` (çekirdek) | Değişmez testleri, Flutter'sız |
 | Flutter VM | `flutter test` | Widget ve binding testleri |
 | Web (JS) | `flutter test --platform chrome` | Aynı testler, dart2js |
 | Web (Wasm) | `flutter test --platform chrome --wasm` | Aynı testler, dart2wasm |
+| Çekirdek web yedeği | `dart test -p chrome` ve `dart test -p chrome -c dart2wasm` | `--platform` bayrağı kaldırılırsa diye (aşağıdaki risk) |
 | Derleme | `flutter build web --wasm` (örnek uygulama) | Wasm derlemesi kırılmıyor |
+| Puan | `dart pub global run pana --exit-code-threshold 0` (paketin kopyası üzerinde) | 160/160 |
 
-Release öncesi (gece veya etiketli sürümde):
+**Risk:** `flutter test --platform` gizli bir bayrak. Yardım metninde "(deprecated) … intended for testing the Flutter framework itself and may be removed at any time" yazıyor. Kaldırılırsa çekirdek testleri `dart test -p chrome` ile koşmaya devam eder; Flutter binding testleri için alternatif aranır.
+
+**Release öncesi** (gece veya etiketli sürümde):
 
 | Hedef | Kapsam |
 |---|---|
-| Android emülatör | Entegrasyon: yaşam döngüsü, "Don't keep activities" ile restoration |
-| iOS simülatör | Entegrasyon: yaşam döngüsü, restoration |
-| macOS, Windows, Linux | Entegrasyon: `hidden`, `inactive`, çıkış isteği |
-| Web (Chrome, Safari, Firefox) | Sekme gizleme, geri/ileri restoration |
+| Android emülatör (`reactivecircus/android-emulator-runner@v2`) | Yaşam döngüsü; "Don't keep activities" ile restoration; 50 KB restoration bütçesi; arka plana geçişte `didHaveMemoryPressure` |
+| iOS simülatör (macOS runner) | Yaşam döngüsü, restoration |
+| macOS | `hidden`, `inactive`, çıkış isteği |
+| Windows | Tek pencerede çıkış onayı |
+| Linux (`xvfb-run`) | `hidden`, `inactive`, çıkış isteği |
+| Web: Chrome, Safari, Firefox (`flutter drive`, `--browser-name`) | Sekme gizlenince persist'in senkron başlaması; arka plan sekmesinde açılış (not 1); multi-view'da son view kaldırılınca `paused → detached`; restoration'ın `null` bucket ile kapalı gelmesi |
 
-Yaşam döngüsü olaylarının platform farkları ayrıca test kiti ile simüle edilir. Böylece her platformun olay sırası birim testte de doğrulanır ([INV-23](INVARIANTS.md)).
+Yaşam döngüsü olaylarının platform farkları test kitiyle de simüle edilir. Böylece her platformun olay sırası birim testte doğrulanır ([INV-23](INVARIANTS.md)).
