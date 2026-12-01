@@ -200,3 +200,72 @@ The ablations show the remaining cost is not in one place. It is spread over the
 - an intrusive effect queue.
 
 The F0.8 criterion (at most 1.2x on diamond and chain) is **not met yet**.
+
+## F0.8 round 3: AOT profile, 2026-12-02
+
+**Profiling method:** AOT builds are now sampled directly. `tool/aot_profile.sh` (in `packages/orvo_benchmarks`) builds `tool/aot_target.dart` with DWARF debug info and samples it with macOS `sample`. `tool/symbolize.dart` then maps the sampled addresses to Dart functions and lines with `package:native_stack_traces`. This replaces the JIT profiles of round 1, whose hot spots did not match AOT behaviour.
+
+```
+cd packages/orvo_benchmarks
+tool/aot_profile.sh diamond      # or wr, observed, chain, listeners
+```
+
+**Changes kept, in order.** Each was measured on its own: AOT, Apple M1, `tool/primitives.dart` and `bin/compare.dart`.
+
+| Change | Profile evidence | Measured effect |
+|---|---|---|
+| List fields never hold `const []`: shared, never-mutated growable empty lists instead | 24% of a stale read in non-inlined `List.[]` (two list classes reached the same call sites) | write+read 324 → 215 ms, fan-in 285 → 175 ms, observed 1070 → 627 ms |
+| Flush: no list copy per pass, the flush tear-off is cached, the error list is allocated only on error; after an effect run, dependencies are re-validated only if something was written during the run | `List.of`, `AllocateClosure1` and list allocation in `_flush` | observed 627 → 542 ms |
+| Pending effects in an intrusive queue (a link field on each computation) instead of a list | `List.clear` dropped the backing store; `_allocateData` and `_shrink` on every flush | observed 542 → 487 ms |
+| `kind` is a getter, not a field; one error field instead of error plus stack | per-node fields | peak RSS 22.63 → 22.27 MB |
+| Recompute tracks without the generic `_track<R>` call; equality is inlined | `InstantiateTypeArgumentsMayShareInstantiatorTA`, a non-inlined `_equalsValue` (~9%) | write+read 215 → 208 ms; diamond ~67 → ~65 ms |
+| `Graph._track` inlined | a separate frame on every tracked read | fan-in 175 → 165 ms, observed 485 → 468 ms |
+| Validation tests `is SourceNode` instead of calling the virtual `_refresh` | a dispatch-table call per dependency | write+read 210 → 185 ms, observed 468 → 443 ms, diamond ~66 → ~60 ms |
+| The fresh check is inlined at read sites; a source without a pending write is not called | call overhead on clean reads | clean read 13 → 8 ms, fan-in 159 → 149 ms |
+| `_changedDependency` inlined: one frame per level instead of two when validation recurses | 27% in its prologue on the 1000-node chain | chain ~118 → ~104 ms, diamond ~60 → ~57.5 ms |
+
+**Tried and rejected:**
+- Fixed-length dependency lists: peak RSS rose by about 1 MB, because of the copies made when the lists are built.
+- Packing the three booleans of a derived node into one int: no change in peak RSS. Objects are allocated in 16-byte steps.
+- Removing the `try/finally` in `_updateIfNeeded`: no gain.
+
+In round 2, tracking without the generic call showed no gain. Re-measured after the list fix, it gave the small gain in the table.
+
+**Result.** Three `bin/compare.dart` runs (each cell is already a median), AOT, Apple M1, macOS 27.0.1, Dart 3.14.0:
+
+| Workload | orvo (sync) | preact_signals 7.0.0 | Ratio | riverpod 3.5.0 |
+|---|---|---|---|---|
+| Diamond (10 middles), 100k write+read | 57.4–58.8 ms | 58.6–59.1 ms | ~0.98–1.0x | 1350–1456 ms |
+| Chain of 1000, 2k write+read | 105.2–107.8 ms | 110.8–112.2 ms | ~0.95x | 2777–2817 ms |
+| Create + read 10k sources and 10k derived | 1436–1612 µs | 984–1164 µs | ~1.4x | 54–58 ms |
+| 10k writes in one turn, 100 listeners (sync) | 43.3–45.8 ms | 34.7–42.3 ms | ~1.1–1.3x | 5.9–6.6 ms (100 calls) |
+| 10k writes in a batch, 100 listeners | 182–201 µs | 196–206 µs | ~0.95x | n/a |
+
+Primitives (`tool/primitives.dart`, one run):
+
+| Operation | orvo | preact_signals 7.0.0 |
+|---|---|---|
+| Write an unobserved source | 21 ms | 53 ms |
+| Read a clean derived | 9 ms | 24 ms |
+| Write, then read one derived | 181 ms | 180 ms |
+| Write one of 10 sources, read the derived | 147 ms | 147 ms |
+| Write with an effect observing a derived | 427 ms | 369 ms |
+
+Memory (`bin/memory.dart`, three runs):
+
+| Library | Peak RSS | Above baseline (14.89–14.99 MB) | Per node |
+|---|---|---|---|
+| preact_signals 7.0.0 | 21.10–21.20 MB | ~6.2 MB | ~310 B |
+| **orvo** | 22.33–22.38 MB | ~7.4 MB | ~370 B |
+| riverpod 3.5.0 | 89.98–90.05 MB | ~75 MB | ~3.75 KB |
+
+**F0.8 criterion:** at most 1.2x on diamond and chain, and on memory per node.
+- **Diamond and chain: met.** orvo is level with or faster than preact_signals.
+- **Memory: met at the limit** (~1.2x).
+
+Still slower than signals:
+- creating nodes, ~1.4x;
+- one effect over a derived, ~1.16x;
+- a synchronous write storm with 100 listeners, up to 1.3x. With `MicrotaskScheduler` that workload makes 100 listener calls instead of 1,000,000 and takes ~0.17 ms.
+
+All invariant and property tests pass on the VM, dart2js, dart2wasm, ddc and Flutter Wasm.

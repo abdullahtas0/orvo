@@ -11,6 +11,9 @@
 - App lifecycle normalized across Android, iOS, web, macOS, Windows and
   Linux; save on `hidden`.
 - Observer API with causes and value privacy.
+- Core performance (F0.8): synchronous write+read is level with
+  preact_signals on the diamond and chain benchmarks; about 370 bytes per
+  node. Method and numbers in `benchmark/RESULTS.md`.
 - `package:orvo/testing.dart`: `testContainer`, `record`, `FakeClock`,
   `settle`, lifecycle scripts.
 - **Breaking:** writes are `ref.set(counter.to(5))`. The value is checked
