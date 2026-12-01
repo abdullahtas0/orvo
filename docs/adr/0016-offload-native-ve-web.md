@@ -1,5 +1,5 @@
 # ADR-0016: Ağır işler için offload: native'de isolate, web'de ana thread
-- Durum: Önerildi
+- Durum: Kabul (F0.6)
 - Tarih: 2026-12-01
 - Değiştirdiği: ROADMAP'teki "Isolate modülü kapsam dışı" maddesi
 
@@ -29,3 +29,9 @@
 - 1.1: query decode
 - 1.2: persist codec, collection dönüşümleri
 - 1.x: `orvo_lint` closure kuralı
+
+## Uygulama (F0.6, 01.12.2026)
+- `lib/src/core/offload.dart`: `Offloader` arayüzü.
+- `lib/src/platform/offload.dart`: conditional export. Varsayılan `MainThreadOffloader` (web: JS ve Wasm); `dart.library.io` varsa `IsolateOffloader` (`Isolate.run`). `dart:isolate` yalnızca `lib/src/platform/` altında import ediliyor (mimari koruma testi).
+- **Doğrulama:** `test/platform/offload_test.dart` VM, DDC, dart2js ve dart2wasm'da koşuyor. Paralellik taşınabilir bir yolla kanıtlanıyor: hesaplamanın değiştirdiği üst düzey değişken native'de çağıran tarafta değişmiyor (ayrı isolate), web'de değişiyor (aynı thread). Native uygulamayı aynı thread'de çalıştıran bir mutasyon bu testte yakalanıyor.
+- Ağır işlerin query, persist ve collection'a bağlanması 1.1 ve 1.2'de; eşik değeri benchmark'la belirlenecek.

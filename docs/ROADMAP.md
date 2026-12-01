@@ -34,7 +34,7 @@ Sıra bağımlılığa göre. Her paket kendi PR'ı ve testleriyle biter. Bir pa
 | F0.3 ✅ | Reaktif graf | Kaynak node, türetilmiş node, dinamik bağımlılık, sürüm tabanlı glitch'siz yayılım, batch, döngü tespiti, dispose | INV-01..05, INV-20, INV-21 yeşil (ADR-0018); property testleri VM'de 5000 tohumla, CI'da 4 derleyicide geçiyor |
 | F0.4 ✅ | Scheduler | `core/` içinde soyut scheduler; `flutter/` içinde phase-aware uygulama (microtask / postFrame / TickerMode); try/finally | INV-10..13 yeşil; riverpod #4808 senaryosu regresyon testi (ADR-0007) |
 | F0.5 ✅ | Gözlemci API'si | Olay modeli (oluşturma, hesaplama, değişiklik, dispose, hata, yaşam döngüsü), nedensellik bilgisi, PII filtresi | INV-50, INV-51 yeşil; gözlemcisiz maliyet ölçülmüş: gürültü içinde (benchmark/RESULTS.md) |
-| F0.6 | Platform katmanı | Yaşam döngüsü normalizasyonu (görünür/gizli, odakta/odak dışı, askıya alındı), web açılış düzeltmesi, `Offloader` (native/web), `lib/src/platform/` | INV-23, INV-24 yeşil; 6 platformun olay sırası simülasyonla test edilmiş |
+| F0.6 ✅ | Platform katmanı | Yaşam döngüsü normalizasyonu (görünür/gizli, odakta/odak dışı, askıya alındı), web açılış düzeltmesi, `Offloader` (native/web), `lib/src/platform/` | INV-23, INV-24 yeşil; 6 platformun olay sırası simülasyonla test edilmiş; örnek uygulama E2E'si orvo'yu 7 hedefte kullanıyor |
 | F0.7 | Benchmark | 5 benchmark; aynıları riverpod ve signals ile; `benchmark/RESULTS.md` | Sonuçlar ortam bilgisiyle yayınlanmış |
 
 ## Faz 0.x: Dogfood

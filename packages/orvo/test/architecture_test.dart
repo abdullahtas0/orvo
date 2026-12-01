@@ -31,6 +31,10 @@ List<File> _dartFiles(String dir) {
       .toList();
 }
 
+/// Source text with `//` comments removed, so rules match code only.
+String _withoutComments(String source) =>
+    source.replaceAll(RegExp(r'//[^\n]*'), '');
+
 Iterable<String> _imports(File file) =>
     _importPattern.allMatches(file.readAsStringSync()).map((m) => m.group(2)!);
 
@@ -63,9 +67,16 @@ void main() {
   });
 
   test('dart.library.html is never used in conditional imports', () {
+    // Only real `if (dart.library.html)` conditions count, not comments
+    // that mention the rule.
+    final condition = RegExp(
+      r'^\s*if\s*\(\s*dart\.library\.html',
+      multiLine: true,
+    );
     final violations = [
       for (final file in _dartFiles('lib'))
-        if (file.readAsStringSync().contains('dart.library.html')) file.path,
+        if (condition.hasMatch(_withoutComments(file.readAsStringSync())))
+          file.path,
     ];
     expect(violations, isEmpty);
   });
