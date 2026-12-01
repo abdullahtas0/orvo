@@ -1,6 +1,6 @@
 # Değişmezler (invariants)
 
-Bu kurallar çekirdeğin sözleşmesidir. Her kural bir test kimliğine (`INV-xx`) bağlanır. Faz 0'da her biri en az bir property-based test ve bir senaryo testiyle korunur. AI tarafından yazılan kod dahil, hiçbir değişiklik bu testleri kırarak birleştirilemez.
+Bu kurallar çekirdeğin sözleşmesidir. Her kural bir test kimliğine (`INV-xx`) bağlanır. Faz 0'da her biri en az bir property-based test ve bir senaryo testiyle korunur. Hiçbir değişiklik bu testleri kırarak birleştirilemez.
 
 Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişir.
 

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Bu repo, Flutter için bir state management paketi (`orvo`) ve onun üzerine kurulacak durum platformu. AI ile birlikte sıfırdan yazılıyor. Bu dosya her AI oturumunun uyması gereken kuralları içerir.
+Bu repo, Flutter için bir state management paketi (`orvo`) ve onun üzerine kurulacak durum platformu. Bu dosya geliştirme sırasında uyulacak kuralları içerir.
 
 ## Hesap ve kimlik (kesin kural)
 
