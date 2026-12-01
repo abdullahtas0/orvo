@@ -206,6 +206,10 @@ final class _AsyncRunner<T> {
           : def.compute,
       state = container.graph.source<AsyncValue<T>>(
         AsyncLoading<T>(),
+        // Every new result is a change, even if it equals the previous one
+        // by ==: AsyncValue equality ignores updatedAt, but a refresh that
+        // returns the same data must still update it (freshness).
+        equals: identical,
         label: def.name,
         sensitive: def.sensitive,
       ),
@@ -421,6 +425,8 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
           : def.body,
       state = container.graph.source<AsyncValue<T>>(
         AsyncIdle<T>(),
+        // Same reason as for asyncDerived: each outcome is a new value.
+        equals: identical,
         label: def.name,
         sensitive: def.sensitive,
       );

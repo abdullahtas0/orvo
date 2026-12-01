@@ -57,3 +57,24 @@ CI (`.github/workflows/e2e.yml`): her PR'da Linux ve web; her gece, elle tetikle
 **Şu anki kapsam (F0.6):** örnek uygulama orvo çekirdeğini kullanıyor (public API Faz 0.x'te gelecek). E2E testi şunları doğruluyor: dokunuşla kaynak, türetilmiş node ve effect üzerinden yeniden çizim (`FrameAwareScheduler`); platform kanalından gelen yaşam döngüsü mesajıyla kaydetme kancası (INV-24). Gerçek işletim sistemi arka plana alma olayları (OS'un kendisinin gönderdiği) otomatik testte üretilemiyor; o senaryolar 1.0 öncesi elle ve cihazda doğrulanacak.
 
 **Yerelde doğrulananlar (01.12.2026, Flutter 3.50.0):** macOS, iOS simülatör (iPhone 18 Pro, iOS 27), Android emülatör. Web E2E yerelde koşturulmadı (chromedriver kurulu değil), Linux ve Windows yerelde koşturulamaz; bunlar CI'da doğrulanır.
+
+## Kullanıcılar için test kiti (`package:orvo/testing.dart`)
+
+Hiçbir test çerçevesine ve Flutter'a bağlı değil (mimari testi bunu koruyor). `package:test` ve `flutter_test` ile, VM'de ve web'de (dart2js, dart2wasm) çalışır.
+
+| Araç | Ne işe yarar |
+|---|---|
+| `testContainer(overrides:, clock:, observer:)` | Senkron effect'li container; yazmanın sonucu hemen görünür |
+| `FakeClock` | `AsyncData.updatedAt` ve zamana bağlı davranış |
+| `settle()` | Bekleyen microtask ve sıfır gecikmeli timer'ların çalışmasına izin verir |
+| `record(container, def)` | Bir değerin aldığı bütün değerleri sırayla toplar |
+| `EventRecorder` | Gözlemci olaylarını toplar; "bu neden değişti" sorusunu test etmek için |
+| `simulateLifecycle(container, LifecycleScript.mobileToBackground)` | Platformların gerçek yaşam döngüsü dizileri (PLATFORMS.md §1) |
+
+Debounce gibi zamanlayıcıya bağlı davranışlar için `package:fake_async` önerilir; orvo'nun kendi testleri de onu kullanıyor.
+
+## CI'da macOS runner kapasitesi
+
+GitHub'ın barındırdığı macOS arm64 runner'larında kapasite sorunu var. 01.12.2026'da iki kez macOS ve iOS E2E işleri hiç başlamadı ("The job was not acquired by Runner of type hosted even after multiple attempts", 0 adım). Bu kodla ilgili değil. Kural:
+- Bir iş başlamadan iptal olursa yeniden tetiklenir.
+- macOS ve iOS E2E, her sürümden önce yerelde de koşturulur. 01.12.2026 itibarıyla yerelde macOS, iOS simülatör ve Android emülatörde geçiyor.
