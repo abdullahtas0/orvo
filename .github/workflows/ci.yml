@@ -1,0 +1,87 @@
+# PR matrix from docs/PLATFORMS.md §7.
+# Release-time integration tests (Android, iOS, desktop, three browsers) are
+# added in Phase 0 work package F0.6.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_CHANNEL: stable
+
+jobs:
+  quality:
+    name: format, analyze, lower-bound analyze
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed packages
+      - name: Analyze
+        run: flutter analyze --fatal-infos
+      - name: Analyze with lowest allowed dependency versions
+        run: |
+          flutter pub downgrade
+          flutter analyze --fatal-infos
+
+  test-vm:
+    name: test (VM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter test
+        working-directory: packages/orvo
+
+  test-web:
+    name: test (Chrome ${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [js, wasm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      # `--platform` is a hidden, deprecated flag (PLATFORMS.md §7). If it is
+      # removed, core tests fall back to `dart test -p chrome [-c dart2wasm]`.
+      - name: Test
+        working-directory: packages/orvo
+        run: |
+          if [ "${{ matrix.compiler }}" = "wasm" ]; then
+            flutter test --platform chrome --wasm
+          else
+            flutter test --platform chrome
+          fi
+
+  build-web-wasm:
+    name: build example (web, Wasm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --wasm
+        working-directory: packages/orvo/example
