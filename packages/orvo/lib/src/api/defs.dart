@@ -45,6 +45,9 @@ abstract interface class DefVisitor<R> {
 
   /// Visits an async definition.
   R visitAsync<X>(AsyncDerivedDef<X> def);
+
+  /// Visits an action definition.
+  R visitAction<A, X>(ActionDef<A, X> def);
 }
 
 /// A writable value. Its initial value is computed on first use.
@@ -114,6 +117,99 @@ abstract interface class AsyncRef implements Ref {
   bool get isCurrent;
 }
 
+/// How an action behaves when it is run while a previous run is still in
+/// progress (ADR-0010).
+sealed class Concurrency {
+  const Concurrency._();
+
+  /// Every call runs. The state shows the latest started run.
+  static const Concurrency concurrent = _Concurrent();
+
+  /// A call made while a run is in progress is ignored.
+  static const Concurrency drop = _Drop();
+
+  /// A new call supersedes the running one: the old run's cancel signal is
+  /// triggered and its result is ignored.
+  static const Concurrency restart = _Restart();
+
+  /// Calls run one after another, in order.
+  static const Concurrency queue = _Queue();
+
+  /// Only the last call within a quiet period of [duration] runs.
+  const factory Concurrency.debounce(Duration duration) = Debounce;
+}
+
+final class _Concurrent extends Concurrency {
+  const _Concurrent() : super._();
+
+  @override
+  String toString() => 'concurrent';
+}
+
+final class _Drop extends Concurrency {
+  const _Drop() : super._();
+
+  @override
+  String toString() => 'drop';
+}
+
+final class _Restart extends Concurrency {
+  const _Restart() : super._();
+
+  @override
+  String toString() => 'restart';
+}
+
+final class _Queue extends Concurrency {
+  const _Queue() : super._();
+
+  @override
+  String toString() => 'queue';
+}
+
+/// The [Concurrency.debounce] policy.
+final class Debounce extends Concurrency {
+  /// Creates a debounce policy.
+  const Debounce(this.duration) : super._();
+
+  /// The quiet period.
+  final Duration duration;
+
+  @override
+  String toString() => 'debounce($duration)';
+}
+
+/// The [Ref] given to an action run.
+abstract interface class ActionRef implements Ref {
+  /// Triggered when this run is superseded (restart), debounced away, or
+  /// the container is disposed.
+  CancelSignal get cancelSignal;
+
+  /// Whether this run's result will be applied to the action's state.
+  bool get isCurrent;
+}
+
+/// Something to do on demand, for example saving a form. Watching an action
+/// gives its latest outcome as an [AsyncValue]: idle until first run, then
+/// loading, data or error.
+final class ActionDef<A, T> extends NodeDef<AsyncValue<T>> {
+  ActionDef._(this.body, this.concurrency, String? name, bool sensitive)
+    : super._(name, null, sensitive);
+
+  /// The work, given the argument passed to `run`.
+  final FutureOr<T> Function(ActionRef ref, A argument) body;
+
+  /// What happens when it is run while a run is in progress.
+  final Concurrency concurrency;
+
+  /// Replaces the work in one container (tests, scopes).
+  Override overrideWith(FutureOr<T> Function(ActionRef ref, A argument) body) =>
+      Override._(this, (_) => body);
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitAction<A, T>(this);
+}
+
 /// Replaces a definition's initial value or computation in one container.
 final class Override {
   Override._(this.def, this.create);
@@ -162,3 +258,18 @@ AsyncDerivedDef<T> asyncDerived<T>(
   String? name,
   bool sensitive = false,
 }) => AsyncDerivedDef<T>._(compute, name, sensitive);
+
+/// Defines an action.
+///
+/// ```dart
+/// final save = action(
+///   (ref, Note note) => api.save(note, cancel: ref.cancelSignal),
+///   concurrency: Concurrency.restart,
+/// );
+/// ```
+ActionDef<A, T> action<A, T>(
+  FutureOr<T> Function(ActionRef ref, A argument) body, {
+  Concurrency concurrency = Concurrency.concurrent,
+  String? name,
+  bool sensitive = false,
+}) => ActionDef<A, T>._(body, concurrency, name, sensitive);

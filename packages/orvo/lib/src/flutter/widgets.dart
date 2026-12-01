@@ -234,4 +234,12 @@ class _OrvoWidgetState extends State<OrvoWidget> implements Ref {
   @override
   void update<T>(StateDef<T> def, T Function(T current) update) =>
       container.update(def, update);
+
+  @override
+  Future<T?> run<A, T>(ActionDef<A, T> action, A argument) =>
+      container.run(action, argument);
+
+  @override
+  Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument) =>
+      container.runOrThrow(action, argument);
 }

@@ -18,7 +18,7 @@ Gösterim: ✅ yerleşik · 🟡 kısmi, experimental veya ek paket gerekir · �
 |---|---|---|---|---|---|---|
 | Uygulama arka plan/geri dönüş | 🟡 yalnızca görünmeyen widget'ta duraklatma (TickerMode) | ❌ | ❌ | 🟡 tek global sinyal, hatalı kurulum | ❌ | Node başına yaşam döngüsü politikası ([ADR-0012](../adr/0012-uygulama-yasam-dongusu-cekirdekte.md)) |
 | Process death / restoration | ❌ bakıcı reddetti (#1313) | ❌ hydrated_bloc disk kalıcılığı, restoration değil (#2087) | ❌ (#564, 2020'den beri açık) | ❌ | ❌ | `RestorationBucket` entegrasyonu |
-| Gerçek iptal | 🟡 `ref.onDispose` ile elle | ❌ `restartable` sonucu yok sayar, Future çalışmaya devam eder (#3069, 73 tepki, 5 yıldır açık) | ❌ | ❌ pending future dispose'ta hata (#507) | ❌ | Generation + `CancelSignal` ([ADR-0010](../adr/0010-iptal-modeli.md)) |
+| Gerçek iptal | 🟡 `ref.onDispose` ile elle | 🟡 `restartable` sonraki `emit`'leri yok sayar; bekleyen Future/I/O devam eder. Handler `emit.isDone`'u yoklayarak işbirlikçi durabilir, ama I/O'yu kesecek bir geri çağrı yok (bloc 9.2 `emitter.dart`; #3069, 73 tepki, açık) | ❌ | ❌ pending future dispose'ta hata (#507) | ❌ | Generation + `CancelSignal` ([ADR-0010](../adr/0010-iptal-modeli.md)) |
 | Mutation concurrency | ❌ "mutations do not restrict concurrent calls" (`mutations.dart:282`) | 🟡 bloc_concurrency (yalnızca Bloc, Cubit'te yok) | ❌ | ❌ | ❌ | drop / restart / queue / debounce |
 | staleTime / cacheTime | ❌ (#1664, 31 tepki, açık) | ❌ | ❌ | 🟡 keyed cache, stale time yok | ❌ | `query.dart` |
 | Dönüşte / bağlantıda tazeleme | ❌ (#1038, 2021'den beri) | ❌ | ❌ | ❌ | ❌ | `query.dart` + yaşam döngüsü |

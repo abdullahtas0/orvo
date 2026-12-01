@@ -15,17 +15,25 @@ export 'src/api/async_value.dart'
 export 'src/api/container.dart' show OrvoContainer, Ref;
 export 'src/api/defs.dart'
     show
+        ActionDef,
+        ActionRef,
         AsyncDerivedDef,
         AsyncRef,
+        Concurrency,
+        Debounce,
         DerivedDef,
         NodeDef,
         Override,
         StateDef,
+        action,
         asyncDerived,
         derived,
         state;
 export 'src/core/errors.dart'
     show
+        ActionCancelReason,
+        ActionCancelled,
+        ActionDuringComputeError,
         CycleError,
         DisposedNodeError,
         EffectErrors,
