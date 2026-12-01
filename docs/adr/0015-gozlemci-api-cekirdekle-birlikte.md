@@ -18,3 +18,16 @@ DevTools görünürlüğü rakiplerde en uzun süredir eksik kalan alanlardan bi
 - **Gizlilik (INV-51):** varsayılan `describeTypeOnly` yalnızca tipi gösterir. `describeValue` ile içerik açılabilir. `sensitive: true` node'lar her durumda `<redacted>` olur.
 - **Maliyet (INV-50):** gözlemci yokken kancalar ölçüm gürültüsü içinde kalıyor; boş bir gözlemci yaklaşık %34 ekliyor ([benchmark/RESULTS.md](../../packages/orvo/benchmark/RESULTS.md)).
 - **Doğrulama:** mutasyon kontrolleriyle (`sensitive`'i yok sayan kod, nedenleri hep "initial" döndüren kod) testlerin bu davranışları gerçekten yakaladığı gösterildi.
+
+## DevTools uzantısı (02.12.2026)
+- **Anlık görüntü:** `OrvoContainer.inspect()` / `inspectGraph`. Kenarları her iki yönde (bağımlılıklar, bağımlılar) veriyor. Yan etkisi yok: hiçbir hesaplama çalışmıyor, bekleyen yazma commit edilmiyor, olay üretilmiyor. Bu, `test/core/inspect_test.dart`'ta mutasyonla doğrulandı (`peek()` kullanan bir kod testi kırıyor).
+- **Köprü:** `lib/src/devtools/bridge.dart`, saf Dart (`dart:developer`).
+  - Servis uzantıları `ext.orvo.containers`, `ext.orvo.snapshot` ve `ext.orvo.setStreaming`.
+  - Olaylar mikro görev başına bir `orvo:events` grubu olarak gidiyor. Bir grupta en fazla 2000 olay var; taşanlar sayılıyor.
+  - DevTools istemeden hiçbir şey gönderilmiyor.
+- **Etkinleşme:** yalnızca `kDebugMode`'da ve yalnızca `OrvoScope`'un kendi container'ı için. Profil ölçümleri gözlemci maliyeti taşımıyor.
+- **Gizlilik (INV-51):** `NodeRef.sensitive` eklendi. Hassas bir node'un hatası, aynı hata nesnesi başka bir effect'e ya da watcher'a yayıldığında da maskeleniyor (kimlik takibi). Bu açık testle bulundu.
+- **Testler:**
+  - Gerçek bir VM service üzerinden protokol testi var (ayrı süreç, `vm_service`).
+  - Uzantı, gerçek köprüye karşı süreç içinde test ediliyor.
+  - Gerçek DevTools'ta elle doğrulandı. Release derlemesinde servis hazır olmadan `service!` okunduğu için boş ekran çıkıyordu; kök neden düzeltildi.

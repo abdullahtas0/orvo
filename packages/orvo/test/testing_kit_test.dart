@@ -31,11 +31,11 @@ void main() {
     addTearDown(container.dispose);
     final recording = record(container, doubled);
     container
-      ..set(counter, 1)
-      ..set(counter, 2);
+      ..set(counter.to(1))
+      ..set(counter.to(2));
     expect(recording.values, [0, 2, 4]);
     recording.stop();
-    container.set(counter, 3);
+    container.set(counter.to(3));
     expect(recording.values, [0, 2, 4]);
   });
 
@@ -50,7 +50,7 @@ void main() {
     events.clear();
     container
       ..listen(doubled, (_, _) {})
-      ..set(counter, 11);
+      ..set(counter.to(11));
     final change = events.of<NodeChanged>().last;
     expect(change.node!.label, 'doubled');
     expect(change.cause.changedDependency!.label, 'counter');

@@ -2,7 +2,7 @@
 
 State management for Flutter that stays correct across the whole app: reactive state, async data, actions, app lifecycle and every platform Flutter runs on.
 
-> **Status: pre-release (0.x).** The API may still change. Everything below works and is tested today; DevTools support and the 1.0 performance work are still in progress (see [What is not done yet](#what-is-not-done-yet)).
+> **Status: pre-release (0.x).** The API may still change. Everything below works and is tested today; the 1.0 performance work is still in progress (see [What is not done yet](#what-is-not-done-yet)).
 
 ## Why orvo
 
@@ -156,11 +156,21 @@ void main() {
     final container = testContainer(overrides: [counter.overrideWithValue(2)]);
     addTearDown(container.dispose);
     final values = record(container, doubled);
-    container.set(counter, 5);
+    container.set(counter.to(5));
     expect(values.values, [4, 10]);
   });
 }
 ```
+
+## DevTools
+
+In debug builds every `OrvoScope` appears in the **orvo** tab of Flutter DevTools:
+
+- the live dependency graph, including which widgets watch what;
+- each node's value, freshness and version;
+- an event timeline. Select an event to see the chain of changes back to the write that caused it.
+
+Values show only their type unless you pass `describeValue: (v) => '$v'` to `OrvoScope`. Nodes created with `sensitive: true` are always redacted, including their error messages. Nothing is sent until you press **Record events**. Release and profile builds contain none of this.
 
 ## Errors
 
@@ -177,7 +187,7 @@ Full method and numbers: [benchmark/RESULTS.md](benchmark/RESULTS.md) (AOT, Appl
 
 ## What is not done yet
 
-- DevTools extension (live dependency graph, "why did this rebuild" timeline)
+- Cause chains across `await`: a result written by an async load is not yet linked back to the change that started the load
 - Closing the raw speed gap to preact_signals
 - Query/cache, pagination, persistence and state restoration (planned after 1.0)
 

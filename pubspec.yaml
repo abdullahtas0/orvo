@@ -8,4 +8,5 @@ workspace:
   - packages/orvo
   - packages/orvo/example
   - packages/orvo_benchmarks
+  - packages/orvo_devtools_extension
   - packages/orvo_flutter_benchmarks

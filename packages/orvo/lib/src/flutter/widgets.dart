@@ -11,6 +11,7 @@ import '../api/defs.dart';
 import '../core/errors.dart';
 import '../core/graph.dart';
 import '../core/observer.dart';
+import '../devtools/bridge.dart';
 import 'frame_scheduler.dart';
 import 'lifecycle_binding.dart';
 
@@ -24,12 +25,18 @@ import 'lifecycle_binding.dart';
 /// while building never rebuilds a widget during the build (INV-10), and
 /// connects the app lifecycle (ADR-0012). The container is disposed with the
 /// scope, unless it was passed in.
+///
+/// In debug builds the container is visible in the orvo DevTools extension
+/// (dependency graph, values, event timeline with causes) under [name].
+/// Containers passed to [OrvoScope.withContainer] are not.
 class OrvoScope extends StatefulWidget {
   /// Creates a scope with its own container.
   const OrvoScope({
     required this.child,
     this.overrides = const [],
     this.observer,
+    this.describeValue = describeTypeOnly,
+    this.name,
     super.key,
   }) : container = null;
 
@@ -40,7 +47,9 @@ class OrvoScope extends StatefulWidget {
     required this.child,
     super.key,
   }) : overrides = const [],
-       observer = null;
+       observer = null,
+       describeValue = describeTypeOnly,
+       name = null;
 
   /// The widget below this scope.
   final Widget child;
@@ -50,6 +59,15 @@ class OrvoScope extends StatefulWidget {
 
   /// Receives every graph event (DevTools, logging).
   final GraphObserver? observer;
+
+  /// How values appear in observer events and DevTools. The default shows
+  /// only the type; pass for example `(v) => '$v'` to show contents in
+  /// debug builds. Nodes created with `sensitive: true` are always redacted
+  /// (INV-51).
+  final ValueDescriber describeValue;
+
+  /// The name DevTools shows for this scope's container.
+  final String? name;
 
   /// An externally owned container, or null to create one.
   final OrvoContainer? container;
@@ -69,23 +87,37 @@ class _OrvoScopeState extends State<OrvoScope> {
   late final OrvoContainer _container;
   late final bool _owned;
   late final FlutterLifecycleBinding _lifecycle;
+  DevToolsObserver? _devTools;
 
   @override
   void initState() {
     super.initState();
     _owned = widget.container == null;
+    // In debug builds, own containers are visible in the orvo DevTools
+    // extension. kDebugMode is const, so release and profile builds contain
+    // none of this (profile measurements stay free of observer cost).
+    final devTools = kDebugMode && _owned
+        ? DevToolsBridge.instance.observer(next: widget.observer)
+        : null;
+    _devTools = devTools;
     _container =
         widget.container ??
         OrvoContainer(
           overrides: widget.overrides,
           scheduler: FrameAwareScheduler(),
-          observer: widget.observer,
+          observer: devTools ?? widget.observer,
+          describeValue: widget.describeValue,
         );
+    if (devTools != null) {
+      DevToolsBridge.instance.attach(devTools, _container, name: widget.name);
+    }
     _lifecycle = FlutterLifecycleBinding(_container.lifecycle);
   }
 
   @override
   void dispose() {
+    final devTools = _devTools;
+    if (devTools != null) DevToolsBridge.instance.detach(devTools);
     _lifecycle.dispose();
     if (_owned) _container.dispose();
     super.dispose();
@@ -229,7 +261,7 @@ class _OrvoWidgetState extends State<OrvoWidget> implements Ref {
   T read<T>(NodeDef<T> def) => container.read(def);
 
   @override
-  void set<T>(StateDef<T> def, T value) => container.set(def, value);
+  void set(StateWrite<Object?> write) => container.set(write);
 
   @override
   void update<T>(StateDef<T> def, T Function(T current) update) =>

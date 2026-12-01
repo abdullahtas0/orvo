@@ -68,7 +68,7 @@ void main() {
         effectRuns++;
         container.run(readIt, 0);
       });
-      container.set(counter, 1);
+      container.set(counter.to(1));
       expect(effectRuns, 1, reason: 'the read inside the action is untracked');
     });
   });

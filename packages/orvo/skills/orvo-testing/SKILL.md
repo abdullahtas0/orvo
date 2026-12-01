@@ -30,7 +30,7 @@ void main() {
     final container = testContainer(overrides: [counter.overrideWithValue(2)]);
     addTearDown(container.dispose);
     final values = record(container, doubled);
-    container.set(counter, 5);
+    container.set(counter.to(5));
     expect(values.values, [4, 10]);
   });
 }

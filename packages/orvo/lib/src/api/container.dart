@@ -23,8 +23,10 @@ abstract interface class Ref {
   /// Reads [def]'s current value without depending on it.
   T read<T>(NodeDef<T> def);
 
-  /// Writes a state. Not allowed inside a derived computation (OV003).
-  void set<T>(StateDef<T> def, T value);
+  /// Writes a state: `ref.set(counter.to(5))`. The value is type-checked
+  /// against the state at compile time (ADR-0019). Not allowed inside a
+  /// derived computation (OV003).
+  void set(StateWrite<Object?> write);
 
   /// Writes a state from its current value.
   void update<T>(StateDef<T> def, T Function(T current) update);
@@ -90,6 +92,13 @@ final class OrvoContainer implements Ref {
   @override
   OrvoContainer get container => this;
 
+  /// A snapshot of every node, effect and widget watcher in this container
+  /// with their edges, for DevTools and diagnostics. It has no side
+  /// effects: nothing is computed and pending writes stay pending; values
+  /// are described like observer events (type only by default, sensitive
+  /// nodes redacted).
+  GraphSnapshot inspect() => inspectGraph(_nodes.values);
+
   /// The node backing [def] in this container, created on first use.
   Node<T> nodeOf<T>(NodeDef<T> def) {
     final existing = _nodes[def];
@@ -112,12 +121,13 @@ final class OrvoContainer implements Ref {
   T read<T>(NodeDef<T> def) => nodeOf(def).peek();
 
   @override
-  void set<T>(StateDef<T> def, T value) =>
-      (nodeOf(def) as SourceNode<T>).value = value;
+  void set(StateWrite<Object?> write) =>
+      // The value matches the node's type: StateDef.to checked it.
+      (nodeOf(write.def) as SourceNode<Object?>).value = write.value;
 
   @override
   void update<T>(StateDef<T> def, T Function(T current) update) =>
-      set(def, update(read(def)));
+      (nodeOf(def) as SourceNode<T>).value = update(read(def));
 
   /// Runs [def]'s asynchronous work again, even though nothing it watched
   /// changed (for example pull to refresh). Earlier data is kept while it
@@ -213,7 +223,10 @@ final class _AsyncRunner<T> {
         label: def.name,
         sensitive: def.sensitive,
       ),
-      _refreshToken = container.graph.source(0) {
+      _refreshToken = container.graph.source(
+        0,
+        label: 'refresh(${def.name ?? 'node'})',
+      ) {
     _effect = container.graph.effect(
       _run,
       label: 'async(${def.name ?? 'node'})',
@@ -311,7 +324,7 @@ final class _AsyncRefImpl implements AsyncRef {
   T read<T>(NodeDef<T> def) => container.read(def);
 
   @override
-  void set<T>(StateDef<T> def, T value) => container.set(def, value);
+  void set(StateWrite<Object?> write) => container.set(write);
 
   @override
   void update<T>(StateDef<T> def, T Function(T current) update) =>
@@ -595,7 +608,7 @@ final class _ActionRefImpl implements ActionRef {
   T read<T>(NodeDef<T> def) => container.read(def);
 
   @override
-  void set<T>(StateDef<T> def, T value) => container.set(def, value);
+  void set(StateWrite<Object?> write) => container.set(write);
 
   @override
   void update<T>(StateDef<T> def, T Function(T current) update) =>
