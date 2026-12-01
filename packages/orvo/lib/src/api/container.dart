@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import '../core/errors.dart';
 import '../core/graph.dart';
 import '../core/lifecycle.dart';
 import '../core/observer.dart';
@@ -27,6 +28,16 @@ abstract interface class Ref {
 
   /// Writes a state from its current value.
   void update<T>(StateDef<T> def, T Function(T current) update);
+
+  /// Runs [action] with [argument]. Completes with the result, or with null
+  /// if the run failed (the error is in the action's state) or did not run
+  /// (dropped, superseded, debounced, disposed). Never throws, so it is safe
+  /// to call without awaiting, for example from `onPressed`.
+  Future<T?> run<A, T>(ActionDef<A, T> action, A argument);
+
+  /// Like [run], but completes with the error if the run failed, or with
+  /// [ActionCancelled] (OV008) if it did not run.
+  Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument);
 
   /// The container this ref belongs to.
   OrvoContainer get container;
@@ -64,6 +75,8 @@ final class OrvoContainer implements Ref {
   final DateTime Function() clock;
 
   final Map<NodeDef<Object?>, _AsyncRunner<Object?>> _asyncRunners =
+      Map.identity();
+  final Map<NodeDef<Object?>, _ActionRunnerBase> _actionRunners =
       Map.identity();
 
   final Map<NodeDef<Object?>, Override> _overrides;
@@ -114,6 +127,23 @@ final class OrvoContainer implements Ref {
     _asyncRunners[def]!.refresh();
   }
 
+  @override
+  Future<T?> run<A, T>(ActionDef<A, T> action, A argument) =>
+      _runnerOf(action).start(argument).then((outcome) => outcome.value);
+
+  @override
+  Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument) {
+    final runner = _runnerOf(action);
+    return runner
+        .start(argument)
+        .then((outcome) => outcome.unwrap(runner.name));
+  }
+
+  _ActionRunner<A, T> _runnerOf<A, T>(ActionDef<A, T> action) {
+    nodeOf(action);
+    return _actionRunners[action]! as _ActionRunner<A, T>;
+  }
+
   /// Runs [body] and delivers effects once at the end.
   R batch<R>(R Function() body) => graph.batch(body);
 
@@ -156,6 +186,10 @@ final class OrvoContainer implements Ref {
       runner.dispose();
     }
     _asyncRunners.clear();
+    for (final runner in _actionRunners.values) {
+      runner.dispose();
+    }
+    _actionRunners.clear();
     for (final node in _nodes.values) {
       node.dispose();
     }
@@ -278,6 +312,14 @@ final class _AsyncRefImpl implements AsyncRef {
   @override
   void update<T>(StateDef<T> def, T Function(T current) update) =>
       container.update(def, update);
+
+  @override
+  Future<T?> run<A, T>(ActionDef<A, T> action, A argument) =>
+      container.run(action, argument);
+
+  @override
+  Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument) =>
+      container.runOrThrow(action, argument);
 }
 
 /// Creates the node for a definition, typed by the definition itself.
@@ -322,9 +364,242 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
   }
 
   @override
+  Node<Object?> visitAction<A, X>(ActionDef<A, X> def) {
+    final runner = _ActionRunner<A, X>(container, def, replacement);
+    container._actionRunners[def] = runner;
+    return runner.state;
+  }
+
+  @override
   Node<Object?> visitAsync<X>(AsyncDerivedDef<X> def) {
     final runner = _AsyncRunner<X>(container, def, replacement);
     container._asyncRunners[def] = runner;
     return runner.state;
   }
+}
+
+/// The outcome of one action call.
+final class _Outcome<T> {
+  const _Outcome.value(T this.value)
+    : error = null,
+      stackTrace = null,
+      cancelled = null;
+
+  const _Outcome.error(Object this.error, StackTrace this.stackTrace)
+    : value = null,
+      cancelled = null;
+
+  const _Outcome.cancelled(ActionCancelReason this.cancelled)
+    : value = null,
+      error = null,
+      stackTrace = null;
+
+  final T? value;
+  final Object? error;
+  final StackTrace? stackTrace;
+  final ActionCancelReason? cancelled;
+
+  T unwrap(String actionName) {
+    if (error != null) Error.throwWithStackTrace(error!, stackTrace!);
+    if (cancelled != null) throw ActionCancelled(actionName, cancelled!);
+    return value as T;
+  }
+}
+
+abstract base class _ActionRunnerBase {
+  void dispose();
+}
+
+/// Runs one [ActionDef] in a container, applying its concurrency policy.
+final class _ActionRunner<A, T> extends _ActionRunnerBase {
+  _ActionRunner(this.container, ActionDef<A, T> def, Override? replacement)
+    : _name = def.name ?? 'action',
+      _concurrency = def.concurrency,
+      _body = replacement != null
+          ? replacement.create(container)
+                as FutureOr<T> Function(ActionRef ref, A argument)
+          : def.body,
+      state = container.graph.source<AsyncValue<T>>(
+        AsyncIdle<T>(),
+        label: def.name,
+        sensitive: def.sensitive,
+      );
+
+  final OrvoContainer container;
+  final String _name;
+  final Concurrency _concurrency;
+  final FutureOr<T> Function(ActionRef ref, A argument) _body;
+  final SourceNode<AsyncValue<T>> state;
+
+  int _generation = 0;
+  int _running = 0;
+  bool _disposed = false;
+  final Map<CancelSignal, ActionCancelReason> _active = Map.identity();
+  CancelSignal? _latest;
+  Future<void> _queueTail = Future<void>.value();
+  Timer? _debounceTimer;
+  Completer<_Outcome<T>>? _debounced;
+
+  /// Name used in errors.
+  String get name => _name;
+
+  Future<_Outcome<T>> start(A argument) {
+    final computing = container.graph.computingDerivedLabel;
+    if (computing != null) throw ActionDuringComputeError(_name, computing);
+    if (_disposed) {
+      return Future.value(
+        const _Outcome.cancelled(ActionCancelReason.disposed),
+      );
+    }
+    switch (_concurrency) {
+      case Debounce(:final duration):
+        _debounced?.complete(
+          const _Outcome.cancelled(ActionCancelReason.debounced),
+        );
+        _debounceTimer?.cancel();
+        final pending = _debounced = Completer<_Outcome<T>>();
+        _debounceTimer = Timer(duration, () {
+          _debounced = null;
+          _debounceTimer = null;
+          pending.complete(_execute(argument));
+        });
+        return pending.future;
+      case final policy when identical(policy, Concurrency.drop):
+        if (_running > 0) {
+          return Future.value(
+            const _Outcome.cancelled(ActionCancelReason.dropped),
+          );
+        }
+        return _execute(argument);
+      case final policy when identical(policy, Concurrency.restart):
+        final previous = _latest;
+        if (previous != null && _active.containsKey(previous)) {
+          _active[previous] = ActionCancelReason.superseded;
+          previous.cancel();
+        }
+        return _execute(argument);
+      case final policy when identical(policy, Concurrency.queue):
+        final done = Completer<_Outcome<T>>();
+        final previousTail = _queueTail;
+        _queueTail = done.future.then((_) {});
+        previousTail.then((_) => done.complete(_execute(argument)));
+        return done.future;
+      default:
+        return _execute(argument);
+    }
+  }
+
+  Future<_Outcome<T>> _execute(A argument) {
+    if (_disposed) {
+      return Future.value(
+        const _Outcome.cancelled(ActionCancelReason.disposed),
+      );
+    }
+    final generation = ++_generation;
+    final signal = _latest = CancelSignal();
+    _active[signal] = ActionCancelReason.disposed;
+    _running++;
+    final previous = switch (state.peek()) {
+      AsyncData<T>() && final data => data,
+      AsyncLoading<T>(:final previous) => previous,
+      AsyncError<T>(:final previous) => previous,
+      AsyncIdle<T>() => null,
+    };
+    state.value = AsyncLoading<T>(previous: previous);
+    final ref = _ActionRefImpl(this, generation, signal);
+    // Completes when the body finishes or when the run is cancelled,
+    // whichever comes first: work that ignores its cancel signal (or never
+    // finishes) must not leave the caller waiting forever.
+    final outcome = Completer<_Outcome<T>>();
+    signal.onCancel(() {
+      if (!outcome.isCompleted) {
+        outcome.complete(_Outcome.cancelled(_active[signal]!));
+      }
+    });
+    final graph = container.graph;
+    // An action has no dependencies: its body never records reads, even if
+    // it is run during a widget build.
+    final Future<T> result = graph.untracked(
+      () => Future<T>.sync(() => _body(ref, argument)),
+    );
+    result
+        .then<void>(
+          (value) {
+            if (outcome.isCompleted) return;
+            if (ref.isCurrent) {
+              state.value = AsyncData<T>(value, updatedAt: container.clock());
+            }
+            outcome.complete(_Outcome.value(value));
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (outcome.isCompleted) return;
+            if (ref.isCurrent) {
+              state.value = AsyncError<T>(
+                error,
+                stackTrace,
+                previous: previous,
+              );
+            }
+            outcome.complete(_Outcome<T>.error(error, stackTrace));
+          },
+        )
+        .whenComplete(() {
+          _running--;
+          _active.remove(signal);
+        });
+    return outcome.future;
+  }
+
+  bool _isCurrent(int generation) => !_disposed && generation == _generation;
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _debounceTimer?.cancel();
+    _debounced?.complete(const _Outcome.cancelled(ActionCancelReason.disposed));
+    _debounced = null;
+    for (final signal in List.of(_active.keys)) {
+      _active[signal] = ActionCancelReason.disposed;
+      signal.cancel();
+    }
+  }
+}
+
+final class _ActionRefImpl implements ActionRef {
+  _ActionRefImpl(this._runner, this._generation, this.cancelSignal);
+
+  final _ActionRunner<Object?, Object?> _runner;
+  final int _generation;
+
+  @override
+  final CancelSignal cancelSignal;
+
+  @override
+  bool get isCurrent => _runner._isCurrent(_generation);
+
+  @override
+  OrvoContainer get container => _runner.container;
+
+  /// Actions have no dependencies, so watch reads like [read].
+  @override
+  T watch<T>(NodeDef<T> def) => container.read(def);
+
+  @override
+  T read<T>(NodeDef<T> def) => container.read(def);
+
+  @override
+  void set<T>(StateDef<T> def, T value) => container.set(def, value);
+
+  @override
+  void update<T>(StateDef<T> def, T Function(T current) update) =>
+      container.update(def, update);
+
+  @override
+  Future<T?> run<A, T>(ActionDef<A, T> action, A argument) =>
+      container.run(action, argument);
+
+  @override
+  Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument) =>
+      container.runOrThrow(action, argument);
 }

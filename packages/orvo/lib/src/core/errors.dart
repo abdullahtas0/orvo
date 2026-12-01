@@ -106,3 +106,51 @@ final class MissingScopeError extends OrvoError {
   /// Description of the widget that needed a scope.
   final String widget;
 }
+
+/// Why an action call did not produce a result.
+enum ActionCancelReason {
+  /// Dropped: a run was already in progress (`Concurrency.drop`).
+  dropped,
+
+  /// Superseded by a newer call (`Concurrency.restart`).
+  superseded,
+
+  /// Replaced by a later call within the quiet period
+  /// (`Concurrency.debounce`).
+  debounced,
+
+  /// The container was disposed.
+  disposed,
+}
+
+/// An action call that did not run to a result; thrown by `runOrThrow`
+/// only (`run` completes with null instead).
+final class ActionCancelled extends OrvoError {
+  /// Creates the error for [action] with [reason].
+  ActionCancelled(this.action, this.reason)
+    : super('OV008', 'Action "$action" did not complete: ${reason.name}.');
+
+  /// The action's name.
+  final String action;
+
+  /// Why it did not complete.
+  final ActionCancelReason reason;
+}
+
+/// An action was run inside a derived computation. Derived computations
+/// must be pure; run actions from event handlers, effects or other actions.
+final class ActionDuringComputeError extends OrvoError {
+  /// Creates the error for running [action] while [computing] was running.
+  ActionDuringComputeError(this.action, this.computing)
+    : super(
+        'OV009',
+        'Action "$action" was run while derived node "$computing" was '
+            'computing. Derived computations must not have side effects.',
+      );
+
+  /// The action's name.
+  final String action;
+
+  /// The derived node that was computing.
+  final String computing;
+}

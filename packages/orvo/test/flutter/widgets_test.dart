@@ -3,6 +3,8 @@
 @Tags(['flutter'])
 library;
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +192,36 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(builds, [0], reason: 'the handler read did not subscribe');
+  });
+
+  testWidgets('an action run from a handler shows loading, then data', (
+    tester,
+  ) async {
+    final gate = Completer<String>();
+    final save = action((ref, String text) => gate.future, name: 'save');
+    late Ref captured;
+    await tester.pumpWidget(
+      app(
+        OrvoBuilder(
+          builder: (context, ref) {
+            captured = ref;
+            return Text(switch (ref.watch(save)) {
+              AsyncIdle() => 'idle',
+              AsyncLoading() => 'saving',
+              AsyncData(:final value) => 'saved $value',
+              AsyncError() => 'failed',
+            });
+          },
+        ),
+      ),
+    );
+    expect(find.text('idle'), findsOneWidget);
+    unawaited(captured.run(save, 'note')); // like onPressed
+    await settle(tester);
+    expect(find.text('saving'), findsOneWidget);
+    gate.complete('note');
+    await settle(tester);
+    expect(find.text('saved note'), findsOneWidget);
   });
 
   testWidgets('without an OrvoScope, a clear error (OV007)', (tester) async {

@@ -130,6 +130,13 @@ final class Graph {
     }
   }
 
+  /// The label of the derived node whose computation is running right now,
+  /// or null. Code with side effects (actions) refuses to run inside one.
+  String? get computingDerivedLabel {
+    final active = _active;
+    return active is DerivedNode ? active.label : null;
+  }
+
   /// Runs [fn] without recording the nodes it reads as dependencies.
   T untracked<T>(T Function() fn) {
     final previous = _active;
