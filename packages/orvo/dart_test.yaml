@@ -1,0 +1,5 @@
+tags:
+  flutter:
+    description: >-
+      Needs the Flutter engine (dart:ui). Runs under `flutter test` only;
+      excluded from `dart test -p chrome` (dart2js / dart2wasm) runs.

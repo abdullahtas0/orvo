@@ -29,8 +29,8 @@ Sıra bağımlılığa göre. Her paket kendi PR'ı ve testleriyle biter. Bir pa
 
 | # | Paket | İçerik | Bitti sayılır |
 |---|---|---|---|
-| F0.1 | Repo iskeleti | Pub workspace, `packages/orvo` (Flutter paketi), sıkı `analysis_options`, mimari koruma testi (`core/` Flutter import etmez), CI iş akışı (biçim, analiz, alt sınır bağımlılık analizi, VM / Chrome JS / Chrome Wasm testleri, Wasm derlemesi) | CI ilk PR'da yeşil |
-| F0.2 | Test altyapısı | Tohumlu (seeded) rastgele graf üreticisi, property-based test yardımcıları, `INV-xx` etiketleme kuralı | Rastgele graf üreticisi kendi testleriyle doğrulanmış |
+| F0.1 ✅ | Repo iskeleti | Pub workspace, `packages/orvo` (Flutter paketi), sıkı `analysis_options`, mimari koruma testi (`core/` Flutter import etmez), CI iş akışı (biçim, analiz, alt sınır bağımlılık analizi, VM / Chrome JS / Chrome Wasm testleri, Wasm derlemesi) | CI ilk PR'da yeşil |
+| F0.2 ✅ | Test altyapısı | Tohumlu (seeded) rastgele graf üreticisi, property-based test yardımcıları, `INV-xx` etiketleme kuralı | Rastgele graf üreticisi kendi testleriyle doğrulanmış; testler VM, DDC, dart2js ve dart2wasm'da geçiyor; E2E altyapısı (6 platform + web) kurulu |
 | F0.3 | Reaktif graf | Kaynak node, türetilmiş node, dinamik bağımlılık, sürüm tabanlı glitch'siz yayılım, batch, döngü tespiti, dispose | INV-01..05, INV-20, INV-21 yeşil |
 | F0.4 | Scheduler | `core/` içinde soyut scheduler; `flutter/` içinde phase-aware uygulama (microtask / postFrame / TickerMode); try/finally | INV-10..13 yeşil; riverpod #4808 senaryosu regresyon testi |
 | F0.5 | Gözlemci API'si | Olay modeli (oluşturma, hesaplama, değişiklik, dispose, hata, yaşam döngüsü), nedensellik bilgisi, PII filtresi | INV-50, INV-51 yeşil; gözlemcisiz maliyet ölçülmüş |

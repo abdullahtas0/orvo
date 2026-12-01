@@ -16,7 +16,8 @@ Bu repo, Flutter için bir state management paketi (`orvo`) ve onun üzerine kur
 3. [docs/adr/](docs/adr/): kabul edilmiş ve önerilen kararlar
 4. [docs/ROADMAP.md](docs/ROADMAP.md): şu an hangi fazdayız
 5. [docs/PLATFORMS.md](docs/PLATFORMS.md): Android, iOS, web (JS/Wasm), macOS, Windows, Linux farkları ve test matrisi
-6. [docs/research/](docs/research/): kararların kanıtları
+6. [docs/TESTING.md](docs/TESTING.md): test katmanları, derleyici kapsamı, property ve E2E kuralları
+7. [docs/research/](docs/research/): kararların kanıtları
 
 ## Çalışma kuralları
 

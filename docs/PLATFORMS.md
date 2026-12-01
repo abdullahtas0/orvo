@@ -151,6 +151,8 @@ Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı 
 | Derleme | `flutter build web --wasm` (örnek uygulama) | Wasm derlemesi kırılmıyor |
 | Puan | `dart pub global run pana --exit-code-threshold 0` (paketin kopyası üzerinde) | 160/160 |
 
+**Derleyici notu:** `flutter test --platform chrome` JS için DDC kullanır, dart2js'i değil. Üretim derleyicisi dart2js, Flutter'a bağlı olmayan testler için `dart test -p chrome -c dart2js` ile kapsanır ([TESTING.md](TESTING.md)).
+
 **Risk:** `flutter test --platform` gizli bir bayrak. Yardım metninde "(deprecated) … intended for testing the Flutter framework itself and may be removed at any time" yazıyor. Kaldırılırsa çekirdek testleri `dart test -p chrome` ile koşmaya devam eder; Flutter binding testleri için alternatif aranır.
 
 **Release öncesi** (gece veya etiketli sürümde):
@@ -163,5 +165,11 @@ Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı 
 | Windows | Tek pencerede çıkış onayı |
 | Linux (`xvfb-run`) | `hidden`, `inactive`, çıkış isteği |
 | Web: Chrome, Safari, Firefox (`flutter drive`, `--browser-name`) | Sekme gizlenince persist'in senkron başlaması; arka plan sekmesinde açılış (not 1); multi-view'da son view kaldırılınca `paused → detached`; restoration'ın `null` bucket ile kapalı gelmesi |
+
+### Bilinen sorun: macOS'ta "Failed to foreground app; open returned 1"
+
+`flutter test`/`flutter run -d macos` her açılışta bu hatayı yazar (flutter/flutter#176850, açık). Kök sebep yerelde doğrulandı (01.12.2026): flutter_tools uygulamayı çalıştırılabilir dosyasıyla başlatır ve VM service bulunur bulunmaz `open <bundle>` çağırır (`macos_device.dart`, `onAttached`). Uygulama o anda LaunchServices kaydını henüz bitirmemiştir; `open`, `_LSOpenURLsWithCompletionHandler() failed with error -600` (procNotFound) ile 1 döner. Test sonucunu etkilemez, ama pencere arka planda kalabilir.
+
+Düzeltme önerisi Flutter'a gönderildi: **flutter/flutter#197717** (`open`'ı 10 × 100 ms yeniden dener, uygulama kapanınca durur, hata mesajına stderr'i ekler). Aynı master revizyonunda yamasız iki uyarı, yamalı sıfır uyarı ölçüldü.
 
 Yaşam döngüsü olaylarının platform farkları test kitiyle de simüle edilir. Böylece her platformun olay sırası birim testte doğrulanır ([INV-23](INVARIANTS.md)).
