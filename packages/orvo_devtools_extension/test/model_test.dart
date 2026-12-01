@@ -10,6 +10,8 @@ EventData ev(
   int? writeId,
   int? causeWrite,
   int? causeNode,
+  int? causedBy,
+  int? writer,
   int container = 1,
 }) => EventData(
   container: container,
@@ -20,6 +22,8 @@ EventData ev(
   writeId: writeId,
   causeWriteId: causeWrite,
   causeNodeId: causeNode,
+  causedBy: causedBy,
+  writerId: writer,
 );
 
 void main() {
@@ -81,6 +85,32 @@ void main() {
       final partial = events.sublist(3);
       final chain = causeChain(partial.last, partial);
       expect(chain.map((e) => e.type), ['changed', 'effect']);
+    });
+
+    test('continues past a write made by an effect, across an await', () {
+      // write #7 to id (1) -> async effect (3) ran -> ... later, the effect
+      // writes the result: write #8 to user (4), caused by #7.
+      final async = [
+        ev('written', 1, writeId: 7),
+        ev('changed', 1, causeWrite: 7),
+        ev('effect', 3, causeWrite: 7, causeNode: 1),
+        ev('written', 4, writeId: 8, causedBy: 7, writer: 3),
+        ev('changed', 4, causeWrite: 8),
+      ];
+      final chain = causeChain(async.last, async);
+      expect(chain.map((e) => '${e.type} n${e.nodeId}'), [
+        'written n1',
+        'changed n1',
+        'effect n3',
+        'written n4',
+        'changed n4',
+      ]);
+    });
+
+    test("an effect's first-run write points at the run, which has no "
+        'cause', () {
+      final first = [ev('effect', 3), ev('written', 4, writeId: 1, writer: 3)];
+      expect(causeChain(first.last, first), first);
     });
 
     test('ignores other containers and other writes', () {

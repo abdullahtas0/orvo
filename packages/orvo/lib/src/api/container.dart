@@ -259,6 +259,9 @@ final class _AsyncRunner<T> {
       AsyncIdle<T>() => null,
     };
     state.value = AsyncLoading<T>(previous: previous);
+    // Writes after the await are linked to the change that started this run
+    // (ADR-0015). Null without an observer.
+    final context = container.graph.currentWriteContext;
     final ref = _AsyncRefImpl(this, generation, signal);
     final Future<T> result;
     _inRun = true;
@@ -270,13 +273,21 @@ final class _AsyncRunner<T> {
     result.then(
       (value) {
         if (!ref.isCurrent) return;
-        state.value = AsyncData<T>(value, updatedAt: container.clock());
+        _write(context, AsyncData<T>(value, updatedAt: container.clock()));
       },
       onError: (Object error, StackTrace stackTrace) {
         if (!ref.isCurrent) return;
-        state.value = AsyncError<T>(error, stackTrace, previous: previous);
+        _write(context, AsyncError<T>(error, stackTrace, previous: previous));
       },
     );
+  }
+
+  void _write(WriteContext? context, AsyncValue<T> value) {
+    if (context == null) {
+      state.value = value;
+    } else {
+      container.graph.runWithWriteContext(context, () => state.value = value);
+    }
   }
 
   void refresh() {

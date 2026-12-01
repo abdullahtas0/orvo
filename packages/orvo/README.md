@@ -168,7 +168,7 @@ In debug builds every `OrvoScope` appears in the **orvo** tab of Flutter DevTool
 
 - the live dependency graph, including which widgets watch what;
 - each node's value, freshness and version;
-- an event timeline. Select an event to see the chain of changes back to the write that caused it.
+- an event timeline. Select an event to see the chain of changes back to the write that caused it, including the result of an async load, written after an `await`, back to the change that started the load.
 
 Values show only their type unless you pass `describeValue: (v) => '$v'` to `OrvoScope`. Nodes created with `sensitive: true` are always redacted, including their error messages. Nothing is sent until you press **Record events**. Release and profile builds contain none of this.
 
@@ -188,7 +188,6 @@ Full method and numbers: [benchmark/RESULTS.md](benchmark/RESULTS.md) (AOT, Appl
 
 ## What is not done yet
 
-- Cause chains across `await`: a result written by an async load is not yet linked back to the change that started the load
 - Query/cache, pagination, persistence and state restoration (planned after 1.0)
 
 ## Learn more

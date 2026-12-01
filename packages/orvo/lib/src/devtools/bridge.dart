@@ -261,11 +261,19 @@ Map<String, Object?> encodeEvent(
     if (node != null) 'node': _ref(node),
     ...switch (event) {
       NodeCreated() => {'t': 'created'},
-      SourceWritten(:final writeId, :final value) => {
-        't': 'written',
-        'writeId': writeId,
-        'value': value,
-      },
+      SourceWritten(
+        :final writeId,
+        :final value,
+        :final causedBy,
+        :final writer,
+      ) =>
+        {
+          't': 'written',
+          'writeId': writeId,
+          'value': value,
+          'causedBy': ?causedBy,
+          if (writer != null) 'writer': _ref(writer),
+        },
       NodeChanged(:final version, :final value, :final cause) => {
         't': 'changed',
         'version': version,

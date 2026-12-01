@@ -31,3 +31,12 @@ DevTools görünürlüğü rakiplerde en uzun süredir eksik kalan alanlardan bi
   - Gerçek bir VM service üzerinden protokol testi var (ayrı süreç, `vm_service`).
   - Uzantı, gerçek köprüye karşı süreç içinde test ediliyor.
   - Gerçek DevTools'ta elle doğrulandı. Release derlemesinde servis hazır olmadan `service!` okunduğu için boş ekran çıkıyordu; kök neden düzeltildi.
+
+## `await` boyunca nedensellik (02.12.2026)
+- Bir effect'in çalışması sırasında yapılan yazma, o çalışmayı planlayan yazmayı kaydeder: `SourceWritten.causedBy` ve yazan effect `SourceWritten.writer`. Effect'in ilk çalışmasında `causedBy` null'dır.
+- Async iş `await`'ten sonra yazar, yani effect'in dışında. Bu yüzden effect, çalışma başlarken `Graph.currentWriteContext`'i yakalar, sonuç yazılırken `runWithWriteContext` ile geri koyar. `asyncDerived` bunu kendiliğinden yapar.
+- **Maliyet:** gözlemci yokken bağlam oluşturulmaz (`currentWriteContext` null döner). Effect çalışması başına yalnızca bir alan saklanıp geri yükleniyor. Benchmark'ta fark ölçülmedi.
+- **DevTools:** neden zinciri bir `written` olayında durmaz. `writer`'ın aynı yazmayla planlanmış çalışmasına (`effect` olayı) gider, oradan normal zincirle asıl değişikliğe ulaşır.
+- **Testler:**
+  - `test/core/observer_test.dart` ve `test/api/async_test.dart`. Sonucu bağlamsız yazan bir mutasyon async testini kırıyor.
+  - Köprü kodlaması `test/devtools/bridge_test.dart`'ta, zincir `packages/orvo_devtools_extension/test/model_test.dart`'ta test ediliyor.

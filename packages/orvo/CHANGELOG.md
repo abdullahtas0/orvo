@@ -11,6 +11,9 @@
 - App lifecycle normalized across Android, iOS, web, macOS, Windows and
   Linux; save on `hidden`.
 - Observer API with causes and value privacy.
+- Causes across `await`: a write made by an effect, or by async work it
+  started, records the write that caused the run (`SourceWritten.causedBy`,
+  `SourceWritten.writer`). DevTools follows it back to the original change.
 - Core performance (F0.8): synchronous write+read is level with
   preact_signals on the diamond and chain benchmarks; about 370 bytes per
   node. Method and numbers in `benchmark/RESULTS.md`.

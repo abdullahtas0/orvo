@@ -166,6 +166,20 @@ void main() {
     c.set(count.to(5));
     expect(seen.whereType<SourceWritten>(), hasLength(1));
   });
+
+  test('a write made by an effect carries its cause and writer', () {
+    const ref = NodeRef(5, 'results', 'source');
+    const effect = NodeRef(6, 'search', 'effect');
+    final encoded = encodeEvent(
+      1,
+      const SourceWritten(ref, 12, '<int>', causedBy: 11, writer: effect),
+    );
+    expect(encoded['causedBy'], 11);
+    expect((encoded['writer']! as Map)['id'], 6);
+    final direct = encodeEvent(1, const SourceWritten(ref, 13, '<int>'));
+    expect(direct.containsKey('causedBy'), isFalse);
+    expect(direct.containsKey('writer'), isFalse);
+  });
 }
 
 final class _Collect implements GraphObserver {
