@@ -1,6 +1,6 @@
 # Mimari karar kayıtları (ADR)
 
-Her önemli karar burada bir dosya olarak yazılır. AI dahil, hiçbir oturum burada kabul edilmiş bir kararı ADR yazmadan değiştirmez.
+Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, yeni bir ADR yazılmadan değiştirilmez.
 
 ## Durumlar
 

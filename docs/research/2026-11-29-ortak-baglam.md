@@ -25,7 +25,7 @@ Kaynaklar: pub.dev API, GitHub API + raw kaynak kodu, dart.dev / docs.flutter.de
 - Provider: `updateShouldNotify=false` + custom InheritedElement, aspect-based `didChangeDependencies`, selector temizliği microtask'te.
 - flutter_hooks: key bazlı hook kimliği, disposer döndürme sözleşmesi, element lifecycle.
 
-## Üç tur Orca/Gemini tartışmasında varılan kararlar ( değiştirilmek üzere)
+## Önceki üç tur tartışmada varılan kararlar (değiştirilmek üzere)
 1. Hiyerarşik `NovaScope` + context'siz `NovaRef`.
 2. Tek kural: `ref.watch(node)` her yerde; `LayoutBuilder` içinde lexical capture. İki zihinsel model reddedildi.
 3. Phase-aware scheduler: idle/transient → microtask; build/layout (persistentCallbacks) → postFrameCallback; TickerMode pause; try/finally queue temizliği.

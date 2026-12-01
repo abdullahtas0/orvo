@@ -1,4 +1,4 @@
-> Kaynak: Orca koordinatör oturumu (opencode), 30.11.2026. 01.12.2026'da oturum veritabanından olduğu gibi çıkarıldı.
+> Kaynak: 30.11.2026 planlama oturumu. 01.12.2026'da oturum kaydından olduğu gibi çıkarıldı.
 >
 > Bu plandan önceki kullanıcı kararı (aynen): "nova adı alınmışsa farklı bir ad bulalım nova gibi tek kelimelik ve okunuşu kolay olmalı v1 hedef değil test paketi içermesin dokumantasyonu sağlam olmalı, readmesi sağlam olmalı"
 >

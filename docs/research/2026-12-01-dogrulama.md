@@ -1,6 +1,6 @@
 # Doğrulama turu (01.12.2026)
 
-Kod yazılmadan önce bütün araştırma ve tasarım belgeleri beş bağımsız ajanla yeniden doğrulandı. Ajanlar ilk araştırmayı yapanlardan farklıydı. Paket kaynakları yeniden indirildi, issue'lar GitHub API'den yeniden çekildi, Flutter davranışları SDK ve engine kaynağından okundu, araç komutları yerel olarak çalıştırıldı.
+Kod yazılmadan önce bütün araştırma ve tasarım belgeleri beş ayrı inceleme ile, ilk araştırmadan bağımsız olarak yeniden doğrulandı. Paket kaynakları yeniden indirildi, issue'lar GitHub API'den yeniden çekildi, Flutter davranışları SDK ve engine kaynağından okundu, araç komutları yerel olarak çalıştırıldı.
 
 | Rapor | Kapsam | Sonuç |
 |---|---|---|
