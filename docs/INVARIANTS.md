@@ -31,6 +31,7 @@ Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişi
 | INV-21 | **Sızıntı yok.** Dinleyicisi kalmayan ve keep-alive politikası olmayan node'lar serbest bırakılır. 10k node oluştur ve bırak testinden sonra heap başlangıç seviyesine döner. |
 | INV-22 | **Async sonuç yarışı yok.** Eski bir isteğin sonucu, daha yeni bir isteğin sonucunu ezmez (generation counter, ADR-0010). |
 | INV-23 | **Uygulama yaşam döngüsü deterministik.** Arka plana alma, geri dönme ve kapanma olayları her node'a tanımlı bir sırayla iletilir ve testte simüle edilebilir (ADR-0012). |
+| INV-24 | **Kaydetme her platformda tetiklenir.** Kalıcılaştırma politikası olan node'lar, `hidden`'a geçişte yazılır. Android, iOS, web, macOS, Windows ve Linux olay sıralarının her biri için test vardır ([PLATFORMS.md](PLATFORMS.md)). |
 
 ## Async durum
 
@@ -46,6 +47,7 @@ Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişi
 | INV-40 | `lib/src/core/` altındaki hiçbir dosya `package:flutter` import etmez (ADR-0004). |
 | INV-41 | Hiçbir public import yolu `dart:io` veya `dart:isolate`'i koşulsuz import etmez. Web ve Wasm derlemesi CI'da doğrulanır. |
 | INV-42 | Ana paketin runtime bağımlılıkları yalnızca Flutter SDK, `meta` ve `collection`'dır. `flutter_test`, `package:test` ve `mocktail` runtime bağımlılığı olamaz (flutter_riverpod bu yüzden web uyumsuz sayılıyor). Yeni bağımlılık ADR gerektirir. |
+| INV-43 | **Her hedefte aynı test seti.** Çekirdek ve binding testleri VM, Chrome (JS) ve Chrome (Wasm) üzerinde koşar ve geçer. Platforma özgü kod yalnızca `lib/src/platform/` altında, conditional import ile durur (ADR-0017). |
 
 ## Gözlemlenebilirlik
 

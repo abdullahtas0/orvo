@@ -15,7 +15,8 @@ Bu repo, Flutter için bir state management paketi (`vega`) ve onun üzerine kur
 2. [docs/INVARIANTS.md](docs/INVARIANTS.md): çekirdeğin asla bozmayacağı kurallar
 3. [docs/adr/](docs/adr/): kabul edilmiş ve önerilen kararlar
 4. [docs/ROADMAP.md](docs/ROADMAP.md): şu an hangi fazdayız
-5. [docs/research/](docs/research/): kararların kanıtları
+5. [docs/PLATFORMS.md](docs/PLATFORMS.md): Android, iOS, web (JS/Wasm), macOS, Windows, Linux farkları ve test matrisi
+6. [docs/research/](docs/research/): kararların kanıtları
 
 ## Çalışma kuralları
 
@@ -29,6 +30,8 @@ Bu repo, Flutter için bir state management paketi (`vega`) ve onun üzerine kur
 - `lib/src/core/` asla `package:flutter` veya `dart:ui` import etmez ([ADR-0004](docs/adr/0004-core-flutterdan-bagimsiz.md)).
 - Hiçbir public import yolu `dart:io` veya `dart:isolate`'i koşulsuz import etmez. Web ve Wasm her zaman çalışmalı.
 - Ana paketin runtime bağımlılıkları yalnızca Flutter SDK, `meta` ve `collection`. Yeni bağımlılık ADR gerektirir.
+- Platforma özgü kod yalnızca `lib/src/platform/` altında, conditional import ile. İş mantığında `Platform.isX`/`kIsWeb` dallanması yok ([ADR-0017](docs/adr/0017-platform-sozlesmesi.md)).
+- Yaşam döngüsünde kaydetme `hidden`'a bağlanır, `paused`/`detached`'a değil (bunlar web ve masaüstünde gelmez).
 - Codegen ve reflection yok ([ADR-0003](docs/adr/0003-codegen-yok.md)).
 - Analyzer'a bağlı her şey `vega_lint` paketinde durur, ana pakette asla durmaz.
 

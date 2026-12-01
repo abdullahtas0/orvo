@@ -48,6 +48,7 @@ Rakiplerin (riverpod, bloc, provider, signals, mobx) yapamadığı, yapmadığı
 ## İlgili belgeler
 
 - [ROADMAP.md](ROADMAP.md): fazlar ve çıkış kriterleri
+- [PLATFORMS.md](PLATFORMS.md): platform sözleşmesi ve test matrisi
 - [INVARIANTS.md](INVARIANTS.md): çekirdeğin asla bozmayacağı kurallar
 - [adr/](adr/): mimari kararlar
 - [research/](research/): kanıtlar
