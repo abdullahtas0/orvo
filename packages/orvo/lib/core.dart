@@ -4,9 +4,26 @@
 /// Flutter apps import `package:orvo/orvo.dart`, which includes it.
 library;
 
+export 'src/api/async_value.dart'
+    show
+        AsyncData,
+        AsyncError,
+        AsyncIdle,
+        AsyncLoading,
+        AsyncValue,
+        CancelSignal;
 export 'src/api/container.dart' show OrvoContainer, Ref;
 export 'src/api/defs.dart'
-    show DerivedDef, NodeDef, Override, StateDef, derived, state;
+    show
+        AsyncDerivedDef,
+        AsyncRef,
+        DerivedDef,
+        NodeDef,
+        Override,
+        StateDef,
+        asyncDerived,
+        derived,
+        state;
 export 'src/core/errors.dart'
     show
         CycleError,

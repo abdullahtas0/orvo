@@ -53,6 +53,19 @@ void main() {
     expect(container.read(copy), 11, reason: 'initial is computed once');
   });
 
+  test('nodes keep their definition\'s type when a call site infers a '
+      'supertype', () {
+    final intState = state((ref) => 1);
+    final intDerived = derived((ref) => ref.watch(intState) + 1);
+    // `num total = ...` makes the call site infer watch<num>.
+    final num total =
+        container.read<num>(intState) + container.read<num>(intDerived);
+    expect(total, 3);
+    // The nodes were created as int nodes, so int reads still work.
+    container.set(intState, 5);
+    expect(container.read(intDerived), 6);
+  });
+
   group('listen', () {
     test('reports previous and next values', () {
       final seen = <(int?, int)>[];

@@ -3,7 +3,12 @@
 /// node per container, created on first use (ADR-0005).
 library;
 
+import 'dart:async';
+
+import 'package:meta/meta.dart';
+
 import '../core/graph.dart' show Equality;
+import 'async_value.dart';
 import 'container.dart';
 
 /// A definition of a node of type [T].
@@ -19,8 +24,27 @@ sealed class NodeDef<T> {
   /// Whether observers must never see this node's value.
   final bool sensitive;
 
+  /// Calls the [visitor] method for this kind of definition with the
+  /// definition's own value type. The container uses it to create nodes of
+  /// the right type, whatever type a call site inferred.
+  @internal
+  R accept<R>(DefVisitor<R> visitor);
+
   @override
   String toString() => name ?? '$runtimeType#${identityHashCode(this)}';
+}
+
+/// Dispatches on the kind of a [NodeDef] with its value type.
+@internal
+abstract interface class DefVisitor<R> {
+  /// Visits a state definition.
+  R visitState<X>(StateDef<X> def);
+
+  /// Visits a derived definition.
+  R visitDerived<X>(DerivedDef<X> def);
+
+  /// Visits an async definition.
+  R visitAsync<X>(AsyncDerivedDef<X> def);
 }
 
 /// A writable value. Its initial value is computed on first use.
@@ -34,6 +58,9 @@ final class StateDef<T> extends NodeDef<T> {
 
   /// Replaces the initial value in one container (tests, scopes).
   Override overrideWithValue(T value) => Override._(this, (_) => value);
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitState<T>(this);
 }
 
 /// A value computed from other nodes, recomputed only when something it
@@ -51,6 +78,40 @@ final class DerivedDef<T> extends NodeDef<T> {
 
   /// Replaces the value with a constant in one container.
   Override overrideWithValue(T value) => Override._(this, (_) => value);
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitDerived<T>(this);
+}
+
+/// A value produced by asynchronous work, exposed as an [AsyncValue].
+///
+/// The work runs when the node is first used and again when anything it
+/// watched changes, or on `refresh`. Only the latest run's result is applied
+/// (INV-22); earlier runs get their [AsyncRef.cancelSignal] triggered.
+final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>> {
+  AsyncDerivedDef._(this.compute, String? name, bool sensitive)
+    : super._(name, null, sensitive);
+
+  /// Does the work. [AsyncRef.watch] tracks dependencies before and after
+  /// `await`, as long as this run is still the latest.
+  final FutureOr<T> Function(AsyncRef ref) compute;
+
+  /// Replaces the work in one container (tests, scopes).
+  Override overrideWith(FutureOr<T> Function(AsyncRef ref) compute) =>
+      Override._(this, (ref) => compute(ref as AsyncRef));
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitAsync<T>(this);
+}
+
+/// The [Ref] given to asynchronous work.
+abstract interface class AsyncRef implements Ref {
+  /// Triggered when this run is superseded or the container is disposed.
+  CancelSignal get cancelSignal;
+
+  /// Whether this run is still the latest; results of other runs are
+  /// ignored.
+  bool get isCurrent;
 }
 
 /// Replaces a definition's initial value or computation in one container.
@@ -87,3 +148,17 @@ DerivedDef<T> derived<T>(
   Equality<T>? equals,
   bool sensitive = false,
 }) => DerivedDef<T>._(compute, name, equals, sensitive);
+
+/// Defines a value produced by asynchronous work.
+///
+/// ```dart
+/// final user = asyncDerived((ref) async {
+///   final id = ref.watch(userId);
+///   return api.fetchUser(id, cancel: ref.cancelSignal);
+/// });
+/// ```
+AsyncDerivedDef<T> asyncDerived<T>(
+  FutureOr<T> Function(AsyncRef ref) compute, {
+  String? name,
+  bool sensitive = false,
+}) => AsyncDerivedDef<T>._(compute, name, sensitive);
