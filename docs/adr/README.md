@@ -28,7 +28,7 @@ Her önemli karar burada bir dosya olarak yazılır. AI dahil, hiçbir oturum bu
 | No | Karar | Durum |
 |---|---|---|
 | [0001](0001-adr-sureci.md) | Kararlar ADR ile kayıt altına alınır | Kabul |
-| [0002](0002-paket-sayisi-ve-isim.md) | 2 paket: `orvo` + `orvo_lint` | Önerildi |
+| [0002](0002-paket-sayisi-ve-isim.md) | 2 paket: `orvo` + `vega_lint` | Kabul |
 | [0003](0003-codegen-yok.md) | v1'de codegen ve reflection yok | Kabul |
 | [0004](0004-core-flutterdan-bagimsiz.md) | `core/` Flutter'dan bağımsız | Kabul |
 | [0005](0005-hiyerarsik-scope-ve-ref.md) | Hiyerarşik scope + context'siz ref | Önerildi |

@@ -29,7 +29,7 @@ Amaç: API'yi gerçek bir uygulamada sınamak.
 - `AsyncValue` ([ADR-0008](adr/0008-asyncvalue-sealed-4-durum.md)), `watchAll` ([ADR-0009](adr/0009-watchall-semantigi.md))
 - Concurrency politikalı `Action` ve iptal ([ADR-0010](adr/0010-iptal-modeli.md))
 - Uygulama yaşam döngüsü farkındalığı: arka planda duraklatma, dönüşte tazeleme
-- `testing.dart`: override, sahte saat, scheduler pump, yaşam döngüsü simülasyonu
+- `testing.dart` (bağımlılıksız; `flutter_test` import etmez, ayrı test paketi yok): override, sahte saat, scheduler pump, yaşam döngüsü simülasyonu
 
 Çıkış kriterleri:
 - [ ] Gerçek bir üretim uygulamasında en az bir modül bu paketle çalışıyor
@@ -49,7 +49,7 @@ Amaç: bir state management paketi olarak yayınlamak.
 Çıkış kriterleri:
 - [ ] pub.dev'de 160/160 ve `is:wasm-ready` (`pana` CI'da)
 - [ ] Public API'nin %100'ü belgeli; README ve skill dosyalarındaki her kod bloğu CI'da derleniyor
-- [ ] Her `NS0xx` hata kodunun bir doküman sayfası var
+- [ ] Her `VG0xx` hata kodunun bir doküman sayfası var
 - [ ] VISION'daki her "daha iyi" iddiası bir benchmark ya da senaryo testine bağlı
 
 ## 1.x: Platform genişlemesi
@@ -58,7 +58,7 @@ Her modül opsiyonel bir import yolunda gelir. Her biri için rakip paketle kar�
 
 | Sürüm adayı | Modül | Kapsam |
 |---|---|---|
-| 1.1 | `orvo_lint` | 2–3 kritik kural (ör. callback içinde `watch`), analyzer plugin |
+| 1.1 | `vega_lint` | 2–3 kritik kural (ör. callback içinde `watch`), analyzer plugin |
 | 1.1 | `query.dart` | staleTime/cacheTime, stale-while-revalidate, istek birleştirme, dönüşte ve bağlantı gelince tazeleme, retry/backoff |
 | 1.2 | `collection.dart` | Sayfalama, sonsuz liste, optimistic update |
 | 1.2 | `persist.dart` | `Codec` + `PersistKey` ([ADR-0011](adr/0011-persistence-codec.md)), offline kuyruk |
