@@ -71,8 +71,27 @@ final class Graph {
   /// nothing (the list version showed up in the F0.8 profile).
   DerivedNode<Object?>? _computingTop;
 
-  /// Effects and watchers waiting for the next flush.
-  final List<_Computation> _pending = [];
+  /// Effects and watchers waiting for the next flush, oldest first: an
+  /// intrusive queue linked through [_Computation._nextPending]. Queueing and
+  /// running allocate nothing (F0.8 AOT profile: copying and clearing a list
+  /// cost ~15% of an observed write).
+  _Computation? _pendingHead;
+  _Computation? _pendingTail;
+  int _pendingCount = 0;
+
+  void _enqueue(_Computation computation) {
+    final tail = _pendingTail;
+    if (tail == null) {
+      _pendingHead = computation;
+    } else {
+      tail._nextPending = computation;
+    }
+    _pendingTail = computation;
+    _pendingCount++;
+  }
+
+  /// Torn off once: a fresh tear-off on every flush request allocates.
+  late final void Function() _scheduledFlush = _runScheduledFlush;
 
   /// Creates a writable node.
   ///
@@ -99,7 +118,7 @@ final class Graph {
   EffectNode effect(void Function() run, {String? label}) {
     final effect = EffectNode._(this, run, label);
     if (_batchDepth > 0) {
-      _pending.add(effect);
+      _enqueue(effect);
     } else {
       _batchDepth++;
       try {
@@ -149,6 +168,7 @@ final class Graph {
     }
   }
 
+  @pragma('vm:prefer-inline')
   void _track(Node<Object?> node) {
     final active = _active;
     if (active != null) active._addDependency(node);
@@ -157,11 +177,14 @@ final class Graph {
   /// Asks the scheduler to run pending effects, unless a batch is open, a
   /// flush is running (it will pick them up) or one is already scheduled.
   void _requestFlush() {
-    if (_batchDepth > 0 || _flushing || _flushScheduled || _pending.isEmpty) {
+    if (_batchDepth > 0 ||
+        _flushing ||
+        _flushScheduled ||
+        _pendingHead == null) {
       return;
     }
     _flushScheduled = true;
-    scheduler.schedule(_runScheduledFlush);
+    scheduler.schedule(_scheduledFlush);
   }
 
   void _runScheduledFlush() {
@@ -174,31 +197,43 @@ final class Graph {
 
   void _flush() {
     _flushing = true;
-    final errors = <(Object, StackTrace)>[];
+    // Allocated on the first error only.
+    List<(Object, StackTrace)>? errors;
     final observer = this.observer;
-    observer?.onEvent(FlushStarted(_pending.length));
+    observer?.onEvent(FlushStarted(_pendingCount));
     _effectRunsInFlush = 0;
     var passes = 0;
     try {
-      while (_pending.isNotEmpty) {
+      while (_pendingHead != null) {
+        // Detach this pass; effects marked while it runs start the next one.
+        var next = _pendingHead;
+        _pendingHead = _pendingTail = null;
+        _pendingCount = 0;
         if (++passes > maxFlushPasses) {
           // Leave the looping effects clean, so a later change can schedule
           // them again instead of leaving them stuck (INV-13).
-          for (final effect in _pending) {
+          while (next != null) {
+            final effect = next;
+            next = effect._nextPending;
+            effect._nextPending = null;
             effect._state = _State.clean;
           }
-          _pending.clear();
-          errors.add((EffectLoopError(maxFlushPasses), StackTrace.current));
+          (errors ??= []).add((
+            EffectLoopError(maxFlushPasses),
+            StackTrace.current,
+          ));
           break;
         }
-        final batch = List<_Computation>.of(_pending);
-        _pending.clear();
-        for (final effect in batch) {
+        while (next != null) {
+          final effect = next;
+          // Unlinked before it runs, so the run can queue it again.
+          next = effect._nextPending;
+          effect._nextPending = null;
           // One failing effect must not stop the others (INV-12).
           try {
             effect._runIfNeeded();
           } on Object catch (error, stack) {
-            errors.add((error, stack));
+            (errors ??= []).add((error, stack));
           }
         }
       }
@@ -207,10 +242,11 @@ final class Graph {
       observer?.onEvent(FlushFinished(_effectRunsInFlush, passes));
     }
     // Every error is reported, none is dropped (INV-31).
+    if (errors == null) return;
     if (errors.length == 1) {
       Error.throwWithStackTrace(errors.single.$1, errors.single.$2);
     }
-    if (errors.isNotEmpty) throw EffectErrors(errors);
+    throw EffectErrors(errors);
   }
 
   int _nextId() => ++_idCounter;
@@ -268,7 +304,7 @@ NodeSnapshot _snapshotOf(Object item) {
         dependents: refs(item._observers),
       );
     case DerivedNode<Object?>():
-      final error = item._error;
+      final error = item._failure?.error;
       return NodeSnapshot(
         node: item.ref,
         version: item._version,
@@ -306,6 +342,22 @@ NodeSnapshot _snapshotOf(Object item) {
   throw ArgumentError.value(item);
 }
 
+// Shared empty lists, never mutated: every code path replaces an empty list
+// instead of adding to it. They are growable lists, not `const []`, so each
+// list field only ever holds one list class and the AOT compiler can inline
+// indexing (a mixed `const []`/growable field cost ~25% of a stale read in
+// the F0.8 AOT profile).
+final List<_Computation> _noObservers = <_Computation>[];
+final List<Node<Object?>> _noDeps = <Node<Object?>>[];
+final List<int> _noVersions = <int>[];
+
+/// An error thrown by a derived node's computation, with its stack.
+final class _Failure {
+  _Failure(this.error, this.stack);
+  final Object error;
+  final StackTrace stack;
+}
+
 /// Freshness of a computation relative to its dependencies.
 enum _State {
   /// Up to date.
@@ -320,7 +372,7 @@ enum _State {
 
 /// A node in the graph whose value can be read.
 sealed class Node<T> {
-  Node._(this.graph, String? label, this.kind, this.sensitive)
+  Node._(this.graph, String? label, this.sensitive)
     : _label = label,
       id = graph._nextId() {
     graph.observer?.onEvent(NodeCreated(ref));
@@ -332,8 +384,8 @@ sealed class Node<T> {
   /// Graph-unique id.
   final int id;
 
-  /// `source` or `derived`.
-  final String kind;
+  /// `source` or `derived`. A getter, not a field: one slot less per node.
+  String get kind;
 
   /// Whether events must never show this node's value (INV-51).
   final bool sensitive;
@@ -351,7 +403,7 @@ sealed class Node<T> {
   bool _disposed = false;
 
   /// Allocated on the first observer; most nodes never get one.
-  List<_Computation> _observers = const [];
+  List<_Computation> _observers = _noObservers;
 
   /// Increases each time the value changes.
   int get version {
@@ -419,7 +471,10 @@ final class SourceNode<T> extends Node<T> {
     String? label,
     bool sensitive,
   ) : _equals = equals,
-      super._(graph, label, 'source', sensitive);
+      super._(graph, label, sensitive);
+
+  @override
+  String get kind => 'source';
 
   /// The last write to this source, for causes.
   int _lastWriteId = 0;
@@ -459,7 +514,7 @@ final class SourceNode<T> extends Node<T> {
   @override
   T get value {
     _checkNotDisposed();
-    _refresh();
+    if (_hasPending) _refresh();
     graph._track(this);
     return _value;
   }
@@ -469,7 +524,7 @@ final class SourceNode<T> extends Node<T> {
     // Nothing is tracked here, so the active computation need not be
     // cleared (F0.8: avoids a try/finally on every untracked read).
     _checkNotDisposed();
-    _refresh();
+    if (_hasPending) _refresh();
     return _value;
   }
 
@@ -525,8 +580,8 @@ mixin _Computation {
   String get label;
   NodeRef get ref;
 
-  List<Node<Object?>> _deps = const [];
-  List<int> _depVersions = const [];
+  List<Node<Object?>> _deps = _noDeps;
+  List<int> _depVersions = _noVersions;
 
   // Tracking state of the current run. A computation usually reads the same
   // dependencies in the same order as last time; reads are matched against
@@ -541,6 +596,9 @@ mixin _Computation {
 
   /// The write whose propagation last marked this computation.
   int _causeWriteId = 0;
+
+  /// The next computation in the graph's pending queue.
+  _Computation? _nextPending;
 
   /// Whether this computation is subscribed to its dependencies.
   bool get _isSubscribed;
@@ -577,6 +635,17 @@ mixin _Computation {
   /// Runs [body] while recording dependencies, then replaces the previous
   /// dependency list and updates subscriptions (INV-03).
   R _track<R>(R Function() body) {
+    final previousActive = _startTracking();
+    try {
+      return body();
+    } finally {
+      _finishTracking(previousActive);
+    }
+  }
+
+  /// Makes this the active computation; returns the previous one for
+  /// [_finishTracking].
+  _Computation? _startTracking() {
     // A computation never runs inside itself: a derived node that reads
     // itself throws CycleError before recomputing.
     final graph = _graph;
@@ -584,29 +653,31 @@ mixin _Computation {
     _cursor = 0;
     _diverged = false;
     graph._active = this;
-    try {
-      return body();
-    } finally {
-      graph._active = previousActive;
-      final oldDeps = _deps;
-      if (_diverged) {
-        _deps = _newDeps!;
-        _depVersions = _newDepVersions!;
-        _newDeps = null;
-        _newDepVersions = null;
-        if (_isSubscribed) _resubscribe(oldDeps, _deps);
-      } else if (_cursor < oldDeps.length) {
-        // Same order, but fewer dependencies than last time.
-        _deps = oldDeps.sublist(0, _cursor);
-        _depVersions = _depVersions.sublist(0, _cursor);
-        if (_isSubscribed) {
-          for (var i = _cursor; i < oldDeps.length; i++) {
-            _unsubscribeFrom(oldDeps[i]);
-          }
+    return previousActive;
+  }
+
+  /// Restores [previousActive] and replaces the dependency list with the one
+  /// recorded since [_startTracking].
+  void _finishTracking(_Computation? previousActive) {
+    _graph._active = previousActive;
+    final oldDeps = _deps;
+    if (_diverged) {
+      _deps = _newDeps!;
+      _depVersions = _newDepVersions!;
+      _newDeps = null;
+      _newDepVersions = null;
+      if (_isSubscribed) _resubscribe(oldDeps, _deps);
+    } else if (_cursor < oldDeps.length) {
+      // Same order, but fewer dependencies than last time.
+      _deps = oldDeps.sublist(0, _cursor);
+      _depVersions = _depVersions.sublist(0, _cursor);
+      if (_isSubscribed) {
+        for (var i = _cursor; i < oldDeps.length; i++) {
+          _unsubscribeFrom(oldDeps[i]);
         }
       }
-      // Otherwise the dependencies are exactly the same: nothing to do.
     }
+    // Otherwise the dependencies are exactly the same: nothing to do.
   }
 
   void _resubscribe(List<Node<Object?>> oldDeps, List<Node<Object?>> newDeps) {
@@ -635,10 +706,19 @@ mixin _Computation {
 
   /// Re-validates dependencies in read order. Returns the first one that
   /// changed, or null.
+  // Inlined: in a deep chain, validation recurses through this and
+  // `_updateIfNeeded`; one frame per level instead of two (F0.8 profile).
+  @pragma('vm:prefer-inline')
   Node<Object?>? _changedDependency() {
     for (var i = 0; i < _deps.length; i++) {
       final dep = _deps[i];
-      dep._refresh();
+      // A type test instead of the virtual `dep._refresh()`: direct calls
+      // the compiler can inline (F0.8 AOT profile).
+      if (dep is SourceNode<Object?>) {
+        if (dep._hasPending) dep._refresh();
+      } else {
+        (dep as DerivedNode<Object?>)._validate();
+      }
       if (dep._version != _depVersions[i]) return dep;
     }
     return null;
@@ -670,26 +750,25 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     String? label,
     bool sensitive,
   ) : _equals = equals,
-      super._(graph, label, 'derived', sensitive);
+      super._(graph, label, sensitive);
+
+  @override
+  String get kind => 'derived';
 
   final T Function() _compute;
   final Equality<T>? _equals;
 
-  // Inline default equality: a generic helper showed up in the F0.8 profile
-  // as type-argument instantiation.
-  bool _equalsValue(T a, T b) {
-    final equals = _equals;
-    return equals == null ? a == b : equals(a, b);
-  }
-
   T? _value;
-  bool _hasValue = false;
-  Object? _error;
-  StackTrace? _errorStack;
-  bool _computing = false;
+
+  /// The error of the last computation, if it threw. One field for error
+  /// and stack: most nodes never fail (F0.8 memory).
+  _Failure? _failure;
   DerivedNode<Object?>? _computingParent;
-  bool _subscribed = false;
   int _seenGlobalVersion = -1;
+
+  bool _hasValue = false;
+  bool _computing = false;
+  bool _subscribed = false;
 
   /// Number of times [_compute] has run. For tests and diagnostics.
   int computeCount = 0;
@@ -705,9 +784,12 @@ final class DerivedNode<T> extends Node<T> with _Computation {
 
   @override
   T get value {
-    _updateIfNeeded();
+    _validate();
     graph._track(this);
-    if (_error != null) Error.throwWithStackTrace(_error!, _errorStack!);
+    final failure = _failure;
+    if (failure != null) {
+      Error.throwWithStackTrace(failure.error, failure.stack);
+    }
     return _value as T;
   }
 
@@ -715,13 +797,30 @@ final class DerivedNode<T> extends Node<T> with _Computation {
   T peek() {
     // See SourceNode.peek: validation and recomputation manage the active
     // computation themselves; this read itself is not tracked.
-    _updateIfNeeded();
-    if (_error != null) Error.throwWithStackTrace(_error!, _errorStack!);
+    _validate();
+    final failure = _failure;
+    if (failure != null) {
+      Error.throwWithStackTrace(failure.error, failure.stack);
+    }
     return _value as T;
   }
 
   @override
-  void _refresh() => _updateIfNeeded();
+  void _refresh() => _validate();
+
+  /// The fresh check of [_updateIfNeeded], inlined at read sites so a clean
+  /// read costs no call (F0.8 AOT profile). When it passes, the node is
+  /// neither disposed (no value) nor being computed (a computation never
+  /// starts from this state).
+  @pragma('vm:prefer-inline')
+  void _validate() {
+    if (_state == _State.clean &&
+        _hasValue &&
+        (_subscribed || _seenGlobalVersion == graph._globalVersion)) {
+      return;
+    }
+    _updateIfNeeded();
+  }
 
   void _updateIfNeeded() {
     if (_disposed) throw DisposedNodeError(label);
@@ -770,29 +869,35 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     computeCount++;
     final observer = graph.observer;
     final stopwatch = observer == null ? null : (Stopwatch()..start());
+    // Not `_track(_compute)`: the generic call instantiated type arguments
+    // on every recompute, and the equality helper was not inlined (F0.8 AOT
+    // profile of the diamond, ~9% together).
     T? next;
     Object? error;
     StackTrace? errorStack;
+    final previousActive = _startTracking();
     try {
-      next = _track(_compute);
+      next = _compute();
     } on Object catch (e, stack) {
       error = e;
       errorStack = stack;
     }
+    _finishTracking(previousActive);
     final bool changed;
     if (error != null) {
       // An error is always treated as a change (INV-31: it must be seen).
-      _error = error;
-      _errorStack = errorStack;
+      _failure = _Failure(error, errorStack!);
       _hasValue = true;
       _value = null;
       _version++;
       changed = true;
     } else {
+      final equals = _equals;
       changed =
-          !_hasValue || _error != null || !_equalsValue(_value as T, next as T);
-      _error = null;
-      _errorStack = null;
+          !_hasValue ||
+          _failure != null ||
+          !(equals == null ? _value == next : equals(_value as T, next as T));
+      _failure = null;
       _value = next;
       _hasValue = true;
       if (changed) _version++;
@@ -860,10 +965,10 @@ final class DerivedNode<T> extends Node<T> with _Computation {
         _unsubscribeFrom(dep);
       }
     }
-    _deps = const [];
-    _depVersions = const [];
+    _deps = _noDeps;
+    _depVersions = _noVersions;
     _value = null;
-    _error = null;
+    _failure = null;
     _hasValue = false;
     _disposed = true;
     graph.observer?.onEvent(NodeDisposed(ref));
@@ -914,7 +1019,7 @@ final class EffectNode with _Computation {
     if (_state == _State.clean) {
       _state = state;
       _causeWriteId = _graph._currentWriteId;
-      _graph._pending.add(this);
+      _graph._enqueue(this);
     } else if (state == _State.dirty) {
       _state = _State.dirty;
     }
@@ -945,6 +1050,7 @@ final class EffectNode with _Computation {
     _state = _State.clean;
     final observer = _graph.observer;
     final stopwatch = observer == null ? null : (Stopwatch()..start());
+    final writesBefore = _graph._writeCounter;
     try {
       _track(_run);
     } on Object catch (error, stack) {
@@ -957,7 +1063,12 @@ final class EffectNode with _Computation {
     }
     // The run may have written a node it read (it was not subscribed yet on
     // the first run, so it was not notified). If so, it is already stale.
-    if (!_disposed && _changedDependency() != null) _mark(_State.dirty);
+    // Without a write during the run, the versions it recorded are current.
+    if (!_disposed &&
+        _graph._writeCounter != writesBefore &&
+        _changedDependency() != null) {
+      _mark(_State.dirty);
+    }
   }
 
   /// Whether the effect body is running right now (reads are recorded).
@@ -978,8 +1089,8 @@ final class EffectNode with _Computation {
     for (final dep in _deps) {
       _unsubscribeFrom(dep);
     }
-    _deps = const [];
-    _depVersions = const [];
+    _deps = _noDeps;
+    _depVersions = _noVersions;
     _disposed = true;
     _graph.observer?.onEvent(NodeDisposed(ref));
   }
@@ -1030,11 +1141,14 @@ final class WatcherNode with _Computation {
   T track<T>(T Function() body) {
     if (_disposed) throw DisposedNodeError(label);
     _state = _State.clean;
+    final writesBefore = _graph._writeCounter;
     final result = _track(body);
     // A node read during the body may have changed during the body. The
     // write could not schedule this watcher (it was not subscribed yet), so
     // queue it and ask for a flush here.
-    if (!_disposed && _changedDependency() != null) {
+    if (!_disposed &&
+        _graph._writeCounter != writesBefore &&
+        _changedDependency() != null) {
       _mark(_State.dirty);
       _graph._requestFlush();
     }
@@ -1058,7 +1172,7 @@ final class WatcherNode with _Computation {
     if (_disposed || _state != _State.clean) return;
     _state = state;
     _causeWriteId = _graph._currentWriteId;
-    _graph._pending.add(this);
+    _graph._enqueue(this);
   }
 
   @override
@@ -1081,8 +1195,8 @@ final class WatcherNode with _Computation {
     for (final dep in _deps) {
       _unsubscribeFrom(dep);
     }
-    _deps = const [];
-    _depVersions = const [];
+    _deps = _noDeps;
+    _depVersions = _noVersions;
     _disposed = true;
     _graph.observer?.onEvent(NodeDisposed(ref));
   }

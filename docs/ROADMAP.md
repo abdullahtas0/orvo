@@ -37,13 +37,18 @@ Sıra bağımlılığa göre. Her paket kendi PR'ı ve testleriyle biter. Bir pa
 | F0.6 ✅ | Platform katmanı | Yaşam döngüsü normalizasyonu (görünür/gizli, odakta/odak dışı, askıya alındı), web açılış düzeltmesi, `Offloader` (native/web), `lib/src/platform/` | INV-23, INV-24 yeşil; 6 platformun olay sırası simülasyonla test edilmiş; örnek uygulama E2E'si orvo'yu 7 hedefte kullanıyor |
 | F0.7 ✅ | Benchmark | 5 benchmark; aynıları riverpod ve signals ile; `benchmark/RESULTS.md` | Kısmen: diamond, zincir, 10k oluşturma süresi, yazma fırtınası ve davranış tablosu (döngü, #4808 dahil) üç kütüphaneyle ölçüldü (packages/orvo/benchmark/RESULTS.md). Bellek (10k+10k node, tepe RSS) de ölçüldü: orvo ~485 B/node, signals ~310, riverpod ~3750. Rebuild kare süresi de 0.x P2'de ölçüldü |
 
-### Faz 0 sonrası açık iş: F0.8 performans
+### Faz 0 sonrası iş: F0.8 performans ✅
 
-F0.7 ölçümüne göre orvo, senkron yazma+okumada riverpod'dan 7–14× hızlı, preact_signals'tan ise yaklaşık 1,8× yavaş. Hedef "en iyi" olduğu için bu fark kapatılacak.
+F0.7 ölçümüne göre orvo, senkron yazma+okumada riverpod'dan 7–14× hızlı, preact_signals'tan ise yaklaşık 1,8× yavaştı.
 
-- **Kriter:** diamond ve zincir iş yüklerinde preact_signals'a göre ≤1,2× süre, node başına bellek ≤1,2×, bütün değişmez ve property testleri yeşil kalarak. (02.12.2026 itibarıyla: süre ~1,67× diamond / ~1,58× zincir, bellek ~1,6×. İkinci tur ilkel işlemleri ayrıştırdı: yazma ve temiz okuma artık signals'tan hızlı. Fark yeniden hesaplama ve effect yolunda (1,9–3,1×) ve tek bir noktada toplanmıyor. Sıradaki adım yapısal: bit-flag durum, sürüm taşıyan bağlı kenar düğümleri, intrusive effect kuyruğu. Ayrıntı: RESULTS.md.)
-- **Yöntem:** önce sembollü bir profil alınacak (AOT `sample` çıktısında sembol yoktu); tahminle optimizasyon yapılmayacak.
-- **Sıra:** 1.0'dan önce. Dogfood (0.x) ile paralel yürüyebilir.
+- **Kriter:** diamond ve zincir iş yüklerinde preact_signals'a göre ≤1,2× süre, node başına bellek ≤1,2×, bütün değişmez ve property testleri yeşil kalarak.
+- **Sonuç (02.12.2026, üçüncü tur):** karşılandı.
+  - Diamond ~0,98–1,0×, zincir ~0,95×: signals'la başa baş ya da daha hızlı. Riverpod'dan 23–27× hızlı.
+  - Bellek ~1,2× (~370 B/node, signals ~310): sınırda.
+  - Signals'tan hâlâ yavaş kalanlar: node oluşturma ~1,4×, effect yolu ~1,16×, 100 dinleyicili senkron yazma fırtınası 1,3×'e kadar.
+  - Ayrıntı ve her değişikliğin ölçümü: [RESULTS.md](../packages/orvo/benchmark/RESULTS.md).
+- **Yöntem:** AOT ikilisi DWARF bilgisiyle derlenip macOS `sample` ile örnekleniyor, adresler `native_stack_traces` ile satıra çevriliyor (`packages/orvo_benchmarks/tool/aot_profile.sh`). JIT profilleri AOT davranışını tahmin etmediği için yerine bu kullanılıyor.
+- **En büyük kazanç:** liste alanlarının hiçbir zaman `const []` tutmaması. İki liste sınıfı aynı çağrı noktasına ulaştığında AOT indekslemeyi inline edemiyordu; bu, eski bir okumanın %24'üydü.
 
 ## Faz 0.x: Dogfood
 

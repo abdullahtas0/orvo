@@ -2,7 +2,7 @@
 
 State management for Flutter that stays correct across the whole app: reactive state, async data, actions, app lifecycle and every platform Flutter runs on.
 
-> **Status: pre-release (0.x).** The API may still change. Everything below works and is tested today; the 1.0 performance work is still in progress (see [What is not done yet](#what-is-not-done-yet)).
+> **Status: pre-release (0.x).** The API may still change. Everything below works and is tested today (see [What is not done yet](#what-is-not-done-yet)).
 
 ## Why orvo
 
@@ -180,15 +180,15 @@ Every error has a stable code (`OV001`, `OV002`, …) explained in the [error re
 
 Full method and numbers: [benchmark/RESULTS.md](benchmark/RESULTS.md) (AOT, Apple M1).
 
-- **Synchronous write+read:** about 7–14× faster than riverpod 3.5.0; about 1.7× slower than preact_signals 7.0.0 (work to close this gap is in progress).
-- **Memory:** about 485 bytes per node, compared with about 310 for signals and about 3.75 KB for riverpod.
+- **Synchronous write+read** (diamond and 1000-node chain): level with preact_signals 7.0.0 (0.95–1.0×) and about 23–27× faster than riverpod 3.5.0.
+- **Creating nodes:** about 1.4× slower than preact_signals.
+- **Memory:** about 370 bytes per node, compared with about 310 for signals and about 3.75 KB for riverpod.
 - **Widget rebuild frame time** (1000 cells, profile mode): no meaningful difference between orvo, signals and riverpod.
 - **10,000 writes in one turn:** with the microtask scheduler, orvo delivers one notification per listener and is the fastest of the three.
 
 ## What is not done yet
 
 - Cause chains across `await`: a result written by an async load is not yet linked back to the change that started the load
-- Closing the raw speed gap to preact_signals
 - Query/cache, pagination, persistence and state restoration (planned after 1.0)
 
 ## Learn more
