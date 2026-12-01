@@ -1,4 +1,4 @@
-# vega
+# orvo
 
 A Flutter state management package, and the foundation for a complete app-state layer: reactive state, async data and caching, lists, persistence, app lifecycle and DevTools visibility, built on current Dart and Flutter.
 

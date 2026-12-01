@@ -11,7 +11,7 @@ Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişi
 | INV-01 | **Glitch yok.** Bir okuyucu hiçbir zaman tutarsız bir ara durum görmez. Diamond bağımlılıkta (A→B, A→C, B+C→D) D, A'nın tek bir değişikliği için en fazla bir kez yeniden hesaplanır ve B ile C'nin aynı sürümünü görür. |
 | INV-02 | **Tembel ve gereksiz hesaplama yok.** Dinleyicisi olmayan bir türetilmiş node, okunmadıkça hesaplanmaz. Değeri değişmeyen bir bağımlılık, bağımlılarını yeniden hesaplatmaz. |
 | INV-03 | **Bağımlılıklar dinamiktir.** Bir hesaplama artık okumadığı node'a bağlı kalmaz. Koşullu dallar değiştiğinde eski bağımlılıklar bırakılır. |
-| INV-04 | **Döngü tespit edilir.** Döngüsel bağımlılık sonsuz döngüye ya da kilitlenmeye yol açmaz. Kodlu bir hata (`VG0xx`) fırlatılır ve döngüdeki node'lar hata mesajında listelenir. |
+| INV-04 | **Döngü tespit edilir.** Döngüsel bağımlılık sonsuz döngüye ya da kilitlenmeye yol açmaz. Kodlu bir hata (`OV0xx`) fırlatılır ve döngüdeki node'lar hata mesajında listelenir. |
 | INV-05 | **Eşitlik sözleşmesi açıktır.** Değişiklik algılama `==` ile yapılır. `List`/`Map`/`Set` referans eşitliği kullanır; bu durum dokümanda ve hata mesajlarında açıkça belirtilir. |
 
 ## Zamanlama (scheduler)

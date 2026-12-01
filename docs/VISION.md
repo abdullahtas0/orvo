@@ -1,6 +1,6 @@
 # Vizyon
 
-> Paket adı: `vega` (+ `vega_lint`). Bkz. [ADR-0002](adr/0002-paket-sayisi-ve-isim.md).
+> Paket adı: `orvo` (+ `orvo_lint`). Bkz. [ADR-0002](adr/0002-paket-sayisi-ve-isim.md).
 
 ## Tek cümle
 
@@ -36,7 +36,7 @@ Rakiplerin (riverpod, bloc, provider, signals, mobx) yapamadığı, yapmadığı
 3. **Platformun tamamı.** Android, iOS, web, Wasm, macOS, Windows, Linux. Hiçbir public yol `dart:io` veya `dart:isolate`'i koşulsuz import etmez.
 4. **Sihir yok.** Codegen yok, reflection yok. Davranış koddan okunabilir.
 5. **Görünür.** Her node, her hesaplama ve her action DevTools'ta izlenebilir.
-6. **Hatalar yol gösterir.** Her runtime hatası bir kod (`VG0xx`) ve doküman linki taşır.
+6. **Hatalar yol gösterir.** Her runtime hatası bir kod (`OV0xx`) ve doküman linki taşır.
 7. **Ölçülmeden iddia yok.**
 
 ## Kapsam dışı

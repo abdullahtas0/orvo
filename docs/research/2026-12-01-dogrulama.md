@@ -35,6 +35,6 @@ Kaynak atıfları (`dosya:satır`, issue numarası, tepki sayısı, açık/kapal
 
 Arşivdeki eski belgeler (`2026-11-29-*`, `2026-11-30-*`, `gap/*.md`) tarihi kayıt olarak değiştirilmeden bırakıldı. Güncel ve doğru bilgi için bu sayfa, gap-matrix, PLATFORMS ve ADR'ler esas alınır.
 
-## Açık: paket adı
+## Paket adı (çözüldü)
 
-`vega` yüksek riskli çıktı: Vega/Vega-Lite görselleştirme kütüphanesi (12k yıldız, npm'de haftada 2,4M indirme), Amazon'un Vega OS'u ve "React Native for Vega" SDK'si (aynı cross-platform geliştirici kitlesi), aramada yoğun gürültü. Ad, kod iskeleti kurulmadan önce kesinleşecek.
+`vega` yüksek riskli çıktı: Vega/Vega-Lite görselleştirme kütüphanesi (12k yıldız, npm'de haftada 2,4M indirme), Amazon'un Vega OS'u ve "React Native for Vega" SDK'si (aynı cross-platform geliştirici kitlesi), aramada yoğun gürültü. Yeni ad: **`orvo`** ([isim süreci](2026-12-01-isim-orvo.md)).

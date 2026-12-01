@@ -7,6 +7,6 @@
 
 ## Karar
 - Ana pakette rakiplere köprü yok.
-- Geçiş; doküman rehberi, `vega-migrate` skill dosyası ve adım adım tariflerle desteklenir.
-- Köprü gerçekten gerekirse ayrı küçük paketler olur (ör. `vega_bloc`). Ancak talep kanıtı varsa.
+- Geçiş; doküman rehberi, `orvo-migrate` skill dosyası ve adım adım tariflerle desteklenir.
+- Köprü gerçekten gerekirse ayrı küçük paketler olur (ör. `orvo_bloc`). Ancak talep kanıtı varsa.
 - Codemod kapsam dışı (bkz. [ROADMAP](../ROADMAP.md)).
