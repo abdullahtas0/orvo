@@ -1,0 +1,79 @@
+/// Errors raised by the orvo core.
+///
+/// Every runtime error carries a stable code (`OV0xx`) so it can be looked up
+/// in the documentation (VISION.md principle 6).
+library;
+
+/// Base class for errors raised by orvo.
+abstract base class OrvoError extends Error {
+  /// Creates an error with a stable [code] and a human-readable [message].
+  OrvoError(this.code, this.message);
+
+  /// Stable error code, for example `OV001`.
+  final String code;
+
+  /// What went wrong and how to fix it.
+  final String message;
+
+  @override
+  String toString() => '$code: $message';
+}
+
+/// A node depends on itself, directly or through other nodes (INV-04).
+final class CycleError extends OrvoError {
+  /// Creates a cycle error for the given [path] of node labels.
+  CycleError(this.path)
+    : super(
+        'OV001',
+        'Dependency cycle detected: ${path.join(' -> ')}. '
+            'A derived node cannot read itself, directly or indirectly.',
+      );
+
+  /// Labels of the nodes forming the cycle; the first and last are the same.
+  final List<String> path;
+}
+
+/// A disposed node was read or written (INV-20).
+final class DisposedNodeError extends OrvoError {
+  /// Creates an error for the node with the given [label].
+  DisposedNodeError(this.label)
+    : super('OV002', 'Node "$label" was used after it was disposed.');
+
+  /// Label of the disposed node.
+  final String label;
+}
+
+/// A source was written while a derived node was computing.
+///
+/// Derived computations must be pure; writing from inside one would make the
+/// result depend on evaluation order.
+final class WriteDuringComputeError extends OrvoError {
+  /// Creates an error for writing [source] while [computing] was running.
+  WriteDuringComputeError(this.source, this.computing)
+    : super(
+        'OV003',
+        'Source "$source" was written while derived node "$computing" was '
+            'computing. Derived computations must not write state; move the '
+            'write to an effect or an action.',
+      );
+
+  /// Label of the source that was written.
+  final String source;
+
+  /// Label of the derived node that was computing.
+  final String computing;
+}
+
+/// Effects kept triggering each other and the flush did not settle.
+final class EffectLoopError extends OrvoError {
+  /// Creates an error after [passes] flush passes.
+  EffectLoopError(this.passes)
+    : super(
+        'OV004',
+        'Effects did not settle after $passes passes. An effect is probably '
+            'writing a value that triggers itself again.',
+      );
+
+  /// Number of flush passes performed before giving up.
+  final int passes;
+}

@@ -44,3 +44,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0015](0015-gozlemci-api-cekirdekle-birlikte.md) | Gözlemci API'si çekirdekle birlikte tasarlanır | Önerildi |
 | [0016](0016-offload-native-ve-web.md) | Offload: native'de isolate, web'de ana thread | Önerildi |
 | [0017](0017-platform-sozlesmesi.md) | Bütün Flutter platformları birinci sınıf | Kabul |
+| [0018](0018-reaktif-graf-algoritmasi.md) | Reaktif graf algoritması: push-pull, bekleyen yazmalar | Kabul |

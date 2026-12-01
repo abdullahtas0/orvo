@@ -35,7 +35,8 @@ Web'de üç derleyici var. Hiçbir tek komut üçünü birden kapsamıyor:
   flutter test --dart-define=ORVO_SEED=1234 --dart-define=ORVO_RUNS=1
   ```
 
-  `--dart-define` VM, dart2js ve dart2wasm'da aynı çalışır (`Platform.environment` ise `dart:io` ister).
+  `--dart-define` `flutter test` altında VM, DDC ve dart2wasm'da çalışır (`Platform.environment` ise `dart:io` ister).
+- **Sınırlama:** `dart test` `--dart-define` desteklemiyor (`package:test`'te derleyiciye argüman geçirme yolu yok). dart2js ve dart2wasm koşuları bu yüzden varsayılan tohum sayısını kullanır. Derin tarama VM'de yapılır: `flutter test test/core --dart-define=ORVO_RUNS=5000`.
 
 ## İsimlendirme
 
