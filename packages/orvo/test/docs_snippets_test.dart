@@ -1,0 +1,112 @@
+// Documentation guards. Every ```dart block in README.md and skills/ must
+// appear verbatim in a compiled, analyzed snippet file under example/, so
+// the docs cannot drift from code that works. Links in those files and in
+// llms.txt must resolve (relative ones and ones into this repository),
+// and skills must follow the package-skills layout
+// (dart.dev/tools/pub/package-skills).
+//
+// Regenerate skills after editing a snippet:
+//   python3 tool/gen_docs.py tool/skill_templates
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+final _dartBlock = RegExp(r'```dart\n(.*?)```', dotAll: true);
+final _repoUrl = RegExp(
+  r'https://github.com/abdullahtas0/orvo/(blob|tree)/main/',
+);
+final _link = RegExp(r'\]\(([^)#\s]+)(#[^)]*)?\)');
+
+List<File> _docs() => [
+  File('README.md'),
+  File('../../llms.txt'),
+  for (final dir in Directory('skills').listSync().whereType<Directory>())
+    File('${dir.path}/SKILL.md'),
+];
+
+String _snippetSources() =>
+    [
+          ...Directory('example/lib/snippets').listSync(),
+          ...Directory('example/test').listSync(),
+        ]
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'))
+        .map((f) => f.readAsStringSync())
+        .join('\n');
+
+void main() {
+  test('docs exist', () {
+    expect(_docs(), hasLength(greaterThanOrEqualTo(6)));
+    for (final doc in _docs()) {
+      expect(doc.existsSync(), isTrue, reason: doc.path);
+    }
+  });
+
+  test('every dart block is compiled snippet code', () {
+    final sources = _snippetSources();
+    for (final doc in _docs()) {
+      final blocks = _dartBlock.allMatches(doc.readAsStringSync());
+      for (final block in blocks) {
+        expect(
+          sources.contains(block.group(1)!),
+          isTrue,
+          reason:
+              '${doc.path}: this block is not in example/lib/snippets or '
+              'example/test:\n${block.group(1)}',
+        );
+      }
+    }
+  });
+
+  test('relative links resolve', () {
+    for (final doc in _docs()) {
+      for (final match in _link.allMatches(doc.readAsStringSync())) {
+        final target = match.group(1)!;
+        final String path;
+        final repo = _repoUrl.matchAsPrefix(target);
+        if (repo != null) {
+          // Links into this repository (pub.dev needs absolute URLs).
+          path = '../../${target.substring(repo.end)}';
+        } else if (target.contains('://') || target.startsWith('mailto:')) {
+          continue;
+        } else {
+          path = '${doc.parent.path}/$target';
+        }
+        expect(
+          FileSystemEntity.typeSync(path),
+          isNot(FileSystemEntityType.notFound),
+          reason: '${doc.path} links to missing $target',
+        );
+      }
+    }
+  });
+
+  test('skills follow the package-skills layout', () {
+    final frontmatter = RegExp(
+      r'^---\nname: (\S+)\ndescription: >-\n((?:  .+\n)+)---\n',
+    );
+    for (final dir in Directory('skills').listSync().whereType<Directory>()) {
+      final name = dir.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      expect(
+        name,
+        startsWith('orvo-'),
+        reason: 'skill dirs need the package prefix',
+      );
+      final text = File('${dir.path}/SKILL.md').readAsStringSync();
+      final match = frontmatter.firstMatch(text);
+      expect(match, isNotNull, reason: '$name: frontmatter');
+      expect(
+        match!.group(1),
+        name,
+        reason: '$name: name must match the directory',
+      );
+      expect(match.group(2)!.trim(), startsWith('Use when'), reason: name);
+      expect(text, contains('## Guidelines'), reason: name);
+      expect(text, contains('## Examples'), reason: name);
+      expect(text.split('\n').length, lessThan(500), reason: name);
+    }
+  });
+}
