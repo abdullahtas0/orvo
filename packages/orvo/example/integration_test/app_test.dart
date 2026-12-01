@@ -1,16 +1,16 @@
-// End-to-end test for the example app, run on real targets:
+// End-to-end test of the notes example on real targets:
 //   flutter test integration_test -d <macos|linux|windows|ios|android id>
 //   flutter drive --driver=test_driver/integration_test.dart \
 //     --target=integration_test/app_test.dart -d web-server  (web)
 //
-// It drives orvo through the real engine on each platform: taps update a
-// source, a derived node and an effect re-render through the frame-aware
-// scheduler, and a lifecycle message sent through the platform channel runs
-// the save hook (INV-24).
+// A user flow through the public API: the list loads asynchronously, a tap
+// adds a note through a queued action, typing searches through a debounced
+// action, and hiding the app saves a snapshot (INV-24).
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:orvo/orvo.dart';
 import 'package:orvo_example/main.dart';
 
 Future<void> sendLifecycle(WidgetTester tester, AppLifecycleState state) =>
@@ -20,45 +20,49 @@ Future<void> sendLifecycle(WidgetTester tester, AppLifecycleState state) =>
       (_) {},
     );
 
-String textOf(WidgetTester tester, String key) =>
-    tester.widget<Text>(find.byKey(Key(key))).data!;
+String statusText(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('status'))).data!;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('taps update derived state, hiding the app saves it', (
-    tester,
-  ) async {
-    final store = CounterStore();
-    await tester.pumpWidget(OrvoExampleApp(store: store));
+  testWidgets('load, add, search, and save on hide', (tester) async {
+    final repo = NotesRepository()..latency = const Duration(milliseconds: 50);
+    await tester.pumpWidget(
+      OrvoScope(
+        overrides: [repository.overrideWithValue(repo)],
+        child: const NotesApp(),
+      ),
+    );
+
+    // Async load: loading first, then the three notes.
+    expect(statusText(tester), 'Loading…');
     await tester.pumpAndSettle();
-    expect(textOf(tester, 'count'), 'count: 0');
-    expect(textOf(tester, 'saved'), 'saved: -');
+    expect(statusText(tester), 'Up to date');
+    expect(find.byType(ListTile), findsNWidgets(3));
 
-    for (var i = 0; i < 3; i++) {
-      await tester.tap(find.byKey(const Key('increment')));
-      await tester.pumpAndSettle();
-    }
-    expect(textOf(tester, 'count'), 'count: 3');
-    expect(textOf(tester, 'doubled'), 'doubled: 6');
+    // Add a note through the queued action; the list reloads.
+    await tester.tap(find.byKey(const Key('add')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ListTile), findsNWidgets(4));
 
-    // Hiding the app runs the save hook synchronously (INV-24); the
-    // framework synthesizes the intermediate states from the message.
-    // No frame is awaited while hidden: Flutter disables frames for hidden,
-    // paused and detached (scheduler/binding.dart), so on a real device a
-    // pump would wait forever.
+    // Search: typing is debounced (300 ms), then the list filters. Only the
+    // final result is checked here: e2e runs in real time, and entering text
+    // can itself take longer than the debounce on some targets (iOS), so an
+    // "still typing" check would be timing-dependent. The debounce timing is
+    // verified deterministically with fake_async in test/api/action_test.dart.
+    await tester.enterText(find.byKey(const Key('search')), 'ada');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.byType(ListTile), findsOneWidget);
+    expect(find.text('Call Ada'), findsOneWidget);
+
+    // Hiding the app saves synchronously (INV-24). No frame is awaited
+    // while hidden: Flutter disables frames then.
     await sendLifecycle(tester, AppLifecycleState.resumed);
     await sendLifecycle(tester, AppLifecycleState.hidden);
-    expect(store.saved.peek(), 3, reason: 'saved as soon as it was hidden');
-
-    // Visible again: frames resume and the UI shows the saved value.
+    expect(repo.savedSnapshot, hasLength(4));
     await sendLifecycle(tester, AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(textOf(tester, 'saved'), 'saved: 3');
-
-    await tester.tap(find.byKey(const Key('increment')));
-    await tester.pumpAndSettle();
-    expect(textOf(tester, 'count'), 'count: 4');
-    expect(textOf(tester, 'saved'), 'saved: 3', reason: 'saved only on hide');
   });
 }
