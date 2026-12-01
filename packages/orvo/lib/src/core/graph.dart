@@ -23,8 +23,6 @@ import 'scheduler.dart';
 /// Decides whether two values are equal. Defaults to `==` (INV-05).
 typedef Equality<T> = bool Function(T previous, T next);
 
-bool _defaultEquals(Object? a, Object? b) => a == b;
-
 /// Maximum number of flush passes before [EffectLoopError] is thrown.
 const int maxFlushPasses = 100;
 
@@ -67,8 +65,11 @@ final class Graph {
   /// The computation (derived node or effect) currently tracking reads.
   _Computation? _active;
 
-  /// Derived nodes currently computing, outermost first. Used for cycle paths.
-  final List<DerivedNode<Object?>> _computingStack = [];
+  /// The innermost derived node being validated or computed; each one
+  /// points to the one it was entered from ([DerivedNode._computingParent]).
+  /// An intrusive chain instead of a list: pushing and popping allocates
+  /// nothing (the list version showed up in the F0.8 profile).
+  DerivedNode<Object?>? _computingTop;
 
   /// Effects and watchers waiting for the next flush.
   final List<_Computation> _pending = [];
@@ -283,7 +284,18 @@ sealed class Node<T> {
   T get value;
 
   /// The current value, without recording a dependency.
-  T peek() => graph.untracked(() => value);
+  T peek() {
+    // Same as graph.untracked(() => value), without allocating a closure on
+    // every read (it showed up in the F0.8 profile).
+    final graph = this.graph;
+    final previous = graph._active;
+    graph._active = null;
+    try {
+      return value;
+    } finally {
+      graph._active = previous;
+    }
+  }
 
   /// Number of computations observing this node. For tests and diagnostics.
   int get observerCount => _observers.length;
@@ -319,7 +331,7 @@ final class SourceNode<T> extends Node<T> {
     Equality<T>? equals,
     String? label,
     bool sensitive,
-  ) : _equals = equals ?? _defaultEquals,
+  ) : _equals = equals,
       super._(graph, label, 'source', sensitive);
 
   /// The last write to this source, for causes.
@@ -334,7 +346,7 @@ final class SourceNode<T> extends Node<T> {
   /// all (INV-02).
   T? _pending;
   bool _hasPending = false;
-  final Equality<T> _equals;
+  final Equality<T>? _equals;
 
   @override
   void _refresh() {
@@ -342,7 +354,8 @@ final class SourceNode<T> extends Node<T> {
     final next = _pending as T;
     _hasPending = false;
     _pending = null;
-    if (!_equals(_value, next)) {
+    final equals = _equals;
+    if (!(equals == null ? _value == next : equals(_value, next))) {
       _value = next;
       _version++;
       graph.observer?.onEvent(
@@ -371,7 +384,11 @@ final class SourceNode<T> extends Node<T> {
     if (active is DerivedNode) {
       throw WriteDuringComputeError(label, active.label);
     }
-    if (!_hasPending && _equals(_value, next)) return;
+    final equals = _equals;
+    if (!_hasPending &&
+        (equals == null ? _value == next : equals(_value, next))) {
+      return;
+    }
     _pending = next;
     _hasPending = true;
     final writeId = _lastWriteId = ++graph._writeCounter;
@@ -553,17 +570,25 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     Equality<T>? equals,
     String? label,
     bool sensitive,
-  ) : _equals = equals ?? _defaultEquals,
+  ) : _equals = equals,
       super._(graph, label, 'derived', sensitive);
 
   final T Function() _compute;
-  final Equality<T> _equals;
+  final Equality<T>? _equals;
+
+  // Inline default equality: a generic helper showed up in the F0.8 profile
+  // as type-argument instantiation.
+  bool _equalsValue(T a, T b) {
+    final equals = _equals;
+    return equals == null ? a == b : equals(a, b);
+  }
 
   T? _value;
   bool _hasValue = false;
   Object? _error;
   StackTrace? _errorStack;
   bool _computing = false;
+  DerivedNode<Object?>? _computingParent;
   bool _subscribed = false;
   int _seenGlobalVersion = -1;
 
@@ -591,14 +616,19 @@ final class DerivedNode<T> extends Node<T> with _Computation {
   void _refresh() => _updateIfNeeded();
 
   void _updateIfNeeded() {
-    _checkNotDisposed();
+    if (_disposed) throw DisposedNodeError(label);
     if (_computing) {
-      final stack = graph._computingStack;
-      final start = stack.indexOf(this);
-      throw CycleError([
-        for (final node in stack.sublist(start)) node.label,
-        label,
-      ]);
+      // Walk the chain from the innermost node back to this one, collecting
+      // the nodes in between; the cycle is this -> ... -> this.
+      final between = <String>[];
+      for (
+        var node = graph._computingTop;
+        node != null && !identical(node, this);
+        node = node._computingParent
+      ) {
+        between.add(node.label);
+      }
+      throw CycleError([label, ...between.reversed, label]);
     }
     if (_state == _State.clean &&
         _hasValue &&
@@ -608,7 +638,8 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     // In progress for the whole validation, not only the recomputation: a
     // dependency being validated may read this node back (INV-04).
     _computing = true;
-    graph._computingStack.add(this);
+    _computingParent = graph._computingTop;
+    graph._computingTop = this;
     try {
       if (!_hasValue) {
         _recompute(null);
@@ -617,7 +648,8 @@ final class DerivedNode<T> extends Node<T> with _Computation {
         if (changed != null) _recompute(changed);
       }
     } finally {
-      graph._computingStack.removeLast();
+      graph._computingTop = _computingParent;
+      _computingParent = null;
       _computing = false;
     }
     _state = _State.clean;
@@ -650,7 +682,7 @@ final class DerivedNode<T> extends Node<T> with _Computation {
       changed = true;
     } else {
       changed =
-          !_hasValue || _error != null || !_equals(_value as T, next as T);
+          !_hasValue || _error != null || !_equalsValue(_value as T, next as T);
       _error = null;
       _errorStack = null;
       _value = next;

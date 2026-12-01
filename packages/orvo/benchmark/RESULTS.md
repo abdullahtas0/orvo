@@ -140,3 +140,34 @@ flutter drive --profile -d macos \
   --target=integration_test/rebuild_test.dart
 # Summaries: build/rebuild_<library>.timeline_summary.json
 ```
+
+## F0.8 performance work (in progress), 2026-12-01
+
+**Profiling method:** the AOT `sample` output had no symbols, so the Dart VM's own CPU profiler is used instead. `packages/orvo_benchmarks/tool/profile.dart` connects to a process started with `--observe` and prints functions by exclusive samples. These are JIT profiles; the hot spots carry over, the absolute numbers do not.
+
+```
+cd packages/orvo_benchmarks
+dart --observe=8181 --disable-service-auth-codes tool/diamond_loop.dart &
+dart run tool/profile.dart ws://127.0.0.1:8181/ws 6
+```
+
+**Changes driven by the profile:**
+
+| Change | Profile evidence | AOT diamond / chain |
+|---|---|---|
+| Baseline (F0.7) | — | 195 / 277 ms |
+| Position-by-position dependency matching (F0.7) | per-run Set and list allocations | 109 / 194 ms |
+| Intrusive computing chain instead of a List | `_GrowableList.length=` and `_shrink` from `removeLast` (~4%) | 99 / 170 ms (together with the next row) |
+| `peek()` without a closure | `AllocateClosure1` from `untracked(() => value)` | (combined above) |
+| Inline equality, inline dispose check | `InstantiateTypeArgumentsMayShareInstantiatorTA` (~2.6%) | 99.6 / 175.7 ms: no measurable gain |
+
+**Where it stands:** preact_signals measures 58 / 108 ms on the same workloads, so orvo is now about 1.7× / 1.6× slower (it was 3.4× / 2.6× at F0.7's first measurement). Profiles of both libraries on the same loop show:
+- **Adapter share:** the benchmark adapter's own closures and casts take roughly half the samples for both libraries.
+- **Library share:** signals' own code takes about 40% (`internalRefresh`, `cleanupSources`, `prepareSources`, `needsToRecompute`); orvo's own code takes 50% or more (`_updateIfNeeded`, `_recompute`, `_addDependency`, `_track`).
+
+**Next, structural (target ≤1.2×):**
+- one flags integer instead of several booleans and the `_State` enum;
+- dependencies as linked edge nodes that carry their version, reused across runs, instead of two parallel lists;
+- a single `try/finally` level on the hot path.
+
+This changes the core data structures, so it will be done as a separate step behind the full invariant and property test suites.
