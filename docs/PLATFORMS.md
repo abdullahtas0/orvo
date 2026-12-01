@@ -172,4 +172,14 @@ Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı 
 
 Düzeltme önerisi Flutter'a gönderildi: **flutter/flutter#197717** (`open`'ı 10 × 100 ms yeniden dener, uygulama kapanınca durur, hata mesajına stderr'i ekler). Aynı master revizyonunda yamasız iki uyarı, yamalı sıfır uyarı ölçüldü.
 
+### Derleme modları (02.12.2026)
+
+Örnek uygulamanın E2E testi her hedefte debug'ın yanında AOT bir derlemeyle de koşuyor:
+
+- **Native:** `flutter drive --profile` (Linux, Windows, macOS, Android emülatör). Flutter Driver native hedeflerde release derlemeyi çalıştırmıyor ("does not support running in release mode"). Profile, release gibi AOT derleniyor ve assert'leri kapatıyor; bu yüzden release'e en yakın seçenek.
+- **Web:** debug, `--release` ve `--release --wasm`; Chrome, Firefox ve Safari'de. Wasm'ı desteklemeyen tarayıcıda JS'e düşer.
+- **iOS:** simülatör profile ve release'i desteklemiyor, iOS debug'da koşuyor. Release için fiziksel cihaz gerekiyor.
+
+**Bulunan sorun:** test profile modda başarısız oldu, debug'da geçiyordu. Sebep Flutter'da: `tester.enterText`, kayıtlı bir `TestTextInput` yoksa metni istemci kimliği `-1` ile gönderiyor. Framework bu kimliği yalnızca bir `assert` içinde kabul ediyor (`services/text_input.dart`), bu yüzden profile ve release'te metin sessizce düşüyor. Test, `binding.testTextInput.register()` ile her modda çalışıyor (flutter/flutter#161417'deki çözüm). Yerelde profile modda macOS ve Android emülatörde doğrulandı.
+
 Yaşam döngüsü olaylarının platform farkları test kitiyle de simüle edilir. Böylece her platformun olay sırası birim testte doğrulanır ([INV-23](INVARIANTS.md)).

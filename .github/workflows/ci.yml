@@ -134,7 +134,7 @@ jobs:
           channel: ${{ env.FLUTTER_CHANNEL }}
           cache: true
       - run: flutter pub get
-      - name: Adapter tests
+      - name: Adapter and comparative scenario tests
         working-directory: packages/orvo_benchmarks
         run: dart test
       - name: Behavior table

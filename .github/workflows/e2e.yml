@@ -1,8 +1,15 @@
 # End-to-end tests of the example app on real targets (docs/PLATFORMS.md §7).
 #
-# - Every PR: Linux desktop and web (Chrome via chromedriver).
+# - Every PR: Linux desktop, and web in Chrome and Firefox.
 # - Nightly, on manual dispatch, or on a PR labelled `e2e-full`: Android
-#   emulator, iOS simulator, macOS and Windows as well.
+#   emulator, iOS simulator, macOS, Windows and Safari as well.
+#
+# Modes: native targets run the test in debug (`flutter test`) and again in
+# profile (`flutter drive --profile`: AOT, asserts off). Flutter Driver does
+# not run release builds on native targets, so profile is the closest to
+# release there; the iOS simulator supports neither, so iOS runs in debug.
+# Web runs debug, release, and release compiled to Wasm (which falls back to
+# JS where the browser lacks WasmGC) in Chrome, Firefox and Safari.
 #
 # Every job has a timeout: macOS integration tests have been reported to hang
 # on hosted runners (flutter/flutter#176850).
@@ -43,6 +50,12 @@ jobs:
       - name: Run integration tests
         working-directory: ${{ env.EXAMPLE_DIR }}
         run: xvfb-run -a flutter test integration_test -d linux
+      - name: Run integration tests (profile)
+        working-directory: ${{ env.EXAMPLE_DIR }}
+        run: |
+          xvfb-run -a flutter drive --profile \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/app_test.dart -d linux
 
   web:
     name: e2e (web, Chrome)
@@ -61,13 +74,75 @@ jobs:
         run: |
           "$CHROMEWEBDRIVER/chromedriver" --port=4444 &
           sleep 2
-      - name: Run integration tests
+      - name: Run integration tests (debug, release, release Wasm)
         working-directory: ${{ env.EXAMPLE_DIR }}
         run: |
-          flutter drive \
-            --driver=test_driver/integration_test.dart \
-            --target=integration_test/app_test.dart \
-            -d web-server --browser-name=chrome --headless
+          for mode in "" "--release" "--release --wasm"; do
+            echo "::group::chrome $mode"
+            flutter drive $mode \
+              --driver=test_driver/integration_test.dart \
+              --target=integration_test/app_test.dart \
+              -d web-server --browser-name=chrome --headless
+            echo "::endgroup::"
+          done
+
+  web-firefox:
+    name: e2e (web, Firefox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      # Hosted Ubuntu images ship geckodriver under $GECKOWEBDRIVER.
+      - name: Start geckodriver
+        run: |
+          "$GECKOWEBDRIVER/geckodriver" --port=4444 &
+          sleep 2
+      - name: Run integration tests (debug, release, release Wasm)
+        working-directory: ${{ env.EXAMPLE_DIR }}
+        run: |
+          for mode in "" "--release" "--release --wasm"; do
+            echo "::group::firefox $mode"
+            flutter drive $mode \
+              --driver=test_driver/integration_test.dart \
+              --target=integration_test/app_test.dart \
+              -d web-server --browser-name=firefox --headless
+            echo "::endgroup::"
+          done
+
+  web-safari:
+    name: e2e (web, Safari)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Start safaridriver
+        run: |
+          sudo safaridriver --enable
+          safaridriver --port=4444 &
+          sleep 2
+      # Safari has no headless mode.
+      - name: Run integration tests (debug, release, release Wasm)
+        working-directory: ${{ env.EXAMPLE_DIR }}
+        run: |
+          for mode in "" "--release" "--release --wasm"; do
+            echo "::group::safari $mode"
+            flutter drive $mode \
+              --driver=test_driver/integration_test.dart \
+              --target=integration_test/app_test.dart \
+              -d web-server --browser-name=safari --no-headless
+            echo "::endgroup::"
+          done
 
   android:
     name: e2e (Android emulator)
@@ -109,7 +184,9 @@ jobs:
           target: google_apis
           disable-animations: true
           working-directory: ${{ env.EXAMPLE_DIR }}
-          script: flutter test integration_test -d emulator-5554
+          script: |
+            flutter test integration_test -d emulator-5554
+            flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart -d emulator-5554
 
   ios:
     name: e2e (iOS simulator)
@@ -155,6 +232,12 @@ jobs:
       - name: Run integration tests
         working-directory: ${{ env.EXAMPLE_DIR }}
         run: flutter test integration_test -d macos
+      - name: Run integration tests (profile)
+        working-directory: ${{ env.EXAMPLE_DIR }}
+        run: |
+          flutter drive --profile \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/app_test.dart -d macos
 
   windows:
     name: e2e (Windows desktop)
@@ -171,3 +254,9 @@ jobs:
       - name: Run integration tests
         working-directory: ${{ env.EXAMPLE_DIR }}
         run: flutter test integration_test -d windows
+      - name: Run integration tests (profile)
+        working-directory: ${{ env.EXAMPLE_DIR }}
+        run: >-
+          flutter drive --profile
+          --driver=test_driver/integration_test.dart
+          --target=integration_test/app_test.dart -d windows

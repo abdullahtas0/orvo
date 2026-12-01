@@ -38,6 +38,25 @@ String _snippetSources() =>
         .join('\n');
 
 void main() {
+  test('every error code has an entry in the error reference, and every '
+      'entry is a code still in use', () {
+    final code = RegExp(r'OV\d{3}');
+    final used = {
+      for (final f in Directory('lib').listSync(recursive: true))
+        if (f is File && f.path.endsWith('.dart'))
+          for (final m in code.allMatches(f.readAsStringSync())) m[0]!,
+    };
+    final documented = {
+      for (final m in RegExp(
+        r'^## (OV\d{3}):',
+        multiLine: true,
+      ).allMatches(File('../../docs/errors.md').readAsStringSync()))
+        m[1]!,
+    };
+    expect(used, isNotEmpty);
+    expect(documented, used);
+  });
+
   test('docs exist', () {
     expect(_docs(), hasLength(greaterThanOrEqualTo(6)));
     for (final doc in _docs()) {
