@@ -11,6 +11,7 @@ Amaç: üzerine her şeyin kurulacağı çekirdeği doğru ve ölçülmüş hâl
 - Phase-aware scheduler ([ADR-0007](adr/0007-phase-aware-scheduler.md))
 - Yaşam döngüsü kancaları ([ADR-0012](adr/0012-uygulama-yasam-dongusu-cekirdekte.md))
 - Gözlemci API'si ([ADR-0015](adr/0015-gozlemci-api-cekirdekle-birlikte.md))
+- Platform katmanı: yaşam döngüsü normalizasyonu, `Offloader` ([ADR-0016](adr/0016-offload-native-ve-web.md), [ADR-0017](adr/0017-platform-sozlesmesi.md))
 - Benchmark seti ve değişmez testleri
 
 Çıkış kriterleri:
@@ -18,6 +19,9 @@ Amaç: üzerine her şeyin kurulacağı çekirdeği doğru ve ölçülmüş hâl
 - [ ] 5 benchmark (diamond, 10k node heap/GC, rebuild frame timing, cycle, action thrashing) CI'da tekrarlanabilir koşuyor
 - [ ] Aynı benchmark'lar riverpod ve signals ile de yazılmış, sonuçlar `benchmark/RESULTS.md`'de yayınlanmış
 - [ ] `lib/src/core/` Flutter import etmiyor ve bu CI'da kontrol ediliyor
+- [ ] CI matrisi kurulu: VM, Chrome (JS), Chrome (Wasm) testleri ve Wasm derlemesi her PR'da koşuyor ([PLATFORMS.md §6](PLATFORMS.md))
+- [ ] Yaşam döngüsü normalizasyonu Android, iOS, web, macOS, Windows ve Linux olay sıralarıyla test ediliyor
+- [ ] `Offloader` arayüzü native (isolate) ve web (ana thread) uygulamalarıyla çalışıyor ([ADR-0016](adr/0016-offload-native-ve-web.md))
 
 ## Faz 0.x: Dogfood
 
@@ -48,6 +52,7 @@ Amaç: bir state management paketi olarak yayınlamak.
 
 Çıkış kriterleri:
 - [ ] pub.dev'de 160/160 ve `is:wasm-ready` (`pana` CI'da)
+- [ ] Release entegrasyon testleri Android, iOS, macOS, Windows, Linux ve Chrome/Safari/Firefox'ta yeşil
 - [ ] Public API'nin %100'ü belgeli; README ve skill dosyalarındaki her kod bloğu CI'da derleniyor
 - [ ] Her `VG0xx` hata kodunun bir doküman sayfası var
 - [ ] VISION'daki her "daha iyi" iddiası bir benchmark ya da senaryo testine bağlı
@@ -59,7 +64,7 @@ Her modül opsiyonel bir import yolunda gelir. Her biri için rakip paketle kar�
 | Sürüm adayı | Modül | Kapsam |
 |---|---|---|
 | 1.1 | `vega_lint` | 2–3 kritik kural (ör. callback içinde `watch`), analyzer plugin |
-| 1.1 | `query.dart` | staleTime/cacheTime, stale-while-revalidate, istek birleştirme, dönüşte ve bağlantı gelince tazeleme, retry/backoff |
+| 1.1 | `query.dart` | staleTime/cacheTime, stale-while-revalidate, istek birleştirme, dönüşte ve bağlantı gelince tazeleme, retry/backoff, isteğe bağlı decode offload |
 | 1.2 | `collection.dart` | Sayfalama, sonsuz liste, optimistic update |
 | 1.2 | `persist.dart` | `Codec` + `PersistKey` ([ADR-0011](adr/0011-persistence-codec.md)), offline kuyruk |
 | 1.3 | Restoration | Android process death sonrası `RestorationScope` ile durum geri yükleme |
@@ -76,5 +81,5 @@ Yalnızca issue/talep kanıtı varsa:
 ## Kapsam dışı (şimdilik)
 
 - **Codemod:** riverpod/bloc'tan güvenilir AST dönüşümü başlı başına bir ürün. Yerine ajan destekli geçiş skill'i var. Talep kanıtlanırsa yeniden değerlendirilir.
-- **Isolate modülü:** `Isolate.run` zaten var, Wasm'da isolate desteklenmiyor. Dokümanda bir tarif olarak kalır.
+- **Ayrı isolate modülü:** onun yerine query, persist ve collection'da isteğe bağlı offload var ([ADR-0016](adr/0016-offload-native-ve-web.md)). Web Worker desteği 2.x'te, talep varsa.
 - **Rakiplere runtime köprüleri:** [ADR-0014](adr/0014-interop-yalnizca-dokuman.md).

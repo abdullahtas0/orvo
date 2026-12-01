@@ -8,6 +8,7 @@ A Flutter state management package, and the foundation for a complete app-state 
 
 - [Vision](docs/VISION.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Platforms](docs/PLATFORMS.md)
 - [Invariants](docs/INVARIANTS.md)
 - [Architecture decision records](docs/adr/)
 - [Research and competitor analysis](docs/research/)
