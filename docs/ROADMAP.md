@@ -16,7 +16,7 @@ Amaç: üzerine her şeyin kurulacağı çekirdeği doğru ve ölçülmüş hâl
 
 Çıkış kriterleri:
 - [ ] [INVARIANTS.md](INVARIANTS.md) içindeki her kural için en az bir property-based test ve bir senaryo testi var, hepsi yeşil. *Durum: her kuralın senaryo testi var; property testleri INV-01/02/03/21'i kapsıyor, INV-10..13, 20, 23, 24, 30/31, 50/51 yalnızca senaryo testiyle korunuyor.*
-- [ ] 5 benchmark (diamond, 10k node heap/GC, rebuild frame timing, cycle, action thrashing) CI'da tekrarlanabilir koşuyor. *Durum: diamond, bellek, döngü (davranış) ve yazma fırtınası var; kare süresi eksik (Faz 0.x). Davranış tablosu CI'da; süre ölçümleri CI runner'larında gürültülü olduğu için yerelde.*
+- [ ] 5 benchmark (diamond, 10k node heap/GC, rebuild frame timing, cycle, action thrashing) CI'da tekrarlanabilir koşuyor. *Durum: beşi de var (kare süresi 0.x P2'de). Davranış tablosu CI'da; süre ölçümleri yerelde. Davranış tablosu CI'da; süre ölçümleri CI runner'larında gürültülü olduğu için yerelde.*
 - [x] Aynı benchmark'lar riverpod ve signals ile de yazılmış, sonuçlar `benchmark/RESULTS.md`'de yayınlanmış (mevcut iş yükleri için)
 - [x] `lib/src/core/` Flutter import etmiyor ve bu CI'da kontrol ediliyor
 - [x] CI matrisi kurulu: VM, Chrome (JS), Chrome (Wasm) testleri ve Wasm derlemesi her PR'da koşuyor ([PLATFORMS.md §7](PLATFORMS.md))
@@ -35,7 +35,7 @@ Sıra bağımlılığa göre. Her paket kendi PR'ı ve testleriyle biter. Bir pa
 | F0.4 ✅ | Scheduler | `core/` içinde soyut scheduler; `flutter/` içinde phase-aware uygulama (microtask / postFrame / TickerMode); try/finally | INV-10..13 yeşil; riverpod #4808 senaryosu regresyon testi (ADR-0007) |
 | F0.5 ✅ | Gözlemci API'si | Olay modeli (oluşturma, hesaplama, değişiklik, dispose, hata, yaşam döngüsü), nedensellik bilgisi, PII filtresi | INV-50, INV-51 yeşil; gözlemcisiz maliyet ölçülmüş: gürültü içinde (benchmark/RESULTS.md) |
 | F0.6 ✅ | Platform katmanı | Yaşam döngüsü normalizasyonu (görünür/gizli, odakta/odak dışı, askıya alındı), web açılış düzeltmesi, `Offloader` (native/web), `lib/src/platform/` | INV-23, INV-24 yeşil; 6 platformun olay sırası simülasyonla test edilmiş; örnek uygulama E2E'si orvo'yu 7 hedefte kullanıyor |
-| F0.7 🟡 | Benchmark | 5 benchmark; aynıları riverpod ve signals ile; `benchmark/RESULTS.md` | Kısmen: diamond, zincir, 10k oluşturma süresi, yazma fırtınası ve davranış tablosu (döngü, #4808 dahil) üç kütüphaneyle ölçüldü (packages/orvo/benchmark/RESULTS.md). Bellek (10k+10k node, tepe RSS) de ölçüldü: orvo ~485 B/node, signals ~310, riverpod ~3750. **Eksik:** rebuild kare süresi (widget binding gerektirir, Faz 0.x) |
+| F0.7 ✅ | Benchmark | 5 benchmark; aynıları riverpod ve signals ile; `benchmark/RESULTS.md` | Kısmen: diamond, zincir, 10k oluşturma süresi, yazma fırtınası ve davranış tablosu (döngü, #4808 dahil) üç kütüphaneyle ölçüldü (packages/orvo/benchmark/RESULTS.md). Bellek (10k+10k node, tepe RSS) de ölçüldü: orvo ~485 B/node, signals ~310, riverpod ~3750. Rebuild kare süresi de 0.x P2'de ölçüldü |
 
 ### Faz 0 sonrası açık iş: F0.8 performans
 
@@ -62,7 +62,7 @@ Amaç: API'yi gerçek bir uygulamada sınamak.
 | # | Paket | İçerik | Bitti sayılır |
 |---|---|---|---|
 | P1 ✅ | Container ve tanımlar | Saf Dart: `state` / `derived` tanımları, `Ref` (`watch`, `read`, `set`), `OrvoContainer` (graf + yaşam döngüsü + scheduler), test ve scope için override; widget'lar için çekirdekte izleyici (build sırasında okunanları izler, değişince haber verir) | Tanımlar bir container'da tembel oluşuyor, override'lar çalışıyor, property testleri public API üzerinden de geçiyor |
-| P2 🟡 | Flutter binding | `OrvoScope`, `OrvoBuilder` / `OrvoWidget` ile `ref.watch`; değişince yalnızca ilgili element yeniden çizilir; TickerMode kapalıyken bildirim duraklar; kare süresi benchmark'ı (F0.7'den) | Widget testleri ve rebuild sayısı testleri ✅ (mutasyonlarla doğrulandı). **Kalan:** riverpod ve signals ile karşılaştırmalı rebuild kare süresi benchmark'ı (profile modda, `flutter drive` ve timeline özeti ile) |
+| P2 ✅ | Flutter binding | `OrvoScope`, `OrvoBuilder` / `OrvoWidget` ile `ref.watch`; değişince yalnızca ilgili element yeniden çizilir; TickerMode kapalıyken bildirim duraklar; kare süresi benchmark'ı (F0.7'den) | Widget testleri ve rebuild sayısı testleri ✅ (mutasyonlarla doğrulandı). Rebuild kare süresi profile modda üç kütüphaneyle ölçüldü: anlamlı fark yok (RESULTS.md) |
 | P3 | AsyncValue | Sealed `AsyncValue` (ADR-0008), async türetilmiş node, generation sayacı ve `CancelSignal` (ADR-0010), önceki veriyi koruma (INV-30) | INV-22, INV-30, INV-31 testleri; yarış durumu senaryoları |
 | P4 | Action | Concurrency politikaları: drop, restart, queue, debounce (ADR-0010) | Her politika için senaryo testi; bloc'un `restartable` sınırlamasıyla karşılaştırma |
 | P5 | Test kiti | `testing.dart`: bağımlılıksız; container, override, sahte saat, scheduler pump, yaşam döngüsü simülasyonu | Kendi testleri; dart2js'te de çalışıyor |

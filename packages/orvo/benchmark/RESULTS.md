@@ -109,3 +109,34 @@ cd packages/orvo_benchmarks
 dart compile exe bin/memory.dart -o /tmp/memory
 for lib in baseline 0 2 3; do /usr/bin/time -l /tmp/memory $lib; done
 ```
+
+## Widget rebuild frame timing (0.x P2), 2026-12-01
+
+**Code:** `packages/orvo_flutter_benchmarks/`. There are 1000 cells, each showing its own value through the library's idiomatic widget: `OrvoBuilder`, flutter_riverpod `Consumer`, signals_flutter `SignalBuilder`. Every frame updates every cell, batched where the library supports it. The integration test runs 20 warm-up frames, then traces 120 frames with `traceAction`.
+
+**Environment:** Apple M1, macOS 27.0.1, Flutter 3.50.0, profile mode (`flutter drive --profile -d macos`), three runs.
+
+| Library | Average frame build time, runs 1 / 2 / 3 | p99, runs 1 / 2 / 3 |
+|---|---|---|
+| orvo | 21.2 / 21.7 / 22.7 ms | 22.8 / 23.4 / 26.6 ms |
+| preact_signals 7.1.0 (`SignalBuilder`) | 22.0 / 22.2 / 22.4 ms | 25.7 / 25.8 / 23.8 ms |
+| riverpod 3.5.0 (`Consumer`) | 22.9 / 22.6 / 23.3 ms | 26.3 / 26.2 / 26.9 ms |
+
+Rasterizer time was about 1.5 ms for all three. Every frame missed the 16 ms build budget: the workload re-lays out 1000 `Text` widgets per frame by design.
+
+**Result:** in this workload, the libraries do not differ meaningfully. orvo's run-to-run spread overlaps signals, and riverpod is consistently about 3–5% higher. Frame time is dominated by widget rebuild and layout, not by the state library. The core differences measured above (orvo vs signals vs riverpod on write+read) do not show up at the frame level here.
+
+**Method notes:** three setup problems were found and fixed along the way.
+- **macOS sandbox:** the debug/profile entitlements needed `network.client`, because `traceAction` connects to the app's own VM service over localhost.
+- **Frame policy:** the `benchmarkLive` policy ignores frame requests from `pump()`, so `fullyLive` is used.
+- **Traced streams:** tracing the `all` stream let VM API events overflow the timeline buffer and push out the frame events, so only `Dart`, `Embedder` and `GC` are traced.
+
+**Reproduce:**
+
+```
+cd packages/orvo_flutter_benchmarks
+flutter drive --profile -d macos \
+  --driver=test_driver/perf_driver.dart \
+  --target=integration_test/rebuild_test.dart
+# Summaries: build/rebuild_<library>.timeline_summary.json
+```
