@@ -17,6 +17,7 @@
 library;
 
 import 'errors.dart';
+import 'scheduler.dart';
 
 /// Decides whether two values are equal. Defaults to `==` (INV-05).
 typedef Equality<T> = bool Function(T previous, T next);
@@ -28,10 +29,18 @@ const int maxFlushPasses = 100;
 
 /// An isolated reactive graph. Nodes from different graphs must not be mixed.
 final class Graph {
+  /// Creates a graph. [scheduler] decides when effects run after writes;
+  /// reads are always current regardless of it.
+  Graph({this.scheduler = const SyncScheduler()});
+
+  /// Decides when pending effects run.
+  final FlushScheduler scheduler;
+
   int _globalVersion = 0;
   int _batchDepth = 0;
   int _idCounter = 0;
   bool _flushing = false;
+  bool _flushScheduled = false;
 
   /// The computation (derived node or effect) currently tracking reads.
   _Computation? _active;
@@ -66,7 +75,7 @@ final class Graph {
       } finally {
         _batchDepth--;
       }
-      _flush();
+      _requestFlush();
     }
     return effect;
   }
@@ -78,7 +87,7 @@ final class Graph {
       return fn();
     } finally {
       _batchDepth--;
-      if (_batchDepth == 0) _flush();
+      if (_batchDepth == 0) _requestFlush();
     }
   }
 
@@ -98,17 +107,39 @@ final class Graph {
     if (active != null) active._addDependency(node);
   }
 
+  /// Asks the scheduler to run pending effects, unless a batch is open, a
+  /// flush is running (it will pick them up) or one is already scheduled.
+  void _requestFlush() {
+    if (_batchDepth > 0 || _flushing || _flushScheduled || _pending.isEmpty) {
+      return;
+    }
+    _flushScheduled = true;
+    scheduler.schedule(_runScheduledFlush);
+  }
+
+  void _runScheduledFlush() {
+    // Cleared first, so a failing flush never blocks future ones (INV-12,
+    // INV-13).
+    _flushScheduled = false;
+    if (_batchDepth > 0 || _flushing) return;
+    _flush();
+  }
+
   void _flush() {
-    if (_flushing || _batchDepth > 0) return;
     _flushing = true;
-    Object? firstError;
-    StackTrace? firstStack;
+    final errors = <(Object, StackTrace)>[];
     try {
       var passes = 0;
       while (_pending.isNotEmpty) {
         if (++passes > maxFlushPasses) {
+          // Leave the looping effects clean, so a later change can schedule
+          // them again instead of leaving them stuck (INV-13).
+          for (final effect in _pending) {
+            effect._state = _State.clean;
+          }
           _pending.clear();
-          throw EffectLoopError(maxFlushPasses);
+          errors.add((EffectLoopError(maxFlushPasses), StackTrace.current));
+          break;
         }
         final batch = List<EffectNode>.of(_pending);
         _pending.clear();
@@ -117,17 +148,18 @@ final class Graph {
           try {
             effect._runIfNeeded();
           } on Object catch (error, stack) {
-            firstError ??= error;
-            firstStack ??= stack;
+            errors.add((error, stack));
           }
         }
       }
     } finally {
       _flushing = false;
     }
-    if (firstError != null) {
-      Error.throwWithStackTrace(firstError, firstStack!);
+    // Every error is reported, none is dropped (INV-31).
+    if (errors.length == 1) {
+      Error.throwWithStackTrace(errors.single.$1, errors.single.$2);
     }
+    if (errors.isNotEmpty) throw EffectErrors(errors);
   }
 
   String _nextLabel(String kind) => '$kind#${++_idCounter}';
@@ -255,7 +287,7 @@ final class SourceNode<T> extends Node<T> {
     } finally {
       graph._batchDepth--;
     }
-    graph._flush();
+    graph._requestFlush();
   }
 
   @override
@@ -537,10 +569,15 @@ final class EffectNode with _Computation {
 
   void _runIfNeeded() {
     if (_disposed) return;
-    if (_state == _State.dirty || _dependenciesChanged()) {
-      _execute();
+    try {
+      if (_state == _State.dirty || _dependenciesChanged()) {
+        _execute();
+      }
+    } finally {
+      // Even if validation or the run throws, the effect must be clean, or it
+      // could never be scheduled again (INV-13).
+      if (_state != _State.dirty) _state = _State.clean;
     }
-    _state = _State.clean;
   }
 
   void _execute() {
