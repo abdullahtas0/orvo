@@ -81,6 +81,22 @@ void main() {
     expect(violations, isEmpty);
   });
 
+  test('the testing kit depends on no test framework and no Flutter', () {
+    final files = [File('lib/testing.dart'), ..._dartFiles('lib/src/testing')];
+    final violations = <String>[];
+    for (final file in files) {
+      for (final uri in _imports(file)) {
+        if (uri.startsWith('package:test/') ||
+            uri.startsWith('package:flutter_test/') ||
+            uri.startsWith('package:flutter/') ||
+            uri == 'dart:ui') {
+          violations.add('${file.path}: $uri');
+        }
+      }
+    }
+    expect(violations, isEmpty);
+  });
+
   test('INV-42: runtime dependencies are only flutter, meta, collection', () {
     final pubspec = File('pubspec.yaml').readAsLinesSync();
     final start = pubspec.indexOf('dependencies:');
