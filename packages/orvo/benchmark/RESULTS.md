@@ -32,3 +32,56 @@ dart compile exe benchmark/graph_workload_observer.dart -o /tmp/w
 # Baseline: check out 5c98efa, copy graph_workload.dart into
 # packages/orvo/benchmark/ there, then compile and run it.
 ```
+
+## Comparison with riverpod and preact_signals (F0.7), 2026-12-01
+
+**Code:** `packages/orvo_benchmarks/`. One adapter per library using its idiomatic API (`lib/libs.dart`); adapters are checked for identical results first (`test/adapters_test.dart`).
+
+**Environment:** Apple M1 (8 cores), macOS 27.0.1, Dart 3.14.0, AOT (`dart compile exe`). Median of 5 rounds after a warm-up round; two full runs.
+
+### Performance
+
+| Workload | orvo (sync) | orvo (microtask) | preact_signals 7.0.0 | riverpod 3.5.0 |
+|---|---|---|---|---|
+| Diamond (10 middles), 100k write+read | 108.7 / 111.5 ms | 108.9 / 111.7 ms | **58.3 / 58.7 ms** | 1322 / 1330 ms |
+| Chain of 1000, 2k write+read | 195.2 / 199.8 ms | 196.5 / 198.8 ms | **108.1 / 107.0 ms** | 2711 / 2737 ms |
+| Create + read 10k sources and 10k derived (noisy, see below) | 8.6 / 6.0 ms | 4.0 / 3.5 ms | **1.9 / 1.2 ms** | 53.8 / 55.1 ms |
+| 10k writes in one turn, 100 listeners | 99.8 ms, 1M calls | **0.18 ms, 100 calls** | 33.4 ms, 1M calls | 6.3 ms, 100 calls |
+| 10k writes in a batch, 100 listeners | 0.18 ms, 100 calls | 0.18 ms, 100 calls | 0.20 ms, 100 calls | n/a (no batch API) |
+
+**What this shows:**
+- **riverpod:** orvo is 7–14× faster on synchronous write+read and creation.
+- **preact_signals:** it is about 1.8× faster than orvo on synchronous write+read. We do not claim to be faster; closing this gap is work package F0.8.
+- **Write bursts:** with the microtask scheduler, orvo coalesces 10,000 writes into one notification per listener and is the fastest. With synchronous delivery, both orvo and signals notify on every write.
+- **The 10k creation row is noisy:** it varies about 2× between runs, and the two orvo configurations run identical code there. Do not draw conclusions from it.
+- **Optimization history:** an earlier orvo version allocated a set and lists on every computation and recompared subscriptions; it measured 195 ms (diamond) and 277 ms (chain). Matching dependencies position by position (ADR-0018 follow-up) brought that to 109 ms and 195 ms.
+
+### Behavior (`dart run bin/correctness.dart`)
+
+| Check | orvo (sync) | orvo (microtask) | preact_signals 7.0.0 | riverpod 3.5.0 |
+|---|---|---|---|---|
+| Glitch-free diamond | ✅ 1 join per write | ✅ | ✅ | ✅ |
+| No notification for an unchanged result | ✅ | ✅ | ✅ | ✅ |
+| A → B → A is not a change | ✅ in a batch | ✅ | ✅ in a batch | ❌ 2 notifications (no batch API) |
+| Throwing listener isolated | ✅ | ✅ | ✅ | ✅ |
+| Cycle detected, recovers | ✅ `CycleError` (OV001) | ✅ | ✅ `SignalEffectException` | ✅ `ProviderException` |
+| Listener writes mid-update (riverpod #4808 scenario) | ✅ | ✅ | ✅ | ❌ later updates never delivered, reads throw |
+
+**About the #4808 scenario:** a listener of a derived node synchronously writes state that an already-updated node depends on.
+- **riverpod 3.5.0 still fails it,** with asserts off (release-like) and on. An unrelated listener is never notified again, and reads throw `ProviderException`.
+- **With asserts on (Flutter debug builds), it is worse:** the process spins at 100% CPU and timers never fire.
+- **Root cause, from source:**
+  1. `ProviderScheduler._task` completes `_pendingTaskCompleter` before `_performRefresh()`.
+  2. When `_performRefresh()` throws, the completer is never cleared.
+  3. `RiverpodDevtool.addEvent` (`devtool.dart`, debug only) loops `while (true) { await Future.wait(pending) }` over that permanently completed future, which turns into an endless microtask chain. It was captured with a zone `scheduleMicrotask` hook: 100,000 microtasks, all scheduled from `devtool.dart:203`.
+
+**Reproduce:**
+
+```
+cd packages/orvo_benchmarks
+dart test
+dart run bin/correctness.dart                   # asserts off
+dart run --enable-asserts bin/correctness.dart  # asserts on; the table prints,
+                                                # then the process does not exit
+dart compile exe bin/compare.dart -o /tmp/compare && /tmp/compare
+```

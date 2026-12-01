@@ -7,3 +7,4 @@ environment:
 workspace:
   - packages/orvo
   - packages/orvo/example
+  - packages/orvo_benchmarks

@@ -15,13 +15,13 @@ Amaç: üzerine her şeyin kurulacağı çekirdeği doğru ve ölçülmüş hâl
 - Benchmark seti ve değişmez testleri
 
 Çıkış kriterleri:
-- [ ] [INVARIANTS.md](INVARIANTS.md) içindeki her kural için en az bir property-based test ve bir senaryo testi var, hepsi yeşil
-- [ ] 5 benchmark (diamond, 10k node heap/GC, rebuild frame timing, cycle, action thrashing) CI'da tekrarlanabilir koşuyor
-- [ ] Aynı benchmark'lar riverpod ve signals ile de yazılmış, sonuçlar `benchmark/RESULTS.md`'de yayınlanmış
-- [ ] `lib/src/core/` Flutter import etmiyor ve bu CI'da kontrol ediliyor
-- [ ] CI matrisi kurulu: VM, Chrome (JS), Chrome (Wasm) testleri ve Wasm derlemesi her PR'da koşuyor ([PLATFORMS.md §7](PLATFORMS.md))
-- [ ] Yaşam döngüsü normalizasyonu Android, iOS, web, macOS, Windows ve Linux olay sıralarıyla test ediliyor
-- [ ] `Offloader` arayüzü native (isolate) ve web (ana thread) uygulamalarıyla çalışıyor ([ADR-0016](adr/0016-offload-native-ve-web.md))
+- [ ] [INVARIANTS.md](INVARIANTS.md) içindeki her kural için en az bir property-based test ve bir senaryo testi var, hepsi yeşil. *Durum: her kuralın senaryo testi var; property testleri INV-01/02/03/21'i kapsıyor, INV-10..13, 20, 23, 24, 30/31, 50/51 yalnızca senaryo testiyle korunuyor.*
+- [ ] 5 benchmark (diamond, 10k node heap/GC, rebuild frame timing, cycle, action thrashing) CI'da tekrarlanabilir koşuyor. *Durum: diamond, döngü (davranış) ve yazma fırtınası var; heap/GC ve kare süresi eksik. Davranış tablosu CI'da; süre ölçümleri CI runner'larında gürültülü olduğu için yerelde.*
+- [x] Aynı benchmark'lar riverpod ve signals ile de yazılmış, sonuçlar `benchmark/RESULTS.md`'de yayınlanmış (mevcut iş yükleri için)
+- [x] `lib/src/core/` Flutter import etmiyor ve bu CI'da kontrol ediliyor
+- [x] CI matrisi kurulu: VM, Chrome (JS), Chrome (Wasm) testleri ve Wasm derlemesi her PR'da koşuyor ([PLATFORMS.md §7](PLATFORMS.md))
+- [x] Yaşam döngüsü normalizasyonu Android, iOS, web, macOS, Windows ve Linux olay sıralarıyla test ediliyor
+- [x] `Offloader` arayüzü native (isolate) ve web (ana thread) uygulamalarıyla çalışıyor ([ADR-0016](adr/0016-offload-native-ve-web.md))
 
 ### Faz 0 iş paketleri
 
@@ -35,7 +35,15 @@ Sıra bağımlılığa göre. Her paket kendi PR'ı ve testleriyle biter. Bir pa
 | F0.4 ✅ | Scheduler | `core/` içinde soyut scheduler; `flutter/` içinde phase-aware uygulama (microtask / postFrame / TickerMode); try/finally | INV-10..13 yeşil; riverpod #4808 senaryosu regresyon testi (ADR-0007) |
 | F0.5 ✅ | Gözlemci API'si | Olay modeli (oluşturma, hesaplama, değişiklik, dispose, hata, yaşam döngüsü), nedensellik bilgisi, PII filtresi | INV-50, INV-51 yeşil; gözlemcisiz maliyet ölçülmüş: gürültü içinde (benchmark/RESULTS.md) |
 | F0.6 ✅ | Platform katmanı | Yaşam döngüsü normalizasyonu (görünür/gizli, odakta/odak dışı, askıya alındı), web açılış düzeltmesi, `Offloader` (native/web), `lib/src/platform/` | INV-23, INV-24 yeşil; 6 platformun olay sırası simülasyonla test edilmiş; örnek uygulama E2E'si orvo'yu 7 hedefte kullanıyor |
-| F0.7 | Benchmark | 5 benchmark; aynıları riverpod ve signals ile; `benchmark/RESULTS.md` | Sonuçlar ortam bilgisiyle yayınlanmış |
+| F0.7 🟡 | Benchmark | 5 benchmark; aynıları riverpod ve signals ile; `benchmark/RESULTS.md` | Kısmen: diamond, zincir, 10k oluşturma süresi, yazma fırtınası ve davranış tablosu (döngü, #4808 dahil) üç kütüphaneyle ölçüldü (packages/orvo/benchmark/RESULTS.md). **Eksik:** 10k node heap/GC bellek ölçümü; rebuild kare süresi (widget binding gerektirir, Faz 0.x) |
+
+### Faz 0 sonrası açık iş: F0.8 performans
+
+F0.7 ölçümüne göre orvo, senkron yazma+okumada riverpod'dan 7–14× hızlı, preact_signals'tan ise yaklaşık 1,8× yavaş. Hedef "en iyi" olduğu için bu fark kapatılacak.
+
+- **Kriter:** diamond ve zincir iş yüklerinde preact_signals'a göre ≤1,2×, bütün değişmez ve property testleri yeşil kalarak.
+- **Yöntem:** önce sembollü bir profil alınacak (AOT `sample` çıktısında sembol yoktu); tahminle optimizasyon yapılmayacak.
+- **Sıra:** 1.0'dan önce. Dogfood (0.x) ile paralel yürüyebilir.
 
 ## Faz 0.x: Dogfood
 
