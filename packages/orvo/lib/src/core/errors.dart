@@ -92,3 +92,17 @@ final class EffectErrors extends OrvoError {
   /// Each error with its stack trace.
   final List<(Object, StackTrace)> errors;
 }
+
+/// A widget used orvo without an `OrvoScope` above it.
+final class MissingScopeError extends OrvoError {
+  /// Creates the error for the widget described by [widget].
+  MissingScopeError(this.widget)
+    : super(
+        'OV007',
+        'No OrvoScope found above $widget. Wrap your app in an OrvoScope:\n'
+            '  runApp(const OrvoScope(child: MyApp()));',
+      );
+
+  /// Description of the widget that needed a scope.
+  final String widget;
+}

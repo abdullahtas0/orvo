@@ -1,0 +1,237 @@
+/// Flutter widgets: the scope that holds the container, and widgets that
+/// rebuild when what they watched changes (Phase 0.x P2).
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+import '../api/container.dart';
+import '../api/defs.dart';
+import '../core/errors.dart';
+import '../core/graph.dart';
+import '../core/observer.dart';
+import 'frame_scheduler.dart';
+import 'lifecycle_binding.dart';
+
+/// Holds the app's [OrvoContainer]. Put one at the root:
+///
+/// ```dart
+/// runApp(const OrvoScope(child: MyApp()));
+/// ```
+///
+/// It creates the container with the frame-aware scheduler, so a write made
+/// while building never rebuilds a widget during the build (INV-10), and
+/// connects the app lifecycle (ADR-0012). The container is disposed with the
+/// scope, unless it was passed in.
+class OrvoScope extends StatefulWidget {
+  /// Creates a scope with its own container.
+  const OrvoScope({
+    required this.child,
+    this.overrides = const [],
+    this.observer,
+    super.key,
+  }) : container = null;
+
+  /// Creates a scope around an existing [container]. The caller owns it and
+  /// must dispose it; it should use [FrameAwareScheduler].
+  const OrvoScope.withContainer({
+    required OrvoContainer this.container,
+    required this.child,
+    super.key,
+  }) : overrides = const [],
+       observer = null;
+
+  /// The widget below this scope.
+  final Widget child;
+
+  /// Definitions replaced in this scope's container.
+  final List<Override> overrides;
+
+  /// Receives every graph event (DevTools, logging).
+  final GraphObserver? observer;
+
+  /// An externally owned container, or null to create one.
+  final OrvoContainer? container;
+
+  /// The container of the closest [OrvoScope] above [context].
+  static OrvoContainer containerOf(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<_OrvoInherited>();
+    if (scope == null) throw MissingScopeError(context.widget.toString());
+    return scope.container;
+  }
+
+  @override
+  State<OrvoScope> createState() => _OrvoScopeState();
+}
+
+class _OrvoScopeState extends State<OrvoScope> {
+  late final OrvoContainer _container;
+  late final bool _owned;
+  late final FlutterLifecycleBinding _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _owned = widget.container == null;
+    _container =
+        widget.container ??
+        OrvoContainer(
+          overrides: widget.overrides,
+          scheduler: FrameAwareScheduler(),
+          observer: widget.observer,
+        );
+    _lifecycle = FlutterLifecycleBinding(_container.lifecycle);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    if (_owned) _container.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _OrvoInherited(container: _container, child: widget.child);
+}
+
+class _OrvoInherited extends InheritedWidget {
+  const _OrvoInherited({required this.container, required super.child});
+
+  final OrvoContainer container;
+
+  @override
+  bool updateShouldNotify(_OrvoInherited old) => container != old.container;
+}
+
+/// A widget that rebuilds when a node it watched changes.
+///
+/// ```dart
+/// class CounterText extends OrvoWidget {
+///   const CounterText({super.key});
+///
+///   @override
+///   Widget build(BuildContext context, Ref ref) =>
+///       Text('${ref.watch(counter)}');
+/// }
+/// ```
+///
+/// Only this widget rebuilds, and at most once per frame. `ref.watch` tracks
+/// during build, layout and paint (so it also works inside a `LayoutBuilder`
+/// callback); in event handlers such as `onPressed` it just reads.
+abstract class OrvoWidget extends StatefulWidget {
+  /// Creates the widget.
+  const OrvoWidget({super.key});
+
+  /// Builds the widget. Values read with [Ref.watch] are tracked.
+  Widget build(BuildContext context, Ref ref);
+
+  @override
+  State<OrvoWidget> createState() => _OrvoWidgetState();
+}
+
+/// An [OrvoWidget] defined by a [builder] function.
+class OrvoBuilder extends OrvoWidget {
+  /// Creates the widget.
+  const OrvoBuilder({required this.builder, super.key});
+
+  /// Builds the widget; values read with [Ref.watch] are tracked.
+  final Widget Function(BuildContext context, Ref ref) builder;
+
+  @override
+  Widget build(BuildContext context, Ref ref) => builder(context, ref);
+}
+
+class _OrvoWidgetState extends State<OrvoWidget> implements Ref {
+  OrvoContainer? _container;
+  WatcherNode? _watcher;
+  ValueListenable<TickerModeData>? _tickerMode;
+  bool _rebuildWhenUnmuted = false;
+
+  @override
+  OrvoContainer get container => _container!;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final container = OrvoScope.containerOf(context);
+    if (!identical(container, _container)) {
+      _watcher?.dispose();
+      _container = container;
+      _watcher = container.graph.watcher(
+        _onInvalidate,
+        label: widget.runtimeType.toString(),
+      );
+    }
+    _listenToTickerMode();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    // Moved in the tree: the TickerMode ancestor may have changed.
+    _listenToTickerMode();
+  }
+
+  void _listenToTickerMode() {
+    final notifier = TickerMode.getValuesNotifier(context);
+    if (identical(notifier, _tickerMode)) return;
+    _tickerMode?.removeListener(_onTickerModeChanged);
+    _tickerMode = notifier..addListener(_onTickerModeChanged);
+  }
+
+  void _onInvalidate() {
+    if (!mounted) return;
+    if (_tickerMode?.value.enabled == false) {
+      // Hidden subtree (for example a route below the top one): rebuild when
+      // it becomes visible again, not now.
+      _rebuildWhenUnmuted = true;
+      return;
+    }
+    setState(() {});
+  }
+
+  void _onTickerModeChanged() {
+    if (_rebuildWhenUnmuted && _tickerMode!.value.enabled && mounted) {
+      _rebuildWhenUnmuted = false;
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _tickerMode?.removeListener(_onTickerModeChanged);
+    _watcher?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _watcher!.track(() => widget.build(context, this));
+
+  @override
+  T watch<T>(NodeDef<T> def) {
+    final node = container.nodeOf(def);
+    final watcher = _watcher!;
+    if (!watcher.isTracking &&
+        SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks) {
+      // Read after build returned but within the frame (for example in a
+      // LayoutBuilder callback): still a dependency of this widget.
+      watcher.extend(node);
+      return node.peek();
+    }
+    return node.value;
+  }
+
+  @override
+  T read<T>(NodeDef<T> def) => container.read(def);
+
+  @override
+  void set<T>(StateDef<T> def, T value) => container.set(def, value);
+
+  @override
+  void update<T>(StateDef<T> def, T Function(T current) update) =>
+      container.update(def, update);
+}

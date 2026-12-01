@@ -1,7 +1,7 @@
 // The random-graph property test, built through the public definitions
 // instead of the core: the API layer must keep every value equal to the
 // oracle.
-import 'package:orvo/orvo.dart';
+import 'package:orvo/core.dart';
 import 'package:test/test.dart';
 
 import '../support/graph_gen.dart';

@@ -1,5 +1,5 @@
 # ADR-0005: Hiyerarşik scope + context'siz ref
-- Durum: Önerildi
+- Durum: Kısmen uygulandı (0.x P1/P2)
 - Tarih: 2026-12-01
 
 ## Bağlam
@@ -12,3 +12,7 @@ provider'da route/dialog geçişlerinde context kopuyor (#862). Riverpod'un `Pro
 ## Açık sorular
 - İç içe scope'ların bellek modeli: alt scope dispose edilince, sadece o scope'ta oluşmuş node'lar mı gider? (Risk P1: scope bellek sızıntısı.)
 - Widget dışı (servis, test) kullanımda scope'un adı ve yaşam süresi.
+
+## Uygulama durumu (01.12.2026)
+- **Uygulandı:** kök `OrvoScope` (container'ı kurar, yaşam döngüsünü bağlar, kendisiyle birlikte dispose eder); context gerektirmeyen `Ref` (`OrvoContainer` ve widget'larda); container düzeyinde override'lar.
+- **Henüz yok:** iç içe scope'lar (alt ağaçta override). Bellek modeli ve "override edilmemiş türetilmiş tanım, override edilmiş bir tanımı okursa hangisini görür" sorusu hâlâ açık. Talep ve tasarımla birlikte ayrı bir adımda ele alınacak.
