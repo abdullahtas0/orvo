@@ -78,3 +78,10 @@ Debounce gibi zamanlayıcıya bağlı davranışlar için `package:fake_async` �
 GitHub'ın barındırdığı macOS arm64 runner'larında kapasite sorunu var. 01.12.2026'da iki kez macOS ve iOS E2E işleri hiç başlamadı ("The job was not acquired by Runner of type hosted even after multiple attempts", 0 adım). Bu kodla ilgili değil. Kural:
 - Bir iş başlamadan iptal olursa yeniden tetiklenir.
 - macOS ve iOS E2E, her sürümden önce yerelde de koşturulur. 01.12.2026 itibarıyla yerelde macOS, iOS simülatör ve Android emülatörde geçiyor.
+
+## DevTools uzantısı
+
+- **Protokol:** `packages/orvo/test/devtools/protocol_test.dart` ayrı bir Dart sürecini `--enable-vm-service` ile başlatıyor ve `vm_service` ile bağlanıyor. Servis uzantılarını ve `orvo:events` akışını DevTools'un kullandığı yoldan test ediyor. `dart` PATH'te olmalı.
+- **Uzantı:** `packages/orvo_devtools_extension/test/inspector_test.dart` uzantıyı süreç içinde gerçek `DevToolsBridge`'e bağlıyor. Yanıtlar JSON'a çevrilip geri okunuyor, böylece uygulamanın gönderdiği şeyi uzantının anladığı doğrulanıyor.
+- **Derleme:** `extension/devtools/build` commit edilmiyor (44 MB). CI'da derlenip `devtools_extensions validate` ile doğrulanıyor. Yayından önce aynı komut çalıştırılır (`packages/orvo_devtools_extension/README.md`).
+- **Elle doğrulama:** örnek uygulamayı debug modda çalıştırıp DevTools'ta orvo sekmesini açmak. Release derlemesindeki boş ekran hatası yalnızca bu yolla bulundu: servis bağlanmadan `serviceManager.service!` okunuyordu. Uzantıda değişiklik yapınca bu adım tekrarlanır.

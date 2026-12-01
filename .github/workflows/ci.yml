@@ -47,6 +47,19 @@ jobs:
       - run: flutter pub get
       - run: flutter test
         working-directory: packages/orvo
+      - name: example snippets test
+        run: flutter test
+        working-directory: packages/orvo/example
+      - name: DevTools extension tests
+        run: flutter test
+        working-directory: packages/orvo_devtools_extension
+      - name: DevTools extension builds and validates
+        # The build is not committed (44 MB); it is produced here and before
+        # publishing (docs/TESTING.md).
+        run: |
+          dart run devtools_extensions build_and_copy --source=. --dest=../orvo/extension/devtools
+          dart run devtools_extensions validate --package=../orvo
+        working-directory: packages/orvo_devtools_extension
 
   test-web-flutter:
     # flutter test compiles web tests with DDC (JS) or dart2wasm; it cannot

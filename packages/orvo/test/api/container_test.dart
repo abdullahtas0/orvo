@@ -20,7 +20,7 @@ void main() {
     );
     final other = OrvoContainer();
     addTearDown(other.dispose);
-    container.set(counter, 5);
+    container.set(counter.to(5));
     expect(container.read(doubled), 10);
     expect(other.read(doubled), 0, reason: 'containers are isolated');
   });
@@ -32,7 +32,7 @@ void main() {
       return ref.read(counter);
     });
     expect(container.read(readOnly), 0);
-    container.set(counter, 1);
+    container.set(counter.to(1));
     expect(container.read(readOnly), 0, reason: 'read() records no dependency');
     expect(computes, 1);
     expect(container.read(label), 'Count: 1');
@@ -49,7 +49,7 @@ void main() {
     final base = state((ref) => 10);
     final copy = state((ref) => ref.watch(base) + 1);
     expect(container.read(copy), 11);
-    container.set(base, 20);
+    container.set(base.to(20));
     expect(container.read(copy), 11, reason: 'initial is computed once');
   });
 
@@ -62,7 +62,7 @@ void main() {
         container.read<num>(intState) + container.read<num>(intDerived);
     expect(total, 3);
     // The nodes were created as int nodes, so int reads still work.
-    container.set(intState, 5);
+    container.set(intState.to(5));
     expect(container.read(intDerived), 6);
   });
 
@@ -70,8 +70,8 @@ void main() {
     test('reports previous and next values', () {
       final seen = <(int?, int)>[];
       container.listen(doubled, (previous, next) => seen.add((previous, next)));
-      container.set(counter, 1);
-      container.set(counter, 2);
+      container.set(counter.to(1));
+      container.set(counter.to(2));
       expect(seen, [(0, 2), (2, 4)]);
     });
 
@@ -88,9 +88,9 @@ void main() {
     test('the returned function stops listening', () {
       var calls = 0;
       final stop = container.listen(counter, (_, _) => calls++);
-      container.set(counter, 1);
+      container.set(counter.to(1));
       stop();
-      container.set(counter, 2);
+      container.set(counter.to(2));
       expect(calls, 1);
     });
 
@@ -98,8 +98,8 @@ void main() {
       final seen = <int>[];
       container.listen(doubled, (_, next) => seen.add(next));
       container.batch(() {
-        container.set(counter, 1);
-        container.set(counter, 2);
+        container.set(counter.to(1));
+        container.set(counter.to(2));
       });
       expect(seen, [4]);
     });
@@ -117,7 +117,7 @@ void main() {
         overrides: [doubled.overrideWith((ref) => ref.watch(counter) * 100)],
       );
       addTearDown(c.dispose);
-      c.set(counter, 2);
+      c.set(counter.to(2));
       expect(c.read(doubled), 200);
       expect(container.read(doubled), 0, reason: 'only in that container');
     });
@@ -138,7 +138,7 @@ void main() {
 
     test('writing inside a derived computation throws OV003', () {
       final bad = derived((ref) {
-        ref.set(counter, 1);
+        ref.set(counter.to(1));
         return 0;
       }, name: 'bad');
       expect(

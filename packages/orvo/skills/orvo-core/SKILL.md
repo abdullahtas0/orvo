@@ -13,7 +13,8 @@ description: >-
 - Declare definitions as top-level `final` variables: `state((ref) => initial)` for data you write, `derived((ref) => ...)` for values computed from other values. Give each a `name:`; it shows up in errors and observer events.
 - Wrap the app once in `OrvoScope`. Without it, `OrvoWidget` and `OrvoBuilder` throw `MissingScopeError` (OV007).
 - In `build`, read with `ref.watch(def)`. The widget rebuilds only when that value changes. In callbacks (`onPressed`, `onChanged`), the same `ref.watch` only reads; `ref.read` is also fine there.
-- Write with `ref.set(def, value)` or `ref.update(def, (old) => new)`. Never write inside a `derived` computation: it throws `WriteDuringComputeError` (OV003).
+- Write with `ref.set(def.to(value))` or `ref.update(def, (old) => new)`. There is no `ref.set(def, value)`: `def.to(value)` checks the value against the state's type at compile time, so `const []` for a `List<String>` state infers correctly and a `double` for an `int` state does not compile.
+- Never write inside a `derived` computation: it throws `WriteDuringComputeError` (OV003).
 - Keep `derived` computations pure. Put side effects in actions (see the orvo-actions skill).
 - A value changes when `==` says so. Lists, maps and sets compare by identity: write a new collection (`[...old, item]`) instead of mutating, or pass `equals:`.
 - Derived values read only when something needs them, and recompute only when a dependency really changed. Do not cache them by hand.

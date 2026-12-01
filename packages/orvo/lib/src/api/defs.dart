@@ -62,8 +62,31 @@ final class StateDef<T> extends NodeDef<T> {
   /// Replaces the initial value in one container (tests, scopes).
   Override overrideWithValue(T value) => Override._(this, (_) => value);
 
+  /// A write of [value] to this state, for [Ref.set]:
+  ///
+  /// ```dart
+  /// ref.set(counter.to(5));
+  /// ```
+  ///
+  /// [value] is checked against this state's type at compile time, so
+  /// `counter.to(1.5)` on an `int` state does not compile, and
+  /// `names.to(const [])` is a `List<String>` (ADR-0019).
+  StateWrite<T> to(T value) => StateWrite._(this, value);
+
   @override
   R accept<R>(DefVisitor<R> visitor) => visitor.visitState<T>(this);
+}
+
+/// A write of [value] to [def], made by [StateDef.to] and applied with
+/// [Ref.set].
+final class StateWrite<T> {
+  const StateWrite._(this.def, this.value);
+
+  /// The state to write.
+  final StateDef<T> def;
+
+  /// The value to write.
+  final T value;
 }
 
 /// A value computed from other nodes, recomputed only when something it

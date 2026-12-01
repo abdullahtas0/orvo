@@ -25,6 +25,7 @@ export 'src/api/defs.dart'
         NodeDef,
         Override,
         StateDef,
+        StateWrite,
         action,
         asyncDerived,
         derived,
@@ -49,3 +50,23 @@ export 'src/core/lifecycle.dart'
         LifecycleHookErrors,
         LifecycleTransition,
         RawLifecycleState;
+export 'src/core/observer.dart'
+    show
+        Cause,
+        ComputationFailed,
+        EffectRan,
+        FlushFinished,
+        FlushStarted,
+        GraphEvent,
+        GraphObserver,
+        GraphSnapshot,
+        NodeChanged,
+        NodeComputed,
+        NodeCreated,
+        NodeDisposed,
+        NodeRef,
+        NodeSnapshot,
+        SourceWritten,
+        ValueDescriber,
+        describeTypeOnly,
+        redactedValue;

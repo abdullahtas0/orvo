@@ -13,6 +13,17 @@
 - Observer API with causes and value privacy.
 - `package:orvo/testing.dart`: `testContainer`, `record`, `FakeClock`,
   `settle`, lifecycle scripts.
+- **Breaking:** writes are `ref.set(counter.to(5))`. The value is checked
+  against the state's type at compile time; `ref.set(counter, 5)` let
+  `ref.set(intState, 1.5)` compile and made `ref.set(listState, const [])`
+  fail at runtime (ADR-0019).
+- DevTools extension: live dependency graph with widget watchers, node
+  values and freshness, event timeline with cause chains. Debug builds only;
+  values are type-only unless `OrvoScope(describeValue:)` is given;
+  sensitive nodes are redacted.
+- `OrvoContainer.inspect()`: a side-effect-free graph snapshot.
+- Observer types (`GraphObserver`, events, `NodeRef`) are exported from
+  `package:orvo/orvo.dart`, not only from `testing.dart`.
 - Docs: README, error reference, migration guide and agent skills, all
   checked against compiled code by `test/docs_snippets_test.dart`.
 

@@ -16,7 +16,7 @@ final results = state((ref) => const <String>[], name: 'results');
 final queryChanged = action(
   (ref, String q) async {
     final found = await ref.read(searchApi).search(q, cancel: ref.cancelSignal);
-    ref.set(results, found);
+    ref.set(results.to(found));
   },
   concurrency: Concurrency.restart,
   name: 'queryChanged',

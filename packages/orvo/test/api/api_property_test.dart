@@ -41,7 +41,7 @@ void main() {
       }
     }
     void write(SetStep s) {
-      container.set(defs[s.sourceId] as StateDef<int>, s.value);
+      container.set((defs[s.sourceId] as StateDef<int>).to(s.value));
       oracle.set(s.sourceId, s.value);
     }
 

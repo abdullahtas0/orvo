@@ -56,7 +56,7 @@ void main() {
       ),
     );
     expect(find.text('0'), findsOneWidget);
-    captured.set(counter, 21);
+    captured.set(counter.to(21));
     await settle(tester);
     expect(find.text('42'), findsOneWidget);
   });
@@ -77,7 +77,7 @@ void main() {
     final container = OrvoScope.containerOf(
       tester.element(find.byType(Column)),
     );
-    container.set(counter, 1);
+    container.set(counter.to(1));
     await settle(tester);
     expect(counterBuilds, [0, 1]);
     expect(otherBuilds, [0], reason: 'not rebuilt');
@@ -92,7 +92,7 @@ void main() {
       tester.element(find.byType(CountingText)),
     );
     for (var i = 1; i <= 10; i++) {
-      container.set(counter, i);
+      container.set(counter.to(i));
     }
     await tester.pump();
     await tester.pump();
@@ -109,7 +109,7 @@ void main() {
             CountingText(counter, builds),
             OrvoBuilder(
               builder: (context, ref) {
-                ref.set(counter, 5);
+                ref.set(counter.to(5));
                 return const SizedBox();
               },
             ),
@@ -137,9 +137,9 @@ void main() {
 
     await tester.pumpWidget(tree(false));
     expect(builds, [0]);
-    container.set(counter, 1);
+    container.set(counter.to(1));
     await settle(tester);
-    container.set(counter, 2);
+    container.set(counter.to(2));
     await settle(tester);
     expect(builds, [0], reason: 'muted: no rebuild');
 
@@ -164,7 +164,7 @@ void main() {
     final container = OrvoScope.containerOf(
       tester.element(find.byType(LayoutBuilder)),
     );
-    container.set(counter, 3);
+    container.set(counter.to(3));
     await tester.pump();
     await tester.pump();
     expect(find.text('3'), findsOneWidget);
@@ -188,7 +188,7 @@ void main() {
     );
     // Like inside onPressed: idle phase, not building.
     expect(captured.watch(counter), 0);
-    captured.set(counter, 1);
+    captured.set(counter.to(1));
     await tester.pump();
     await tester.pump();
     expect(builds, [0], reason: 'the handler read did not subscribe');

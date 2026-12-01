@@ -219,6 +219,93 @@ final class Graph {
       sensitive ? redactedValue : describeValue(value);
 }
 
+/// Takes a snapshot of every node and effect reachable from [roots]
+/// through dependency and dependent edges, for DevTools (ADR-0015).
+///
+/// Nothing runs: dirty derived nodes are reported with their last value and
+/// state `dirty` or `check`, and uncommitted source writes with state
+/// `pending` and the committed value. Values are described with the graph's
+/// [Graph.describeValue]; sensitive nodes are redacted (INV-51).
+GraphSnapshot inspectGraph(Iterable<Node<Object?>> roots) {
+  final seen = <int, Object>{};
+  final queue = <Object>[...roots];
+  while (queue.isNotEmpty) {
+    final item = queue.removeLast();
+    final id = switch (item) {
+      Node<Object?>(:final id) => id,
+      EffectNode(:final id) => id,
+      WatcherNode(:final id) => id,
+      _ => throw ArgumentError.value(item),
+    };
+    if (seen.containsKey(id)) continue;
+    seen[id] = item;
+    if (item is Node<Object?>) queue.addAll(item._observers);
+    if (item is _Computation) queue.addAll(item._deps);
+  }
+  final ids = seen.keys.toList()..sort();
+  return GraphSnapshot([for (final id in ids) _snapshotOf(seen[id]!)]);
+}
+
+NodeSnapshot _snapshotOf(Object item) {
+  List<NodeRef> refs(Iterable<Object> items) => [
+    for (final i in items)
+      if (i is Node<Object?>) i.ref else (i as _Computation).ref,
+  ];
+  String stateOf(_Computation c, bool disposed) =>
+      disposed ? 'disposed' : c._state.name;
+  switch (item) {
+    case SourceNode<Object?>():
+      return NodeSnapshot(
+        node: item.ref,
+        version: item._version,
+        state: item._disposed
+            ? 'disposed'
+            : item._hasPending
+            ? 'pending'
+            : 'clean',
+        value: item.graph._describe(item.sensitive, item._value),
+        dependencies: const [],
+        dependents: refs(item._observers),
+      );
+    case DerivedNode<Object?>():
+      final error = item._error;
+      return NodeSnapshot(
+        node: item.ref,
+        version: item._version,
+        state: stateOf(item, item._disposed),
+        value: item._hasValue && error == null
+            ? item.graph._describe(item.sensitive, item._value)
+            : null,
+        error: error == null
+            ? null
+            : item.sensitive
+            ? redactedValue
+            : '${error.runtimeType}: $error',
+        dependencies: refs(item._deps),
+        dependents: refs(item._observers),
+      );
+    case EffectNode():
+      return NodeSnapshot(
+        node: item.ref,
+        version: 0,
+        state: stateOf(item, item._disposed),
+        value: null,
+        dependencies: refs(item._deps),
+        dependents: const [],
+      );
+    case WatcherNode():
+      return NodeSnapshot(
+        node: item.ref,
+        version: 0,
+        state: stateOf(item, item._disposed),
+        value: null,
+        dependencies: refs(item._deps),
+        dependents: const [],
+      );
+  }
+  throw ArgumentError.value(item);
+}
+
 /// Freshness of a computation relative to its dependencies.
 enum _State {
   /// Up to date.
@@ -258,7 +345,7 @@ sealed class Node<T> {
   String get label => _label ?? '$kind#$id';
 
   /// A reference to this node for events.
-  NodeRef get ref => NodeRef(id, label, kind);
+  NodeRef get ref => NodeRef(id, label, kind, sensitive: sensitive);
 
   int _version = 0;
   bool _disposed = false;
@@ -425,6 +512,7 @@ final class SourceNode<T> extends Node<T> {
 mixin _Computation {
   Graph get _graph;
   String get label;
+  NodeRef get ref;
 
   List<Node<Object?>> _deps = const [];
   List<int> _depVersions = const [];
@@ -782,6 +870,7 @@ final class EffectNode with _Computation {
   String get label => _label ?? 'effect#$id';
 
   /// A reference to this effect for events.
+  @override
   NodeRef get ref => NodeRef(id, label, 'effect');
 
   final void Function() _run;
@@ -901,6 +990,7 @@ final class WatcherNode with _Computation {
   String get label => _label ?? 'watcher#$id';
 
   /// A reference to this watcher for events.
+  @override
   NodeRef get ref => NodeRef(id, label, 'watcher');
 
   /// Whether [dispose] has been called.

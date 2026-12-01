@@ -37,7 +37,7 @@ void main() {
       completers[1]!.complete('one');
       await settle();
 
-      container.set(id, 2);
+      container.set(id.to(2));
       final refreshing = container.read(user);
       expect(refreshing.isLoading, isTrue);
       expect(refreshing.isRefreshing, isTrue);
@@ -57,7 +57,7 @@ void main() {
       return (completers[current] = Completer<String>()).future;
     });
     container.read(user);
-    container.set(id, 2);
+    container.set(id.to(2));
     // The newer run finishes first, the older one afterwards.
     completers[2]!.complete('two');
     await settle();
@@ -75,7 +75,7 @@ void main() {
       return Completer<int>().future;
     });
     container.read(work);
-    container.set(id, 2);
+    container.set(id.to(2));
     expect(signals[0].isCancelled, isTrue);
     expect(signals[1].isCancelled, isFalse);
     container.dispose();
@@ -93,14 +93,14 @@ void main() {
       });
       container.read(user);
       await settle();
-      container.set(id, 2);
+      container.set(id.to(2));
       await settle();
       final failed = container.read(user);
       expect(failed, isA<AsyncError<String>>());
       expect(failed.error, isA<StateError>());
       expect(failed.valueOrNull, 'user 1');
 
-      container.set(id, 3);
+      container.set(id.to(3));
       await settle();
       expect(container.read(user).valueOrNull, 'user 3');
     },
@@ -128,7 +128,7 @@ void main() {
     await settle();
     expect(container.read(sum).valueOrNull, 11);
 
-    container.set(b, 20);
+    container.set(b.to(20));
     await settle();
     await settle();
     expect(runs, 2, reason: 'b was watched after the await');
@@ -150,11 +150,11 @@ void main() {
       return current;
     });
     container.read(work);
-    container.set(a, 2); // run 2 supersedes run 1
+    container.set(a.to(2)); // run 2 supersedes run 1
     await settle();
     gate.complete();
     await settle();
-    container.set(b, 99);
+    container.set(b.to(99));
     await settle();
     expect(runs, 2, reason: 'b was only read by the stale run');
   });

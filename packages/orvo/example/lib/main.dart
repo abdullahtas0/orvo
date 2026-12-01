@@ -87,7 +87,7 @@ final addNote = action(
 
 /// Stores the search text once typing pauses.
 final search = action(
-  (ref, String text) => ref.set(query, text),
+  (ref, String text) => ref.set(query.to(text)),
   concurrency: const Concurrency.debounce(Duration(milliseconds: 300)),
   name: 'search',
 );

@@ -11,7 +11,7 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **provider:** `context.read<T>()` | `ref.read(def)` |
 | **provider:** `Selector` / `context.select` | a `derived` value; widgets rebuild only when its result changes |
 | **riverpod:** `ProviderScope` | `OrvoScope` |
-| **riverpod:** `StateProvider` / `NotifierProvider` (synchronous state) | `state((ref) => initial)`; write with `ref.set` / `ref.update` |
+| **riverpod:** `StateProvider` / `NotifierProvider` (synchronous state) | `state((ref) => initial)`; write with `ref.set(def.to(value))` / `ref.update(def, (old) => new)` |
 | **riverpod:** `Provider((ref) => ...)` | `derived((ref) => ...)` |
 | **riverpod:** `FutureProvider` / `AsyncNotifier` build | `asyncDerived((ref) async => ...)`, same `AsyncValue` idea (`AsyncData`, `AsyncLoading`, `AsyncError`, plus `AsyncIdle`) |
 | **riverpod:** `ref.invalidate` / `ref.refresh` on a future | `container.refresh(asyncDef)` (keeps the previous data while loading) |

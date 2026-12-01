@@ -48,7 +48,7 @@ Widget buildBenchApp(Lib lib, void Function(UpdateAll update) onReady) {
             onReady((round) {
               container.batch(() {
                 for (final cell in orvoCells) {
-                  container.set(cell, round);
+                  container.set(cell.to(round));
                 }
               });
             });

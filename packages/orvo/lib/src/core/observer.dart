@@ -30,7 +30,7 @@ const String redactedValue = '<redacted>';
 /// Identifies a node or effect in events without keeping it alive.
 final class NodeRef {
   /// Creates a reference.
-  const NodeRef(this.id, this.label, this.kind);
+  const NodeRef(this.id, this.label, this.kind, {this.sensitive = false});
 
   /// Graph-unique id.
   final int id;
@@ -38,8 +38,13 @@ final class NodeRef {
   /// The node's label.
   final String label;
 
-  /// `source`, `derived` or `effect`.
+  /// `source`, `derived`, `effect` or `watcher`.
   final String kind;
+
+  /// Whether the node was created with `sensitive: true`. Observers must
+  /// not reveal anything about its value, including error messages
+  /// (INV-51).
+  final bool sensitive;
 
   @override
   bool operator ==(Object other) => other is NodeRef && other.id == id;
@@ -184,4 +189,53 @@ final class FlushFinished extends GraphEvent {
 
   /// Number of passes over the queue.
   final int passes;
+}
+
+/// A node or effect as seen by [GraphSnapshot]: its identity, freshness,
+/// summarized value and edges. Taking a snapshot has no side effects: no
+/// computation runs and no pending write is committed.
+final class NodeSnapshot {
+  /// Creates a snapshot entry.
+  const NodeSnapshot({
+    required this.node,
+    required this.version,
+    required this.state,
+    required this.value,
+    required this.dependencies,
+    required this.dependents,
+    this.error,
+  });
+
+  /// The node or effect.
+  final NodeRef node;
+
+  /// Committed version (0 for effects and watchers).
+  final int version;
+
+  /// `clean`, `check` (an indirect dependency changed), `dirty` (must
+  /// recompute), `pending` (a source write not yet read) or `disposed`.
+  final String state;
+
+  /// Summary of the last known value, described like event values (INV-51).
+  /// Null when the node has no value yet, and for effects and watchers.
+  final String? value;
+
+  /// Summary of the error of the last computation, if it failed.
+  final String? error;
+
+  /// The nodes this one read in its last run, in read order.
+  final List<NodeRef> dependencies;
+
+  /// The derived nodes, effects and watchers that currently depend on this
+  /// node.
+  final List<NodeRef> dependents;
+}
+
+/// The part of a graph reachable from some roots, with all edges.
+final class GraphSnapshot {
+  /// Creates a snapshot.
+  const GraphSnapshot(this.nodes);
+
+  /// Every reachable node and effect, ordered by id.
+  final List<NodeSnapshot> nodes;
 }
