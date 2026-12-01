@@ -9,6 +9,7 @@ Bu klasör, kod yazılmadan önce yapılan araştırmaları ve rakip analizlerin
 | [2026-11-30-urun-yapilandirma-raporu.md](2026-11-30-urun-yapilandirma-raporu.md) | 30.11.2026 | Paket sayısı (2), isim (`nova_state`; sonra `vega` seçildi), import yolları, dokümantasyon mimarisi, 160/160 kontrol listesi |
 | [2026-11-30-isim-ve-nihai-plan-vega.md](2026-11-30-isim-ve-nihai-plan-vega.md) | 30.11.2026 | İsim araştırması (`vega`), kullanıcı kararları, nihai plan |
 | [gap-matrix.md](gap-matrix.md) | 01.12.2026 | Rakipler bugün ne yapıyor, ne yapmıyor: kaynak koduyla doğrulanmış karşılaştırma |
+| [2026-12-01-dogrulama.md](2026-12-01-dogrulama.md) | 01.12.2026 | Bağımsız doğrulama turu: bütün düzeltmeler ve raporlar (`verify/`) |
 
 ## Kaynak notu
 

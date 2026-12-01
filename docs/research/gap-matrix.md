@@ -1,5 +1,7 @@
 # Eksik matrisi: rakipler bugün ne yapıyor? (01.12.2026)
 
+> Bu dosya iki bağımsız denetimden geçti (01.12.2026): 336 iddianın 8'i yanlış, 25'i kısmen doğru çıktı ve düzeltildi. Ayrıntı: [2026-12-01-dogrulama.md](2026-12-01-dogrulama.md).
+
 Bu dosya özet. Her hücrenin kanıtı (`paket@sürüm:dosya:satır`, issue numarası, tepki sayısı) ayrıntılı raporlarda:
 
 - [gap/riverpod.md](gap/riverpod.md): riverpod, flutter_riverpod, hooks_riverpod 3.5.0; riverpod_lint 3.2.0; riverpod_annotation 4.0.8; riverpod_generator 4.0.10
@@ -25,19 +27,19 @@ Gösterim: ✅ yerleşik · 🟡 kısmi, experimental veya ek paket gerekir · �
 | Persistence / offline | 🟡 experimental | ✅ hydrated_bloc (migrasyon yok #4639, senkron JSON jank #2639) | ❌ | 🟡 `PersistedSignal`, sürümleme yok | ❌ (#804) | `persist.dart`, şema sürümü + async codec |
 | DevTools | 🟡 provider listesi ve bağımlılıklar; hiyerarşi yok (#1039, 66 tepki), mutation olayları yok | ❌ resmi uzantı yok (#2748, #3162) | 🟡 web'de bozuk (#905) | 🟡 bozuk raporlar (#504), varsayılan değer loglama (#512) | ❌ (#215, 2019'dan beri) | Canlı graf + nedensellik zaman çizelgesi ([ADR-0015](../adr/0015-gozlemci-api-cekirdekle-birlikte.md)) |
 | Türetilmiş durum | ✅ | ❌ resmi doküman bloc'un bloc dinlemesini önermiyor | 🟡 ProxyProvider | ✅ | ✅ | ✅ glitch'siz ([INV-01](../INVARIANTS.md)) |
-| Scheduler sağlamlığı | ❌ `_performRefresh`'te try/finally yok; tek bir exception tüm `ref.listen`'leri durdurur (#4808, açık) | ✅ stream tabanlı | ✅ | 🟡 | ✅ | try/finally ([INV-12](../INVARIANTS.md)) |
+| Scheduler sağlamlığı | ❌ `_performRefresh`'te try/finally yok; tek bir exception tüm `ref.listen`'leri durdurur (#4808, açık) | DOĞRULANAMADI | DOĞRULANAMADI | DOĞRULANAMADI (preact her effect hatasını yakalayıp devam ediyor) | ✅ | try/finally ([INV-12](../INVARIANTS.md)) |
 | Test: sahte zaman | DOĞRULANAMADI | ❌ (`blocTest` gerçek zamanlı bekliyor, PR #3796 2023'ten beri açık) | — | — | — | Sahte saat + yaşam döngüsü simülasyonu |
-| Olay kaydı / undo | ❌ | ✅ Transition log, replay_bloc undo/redo | ❌ | ❌ | 🟡 spy | Eşleşmeli: gözlemci + zaman çizelgesi |
-| Codegen gereksinimi | Opsiyonel (generator) | Yok (freezed yaygın, oranı DOĞRULANAMADI) | Yok | Yok | Pratikte gerekli (#753, #1064) | Yok ([ADR-0003](../adr/0003-codegen-yok.md)) |
+| Olay kaydı / undo | 🟡 DevTools'ta isteğe bağlı frame geçmişi (`debugTrackProviderHistory`), uygulama düzeyinde undo yok | ✅ Transition log, replay_bloc undo/redo | ❌ | 🟡 `ChangeStackSignal` ile undo/redo (`change_stack.dart:46`) | 🟡 spy | Eşleşmeli: gözlemci + zaman çizelgesi |
+| Codegen gereksinimi | Opsiyonel (generator) | Yok (freezed yaygın, oranı DOĞRULANAMADI) | Yok | Yok | Pratikte gerekli (#753) | Yok ([ADR-0003](../adr/0003-codegen-yok.md)) |
 | Context'siz erişim | ✅ | ❌ dialog/route için `BlocProvider.value` | ❌ (#862) | ✅ | ✅ | ✅ ([ADR-0005](../adr/0005-hiyerarsik-scope-ve-ref.md)) |
-| pub.dev / Wasm | riverpod 160 + wasm; **flutter_riverpod 140, web yok** | 160, hepsi wasm-ready | 150, wasm-ready | 150, wasm-ready | 160, wasm-ready | 160 + wasm-ready |
+| pub.dev / Wasm | riverpod 160 + wasm; **flutter_riverpod 140 (statik analiz), web yok** | 160; runtime paketleri wasm-ready (bloc_lint değil) | 150, wasm-ready | signals 160; signals_flutter ve signals_core 150 | 160, wasm-ready | 160 + wasm-ready |
 
 ## Hiçbir rakibin yapmadığı alanlar
 
 Bunlar en güçlü farklılaştırıcı adayları:
 
 1. **Process death / state restoration.** Beş paketin hiçbiri desteklemiyor. Riverpod'un bakıcısı açıkça reddetmiş (#1313).
-2. **Yaşam döngüsüne duyarlı async.** Arka planda işi duraklatıp dönüşte stale veriyi tazeleyen bir paket yok. Flutter arka planda frame üretmeyi durdurur, ama timer ve future'lar çalışmaya devam eder (Flutter SDK `scheduler/binding.dart:416-429`). Bunları duraklatmak paketin işi.
+2. **Yaşam döngüsüne duyarlı async.** Arka planda işi duraklatıp dönüşte stale veriyi tazeleyen bir paket yok. Flutter arka planda frame üretmeyi durdurur (`scheduler/binding.dart:416-429`); timer'ları ve future'ları durdurmaz, ama işletim sistemi ve tarayıcı süreci askıya alabilir veya timer'ları kısabilir ([PLATFORMS.md §5](../PLATFORMS.md)). Arka planda zamanlanmış işe güvenilmez.
 3. **Mutation concurrency politikaları ve gerçek iptal birlikte.** bloc politikaları sunuyor ama iptal etmiyor. riverpod ikisini de yapmıyor.
 4. **Query semantiği (staleTime, SWR, dedupe, dönüşte tazeleme).** Yalnızca riverpod'da retry var.
 5. **Sayfalama primitive'i.** Hiçbirinde yok.
@@ -52,10 +54,10 @@ Bunlar en güçlü farklılaştırıcı adayları:
 
 ## Tasarıma doğrudan etkileyen bulgular
 
-1. **Test kiti `flutter_test`'e normal bağımlılık olamaz.** flutter_riverpod'un 140/160'ta kalmasının ve web uyumsuz sayılmasının sebebi bu: `flutter_test` normal bağımlılık (`pubspec.yaml:27`) ve `lib/src/core.dart:4`'te import ediliyor, bu da `dart:io`'yu çekiyor. Bizim `testing.dart` `flutter_test` import etmemeli. Widget test yardımcıları gerekiyorsa ayrı bir yolda ve ayrı bir kararla gelmeli.
+1. **Test kiti `flutter_test`'e normal bağımlılık olamaz.** flutter_riverpod'un web uyumsuz sayılmasının sebebi bu (140/160 puanının sebebi ise statik analiz, 30/50): `flutter_test` normal bağımlılık (`pubspec.yaml:27`) ve `lib/src/core.dart:4`'te import ediliyor, bu da `dart:io`'yu çekiyor. Bizim `testing.dart` `flutter_test` import etmemeli. Widget test yardımcıları gerekiyorsa ayrı bir yolda ve ayrı bir kararla gelmeli.
 2. **Flutter 3.50'de `ChangeNotifier`, `ValueNotifier` ve `Listenable` saf Dart `package:listen` 1.0.1 paketine taşındı.** `foundation.dart:14` bunları oradan export ediyor (yerel SDK'da doğrulandı). Flutter'sız çekirdeğimiz ([ADR-0004](../adr/0004-core-flutterdan-bagimsiz.md)) `Listenable` uyumluluğunu Flutter'a bağlanmadan sunabilir.
 3. **`AppLifecycleListener` kendi constructor'ında observer olarak kaydoluyor.** signals bunu bir kez daha elle eklediği için çift kayıt oluyor. Kendi entegrasyonumuzda bu hata için bir regresyon testi olmalı.
-4. **Restoration API'si yalnızca bir widget'ın `State`'ine bağlanıyor.** Bir store'un bucket'ı elle sahiplenmesi gerekiyor. Değerler StandardMessageCodec ile serileştirilebilir olmalı. Platform boyut sınırı DOĞRULANAMADI.
+4. **`RestorationMixin` bir widget `State`'ine bağlı, ama `RestorationManager.rootBucket` ve `RestorationBucket` widget'sız da kullanılabiliyor.** Değerler StandardMessageCodec ile serileştirilebilir olmalı. Restoration yalnızca Android ve iOS'ta çalışıyor; Android'de önerilen üst sınır 50 KB ([PLATFORMS.md §2](../PLATFORMS.md)).
 5. **Riverpod scheduler'ındaki try/finally eksikliği** [INV-12](../INVARIANTS.md)'nin neden var olduğunun somut örneği. Benzer bir senaryo regresyon testine dönüşmeli.
 
 ## Doğrulanamayanlar
@@ -64,5 +66,4 @@ Bunlar en güçlü farklılaştırıcı adayları:
 - flutter_riverpod'un web/Wasm'da gerçekte derlenip çalışıp çalışmadığı
 - Riverpod retry ve keepAlive timer'larının `fake_async` ile kontrol edilip edilemediği
 - provider ve signals DevTools uzantılarının gerçekte ne gösterdiği, signals #504'ün 3.50'de sürüp sürmediği
-- Restoration verisi için platform boyut sınırı
 - hydrated_bloc'un web'de kullandığı depolama

@@ -32,12 +32,13 @@ Bu repo, Flutter için bir state management paketi (`vega`) ve onun üzerine kur
 - Ana paketin runtime bağımlılıkları yalnızca Flutter SDK, `meta` ve `collection`. Yeni bağımlılık ADR gerektirir.
 - Platforma özgü kod yalnızca `lib/src/platform/` altında, conditional import ile. İş mantığında `Platform.isX`/`kIsWeb` dallanması yok ([ADR-0017](docs/adr/0017-platform-sozlesmesi.md)).
 - Yaşam döngüsünde kaydetme `hidden`'a bağlanır, `paused`/`detached`'a değil (bunlar web ve masaüstünde gelmez).
+- Conditional import'ta `dart.library.html` kullanılmaz (dart2wasm'de false); `dart.library.io` / `dart.library.js_interop` kullanılır.
 - Codegen ve reflection yok ([ADR-0003](docs/adr/0003-codegen-yok.md)).
 - Analyzer'a bağlı her şey `vega_lint` paketinde durur, ana pakette asla durmaz.
 
 ## Ortam
 
-- Flutter 3.50.0, Dart 3.14.x (stabil). Dart 3 özellikleri serbestçe kullanılır: records, sealed, pattern matching, extension types, primary constructors.
+- Yerel ortam Flutter 3.50.0 / Dart 3.14.0. Güncel stabil (01.12.2026): Flutter 3.50.1, Dart 3.14.2. Dil özellikleri: dot shorthands 3.10, private named parameters 3.12, primary constructors 3.13. Dart 3 özellikleri serbestçe kullanılır: records, sealed, pattern matching, extension types, primary constructors.
 - Her Dart değişikliğinden sonra `dart format`, `flutter analyze` ve ilgili testler çalıştırılır.
 
 ## Dil

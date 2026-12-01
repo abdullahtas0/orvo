@@ -5,10 +5,11 @@
 
 ## Bağlam
 - Native platformlarda (Android, iOS, macOS, Windows, Linux) `Isolate.run` gerçek paralellik sağlar.
-- Web'de JS ve Wasm derlemelerinin ikisinde de isolate yok. dart2wasm'de `dart.library.isolate == false`; Flutter `compute` web'de ana thread'de çalışır.
+- Web'de JS ve Wasm derlemelerinin ikisinde de isolate yok: `dart.library.isolate` dart2js'te de dart2wasm'de de false. Flutter `compute` web'de ana thread'de çalışır.
 - Bir state paketinde gerçekten ağır olan işler belli: büyük API cevaplarını decode etmek (query), kalıcılık serileştirmesi (persist), büyük listeleri sıralamak ve filtrelemek (collection). hydrated_bloc'un senkron JSON'u jank yapıyor (#2639, açık).
 
 ## Karar
+- `TransferableTypedData` da web'de (Wasm dahil) çalışmaz; offload yolu buna dayanmaz.
 - Ayrı bir "background" modülü yok. Ağır iş yapan noktalarda (query decode, persist codec, collection dönüşümleri) isteğe bağlı bir **offload** seçeneği var.
 - Çekirdek, bir `Offloader` arayüzü tanımlar. Uygulama, derleme anında conditional import ile seçilir:
   - native → `Isolate.run`
