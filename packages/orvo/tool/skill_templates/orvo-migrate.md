@@ -1,0 +1,34 @@
+---
+name: orvo-migrate
+description: >-
+  Use when the user is migrating a feature from provider, riverpod or bloc to
+  orvo, or asks how a provider/riverpod/bloc concept maps to orvo.
+---
+
+# Migrating to orvo
+
+## Guidelines
+
+- Migrate one feature at a time. `OrvoScope` can sit next to `ProviderScope`, `MultiProvider` or `BlocProvider`; they do not interfere. There is no runtime bridge.
+- Map concepts:
+  - provider `ChangeNotifier` / riverpod `Notifier` / bloc `Cubit` state → one `state(...)` per field.
+  - riverpod `Provider`, provider `Selector`, bloc `BlocSelector` → `derived(...)`.
+  - riverpod `FutureProvider` / `AsyncNotifier.build` → `asyncDerived(...)`.
+  - Notifier/Cubit methods and bloc event handlers → one `action(...)` each.
+  - bloc_concurrency `droppable()` / `restartable()` / `sequential()` → `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`.
+  - `ConsumerWidget`, `Consumer`, `BlocBuilder`, `context.watch` → `OrvoWidget` / `OrvoBuilder` with `ref.watch`.
+  - `ProviderContainer` and `blocTest` → `testContainer` and `record` (see the orvo-testing skill).
+- Replace `emit.isDone` checks after `await` with `ref.cancelSignal`, and pass the signal to the I/O call.
+- Save state on `LifecycleTransition.hidden`, not on `paused` or `detached`: those never arrive on desktop.
+- Collections compare by identity: replace in-place mutation (`list.add` then `notifyListeners()`) with writing a new collection.
+- Keep behavior the same first; add policies (debounce, drop) in a separate change.
+
+## Examples
+
+A bloc search handler with `restartable()`, rewritten:
+
+{{migrate}}
+
+Saving on hide, which works on every platform:
+
+{{lifecycle}}
