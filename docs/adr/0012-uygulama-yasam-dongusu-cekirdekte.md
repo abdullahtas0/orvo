@@ -1,5 +1,5 @@
 # ADR-0012: Uygulama yaşam döngüsü çekirdeğin parçası
-- Durum: Önerildi
+- Durum: Kabul (F0.6)
 - Tarih: 2026-12-01
 
 ## Bağlam
@@ -27,3 +27,13 @@ Hedef: kullanıcı uygulamayı arka plana attığında ve tekrar açtığında h
 ## Açık sorular
 - Hangi durumun restoration'a, hangisinin persist'e ait olduğu.
 - Varsayılan politika ne olacak: hiçbir şey mi, yoksa async node'lar için "dönüşte stale ise tazele" mi?
+
+## Uygulama (F0.6, 01.12.2026)
+- `lib/src/core/lifecycle.dart`: `LifecycleController`. Durum (`AppLifecycle`: görünür, odakta, askıya alındı, ayrılmış) grafta bir kaynak node; türetilmiş node'lar ve effect'ler ona bağlanabilir.
+- **Kancalar:** `hidden`, `suspended`, `resumedFromSuspension`, `visible` geçişlerinde senkron ve kayıt sırasıyla çalışır (INV-23). Gizlenme kancaları her platformda askıya alınmadan önce çalışır (INV-24). Bir kanca hata verse de diğerleri çalışır; hatalar `OV006` ile toplanır.
+- `lib/src/flutter/lifecycle_binding.dart`: tek bir `AppLifecycleListener`; başlangıç durumu binding'den okunur. Web'de arka plan sekmesinde açılış `document.visibilityState` ile düzeltilir (`lib/src/platform/visibility_web.dart`, `dart:js_interop`; yeni paket bağımlılığı yok).
+- **Doğrulama:**
+  - PLATFORMS.md §1'deki 6 platform senaryosu birim testte.
+  - Platform kanalı üzerinden framework'ün ara durum sentezi widget testinde.
+  - Örnek uygulamanın E2E testi CI'daki 7 hedefte.
+  - Mutasyon kontrolleri: geçiş sırasını ters çeviren ve başlangıç durumunu yok sayan kodlar testlerde yakalanıyor.
