@@ -77,3 +77,18 @@ final class EffectLoopError extends OrvoError {
   /// Number of flush passes performed before giving up.
   final int passes;
 }
+
+/// More than one effect failed in the same flush. Every error is kept
+/// (INV-31).
+final class EffectErrors extends OrvoError {
+  /// Creates an aggregate of [errors], in the order the effects ran.
+  EffectErrors(this.errors)
+    : super(
+        'OV005',
+        '${errors.length} effects failed in the same flush:\n'
+            '${[for (final (error, _) in errors) '  - $error'].join('\n')}',
+      );
+
+  /// Each error with its stack trace.
+  final List<(Object, StackTrace)> errors;
+}
