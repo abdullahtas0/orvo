@@ -15,7 +15,7 @@ Amaç: üzerine her şeyin kurulacağı çekirdeği doğru ve ölçülmüş hâl
 - Benchmark seti ve değişmez testleri
 
 Çıkış kriterleri:
-- [ ] [INVARIANTS.md](INVARIANTS.md) içindeki her kural için en az bir property-based test ve bir senaryo testi var, hepsi yeşil. *Durum: her kuralın senaryo testi var; property testleri INV-01/02/03/21'i kapsıyor, INV-10..13, 20, 23, 24, 30/31, 50/51 yalnızca senaryo testiyle korunuyor.*
+- [x] [INVARIANTS.md](INVARIANTS.md) içindeki her kural için en az bir property-based test ve bir senaryo testi var, hepsi yeşil. *(02.12.2026: kapsama tablosu [TESTING.md](TESTING.md)'de. INV-40..42 yapısal, INV-43 süreç kuralı. Bu kurallar için property testi anlamlı değil; architecture testi ve CI matrisi tarafından korunuyorlar.)*
 - [ ] 5 benchmark (diamond, 10k node heap/GC, rebuild frame timing, cycle, action thrashing) CI'da tekrarlanabilir koşuyor. *Durum: beşi de var (kare süresi 0.x P2'de). Davranış tablosu CI'da; süre ölçümleri yerelde. Davranış tablosu CI'da; süre ölçümleri CI runner'larında gürültülü olduğu için yerelde.*
 - [x] Aynı benchmark'lar riverpod ve signals ile de yazılmış, sonuçlar `benchmark/RESULTS.md`'de yayınlanmış (mevcut iş yükleri için)
 - [x] `lib/src/core/` Flutter import etmiyor ve bu CI'da kontrol ediliyor

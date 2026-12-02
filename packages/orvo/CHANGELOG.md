@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Fix: `run` on a disposed container threw a `StateError` although `run`
+  never throws; it now completes with null, and `runOrThrow` with
+  `ActionCancelled(disposed)` (found by a property test of INV-20).
 - `family((K key) => definition)`: one node per key (ADR-0021). `story(42)`
   is an ordinary definition (watch, set, refresh, `.future`, overrides with
   `family.overrideWith`). A keyed node that nothing watches is released

@@ -78,3 +78,31 @@ void property(
     checkProperty(body, runs: runs);
   });
 }
+
+/// Like [checkProperty], for asynchronous bodies (futures, microtasks and
+/// zero-duration timers).
+Future<void> checkPropertyAsync(
+  Future<void> Function(Random random, void Function(String) describe) body, {
+  int runs = propertyRuns,
+  int firstSeed = baseSeed,
+}) async {
+  for (var seed = firstSeed; seed < firstSeed + runs; seed++) {
+    String? context;
+    try {
+      await body(SeededRandom(seed), (text) => context = text);
+    } on Object catch (error) {
+      throw PropertyFailure(seed, error, context);
+    }
+  }
+}
+
+/// Registers an asynchronous property as a test.
+void propertyAsync(
+  String description,
+  Future<void> Function(Random random, void Function(String) describe) body, {
+  int runs = propertyRuns,
+}) {
+  test('$description [$runs seeds from $baseSeed]', () async {
+    await checkPropertyAsync(body, runs: runs);
+  });
+}
