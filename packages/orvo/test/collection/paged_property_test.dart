@@ -12,6 +12,15 @@ import 'package:orvo/core.dart';
 
 import '../support/property.dart';
 
+/// Lets microtasks run. Zero timers would be clamped to ~4 ms each in a
+/// browser, too slow for 8000 steps.
+Future<void> pump() async {
+  for (var i = 0; i < 20; i++) {
+    await Future<void>.value();
+  }
+}
+
+/// Also lets zero timers run (the end-of-turn check for unwatched nodes).
 Future<void> settle() => Future<void>.delayed(Duration.zero);
 
 typedef _Call = ({
@@ -142,7 +151,11 @@ void main() {
           default:
             steps.add('wait');
         }
-        await settle();
+        if (steps.last == 'unwatch' || steps.last == 'watch') {
+          await settle();
+        } else {
+          await pump();
+        }
         check();
       }
     } finally {
