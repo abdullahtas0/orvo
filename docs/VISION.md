@@ -22,7 +22,7 @@ Rakiplerin (riverpod, bloc, provider, signals, mobx) yapamadığı, yapmadığı
 
 | Alan | Neden önemli | Kanıt (ihtiyaç) | Doğrulama (bizim iddiamız) |
 |---|---|---|---|
-| Sadelik | Az kavram, tek okuma kuralı, kısa öğrenme süresi | riverpod #4008 (215 tepki, 202 yorum) | Ölçülebilir bir test yok. Dogfood'da (0.x çıkış kriteri) değerlendirilecek |
+| Sadelik | Az kavram, tek okuma kuralı, aynı iş için daha az kod | riverpod #4008 (215 tepki, 202 yorum) | Aynı özellik (debounce'lu, iptal edilebilir arama) üç kütüphanede, aynı davranış testiyle: orvo 13 satır ve 0 tip; riverpod 22 satır ve 1 tip; bloc 41 satır, 3 tip ve 1 ek paket (`orvo_benchmarks/test/simplicity_test.dart`, `benchmark/RESULTS.md`). Öğrenme süresi ölçülemediği için iddia edilmiyor |
 | Async doğruluğu | İptal, concurrency politikaları, yarış durumu yok | bloc #3069, state_beacon #194, riverpod mutation concurrency | Aynı senaryo üç kütüphaneyle: `orvo_benchmarks/test/async_scenarios_test.dart` (iptal: bloc restartable; çift tıklama: riverpod Mutation, bloc Cubit). Yarış ve önceki veri: `orvo/test/api/async_test.dart`. riverpod #4808 senaryosu: `bin/correctness.dart` |
 | Performans | Rakiplerden yavaş olmamak | F0.7 ölçümü (aşağıdaki doğrulamayla aynı dosya) | `benchmark/RESULTS.md`: diamond ve zincirde preact_signals'la başa baş, riverpod'dan 23–27× hızlı; bellek ve kare süresi de ölçülmüş |
 | Cache | staleTime/cacheTime, stale-while-revalidate | riverpod #1664 | 1.1 kapsamı (`query.dart`) |
@@ -33,7 +33,7 @@ Rakiplerin (riverpod, bloc, provider, signals, mobx) yapamadığı, yapmadığı
 ## İlkeler
 
 1. **Önce temel.** Bütün özellikler aynı çekirdeğe takılır. Çekirdek doğru ve ölçülmüş olmadan üstüne özellik eklenmez.
-2. **Az kavram.** Ana import'ta beş kavram: kök scope, `ref.watch`, node tanımı, `AsyncValue`, `Action`. Gerisi opsiyonel import yollarında durur.
+2. **Az kavram.** Ana import'ta beş kavram: kök scope, `ref.watch`, node tanımı (`state`, `derived`, `asyncDerived` ve anahtarlı hâlleri için `family`), `AsyncValue`, `Action`. Gerisi opsiyonel import yollarında durur.
 3. **Platformun tamamı.** Android, iOS, web, Wasm, macOS, Windows, Linux. Hiçbir public yol `dart:io` veya `dart:isolate`'i koşulsuz import etmez.
 4. **Sihir yok.** Codegen yok, reflection yok. Davranış koddan okunabilir.
 5. **Görünür.** Her node, her hesaplama ve her action DevTools'ta izlenebilir.

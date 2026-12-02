@@ -12,9 +12,10 @@ dependencies:
     path: ../orvo
   preact_signals: ^7.0.0
   riverpod: ^3.5.0
+  bloc: ^9.2.1
+  stream_transform: ^2.1.2
 
 dev_dependencies:
-  bloc: ^9.2.1
   bloc_concurrency: ^0.3.1
   lints: ^6.1.0
   native_stack_traces: ^0.7.1
