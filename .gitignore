@@ -7,3 +7,6 @@ pubspec.lock
 *.iml
 .DS_Store
 coverage/
+
+# Local identity notes, never committed
+CLAUDE.local.md
