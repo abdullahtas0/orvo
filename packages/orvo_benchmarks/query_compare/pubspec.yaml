@@ -1,0 +1,19 @@
+name: orvo_query_compare
+description: >-
+  orvo's query against riverpod, cached_query and fquery_core, behavior only
+  (ADR-0023). Outside the workspace: fquery_core 3.1.0 depends on freezed at
+  runtime, which pins analyzer below what current package:test needs.
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  orvo:
+    path: ../../orvo
+  riverpod: 3.5.0
+  cached_query: 3.7.1
+  fquery_core: 3.1.0
+
+dev_dependencies:
+  test: ^1.25.0

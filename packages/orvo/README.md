@@ -181,6 +181,35 @@ class StoryTitle extends OrvoWidget {
 
 Each key is its own node. The page for story 2 never shows story 1 while it loads. When nothing watches a key any more, it is released after the current event and its request is cancelled.
 
+### `query`: a fact from a server
+
+```dart
+final todo = family(
+  (int id) => query(
+    (ref) => ref.watch(todoApi).todo(id, cancel: ref.cancelSignal),
+    staleTime: const Duration(minutes: 1),
+    cacheTime: const Duration(minutes: 10),
+    name: 'todo($id)',
+  ),
+);
+
+class TodoTitle extends OrvoWidget {
+  const TodoTitle(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) => switch (ref.watch(todo(id))) {
+    AsyncData(:final value) => Text(value.title),
+    AsyncLoading(retryCount: > 0) => const Text('Reconnecting…'),
+    AsyncError(:final error) => Text('Could not load: $error'),
+    _ => const Text('…'),
+  };
+}
+```
+
+A `query` is an async definition that knows how old its data may be. Fresh data is never fetched again; stale data stays on screen and reloads when the screen comes back, when the app becomes visible, and when the device comes back online. Failures retry with backoff, and `ref.invalidate(todo)` after a write reloads what is on screen. It comes from `package:orvo/query.dart` ([guide](doc/guide/09-query.md)).
+
 ### `action`: a thing that happens
 
 ```dart
@@ -344,12 +373,13 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 6. [Testing](doc/guide/06-testing.md)
 7. [DevTools and debugging](doc/guide/07-devtools.md)
 8. [Recipes](doc/guide/08-recipes.md): search, pagination, persistence, optimistic updates
+9. [Server data with `query`](doc/guide/09-query.md): freshness, cache time, refetch on return and reconnect, retry, invalidation
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time. For AI coding agents, `dart run skills@ get` installs orvo's skills in your project.
 
-## What 1.0 is, and is not
+## What 1.x is, and is not
 
-1.0 is the core: everything above, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). Not in 1.0: query caching, persistence, state restoration, and scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`. Not yet in orvo: persistence, state restoration, and scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
 
 ## Contributing
 

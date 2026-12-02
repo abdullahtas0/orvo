@@ -156,6 +156,10 @@ final class Graph {
     }
   }
 
+  /// Called when a node gains its first observer, so its owner can react
+  /// (a stale query reloads when it is watched again, ADR-0023).
+  void Function(Node<Object?> node)? onObserved;
+
   /// Called when a node loses its last observer, so its owner can release
   /// it (keyed nodes, ADR-0021). Not called for nodes that were never
   /// observed.
@@ -904,7 +908,10 @@ mixin _Computation {
     if (pending != null && (pending[dep]?.remove(this) ?? false)) return;
     final wasObserved = dep._observers.isNotEmpty;
     dep._addObserver(this);
-    if (!wasObserved && dep is DerivedNode<Object?>) dep._onObserved();
+    if (!wasObserved) {
+      if (dep is DerivedNode<Object?>) dep._onObserved();
+      _graph.onObserved?.call(dep);
+    }
   }
 
   void _unsubscribeFrom(Node<Object?> dep) {

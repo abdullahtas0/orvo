@@ -21,7 +21,7 @@ Bu doküman 1.0'dan (02.12.2026) sonraki sürümleri planlıyor. Kısa özet [RO
 | Sürüm | Tema | Ana içerik | Gerekçe |
 |---|---|---|---|
 | **1.0.1** | Yama | Çok sayıda anahtarlı node'u ve dinleyiciyi doğrusal sürede bırakma (`main`'de hazır) | keyed_async benchmark'ı, RESULTS round 4 |
-| **1.1** | Sunucu verisi | `query.dart`: staleTime, cache süresi, SWR, dönüşte ve bağlantıda tazeleme, retry/backoff, görünmezken duran polling, invalidation | riverpod #1664 ve #1038; hiçbir rakipte dönüşte tazeleme yok |
+| **1.1** | Sunucu verisi | `query.dart`: staleTime, cache süresi, SWR, dönüşte ve bağlantıda tazeleme, retry/backoff, görünmezken duran polling, invalidation | riverpod #1664 ve #1038; genel amaçlı rakiplerin hiçbirinde dönüşte tazeleme yok (sorgu paketi cached_query'de var, ADR-0023) |
 | **1.2** | Listeler ve kalıcılık | `collection.dart` (sayfalama, sonsuz liste, optimistic update); `persist.dart` (Codec, şema sürümü, migrasyon, async codec) | Hiçbirinde sayfalama yok (riverpod #3602); hydrated_bloc'ta migrasyon yok (#4639) ve senkron JSON takılması var (#2639) |
 | **1.3** | Süreç ölümü | Android ve iOS'ta `RestorationBucket` ile durum geri yükleme | Beş rakibin hiçbiri desteklemiyor; riverpod reddetti (#1313) |
 | **1.4** | Alt ağaç scope'ları | İç içe `OrvoScope` ile alt ağaçta override (ADR-0005) | 1.0 iç içe scope'u reddediyor; eklemek kırıcı değil |
@@ -38,14 +38,27 @@ Bu doküman 1.0'dan (02.12.2026) sonraki sürümleri planlıyor. Kısa özet [RO
 
 ## 1.1: `query.dart`, sunucu verisi
 
+**Durum (02.12.2026): uygulandı, yayın bekliyor.** Kesin tasarım [ADR-0023](adr/0023-query.md)'te; aşağıdaki taslaktan farkları:
+- Action'a `invalidates:` parametresi eklenmedi: action gövdesinde `ref.invalidate(...)` aynı işi yapıyor, yeni bir kavram gerektirmiyor.
+- Decode offload 1.1'e girmedi. Gerekçesi henüz ölçülmedi; büyük JSON için bir benchmark gösterirse ayrı bir ADR ile gelir.
+- Retry'da jitter yok; `RetryPolicy(...)` ile kullanıcı ekleyebilir.
+- Kapı:
+  - INV-35..38 yazıldı. 23 senaryo testi ve 12.000 tohumluk property taraması var; değişiklikler mutasyonla doğrulandı.
+  - 6 davranış testi ve 3 benchmark satırı riverpod, cached_query ve fquery_core'a karşı koşuyor (RESULTS round 5); CI oran kapısı ekli.
+  - orvo news `query` kullanıyor.
+- Yolda bulunan üç hata düzeltildi:
+  1. Bekleyen bir retry, son izleyici gittikten sonra da ağa çıkıyordu (property testi).
+  2. Yaratılırken kendini okuyan bir tanım ikinci bir node oluşturuyordu.
+  3. 1.0 hatası: yeniden çalışan bir async değer, await'ten sonra izlediği anahtarları bir istek süresince bırakıyordu. Bu yüzden yenilemede her öğe iki kez isteniyordu (dogfood). Bir yenilemede 41 istek (20'si iptal) 21'e indi; `state.dart` 14 satır kısaldı.
+
 **Problem.** Uygulamaların çoğu veriyi bir sunucudan alıyor. Bugün `asyncDerived` ve `family` ile:
 - yükleme, iptal ve paylaşım var;
 - tazelik, cache süresi ve dönüşte tazeleme yok.
 
 Rakiplerde de yok:
 - staleTime/cacheTime riverpod'da yok (#1664, 31 tepki, açık).
-- Dönüşte ve bağlantıda tazeleme beş rakibin hiçbirinde yok; riverpod'da 2021'den beri açık (#1038).
-- Retry yalnızca riverpod'da var. Eşleşmemiz gereken güçlü yan bu.
+- Dönüşte ve bağlantıda tazeleme beş genel amaçlı rakibin hiçbirinde yok; riverpod'da 2021'den beri açık (#1038). Sorgu paketi cached_query'de ikisi de var, fquery'de yok (ADR-0023'te kaynakla).
+- Genel amaçlı rakipler arasında retry yalnızca riverpod'da var. Eşleşmemiz gereken güçlü yan bu.
 
 **Kapsam (taslak, ADR-0023'te kesinleşir):**
 - `query((ref, key) => fetch(...), staleTime:, cacheTime:)`. `family` gibi anahtarlı; her anahtar paylaşılan, iptal edilebilir tek bir istek.
@@ -68,7 +81,7 @@ Rakiplerde de yok:
 
 Hepsi sahte saat (`FakeClock`) ve `simulateLifecycle` ile property testine uygun.
 
-**Karşılaştırma:** aynı senaryolar (cache hit, SWR, retry, dönüşte tazeleme, dedupe) riverpod 3.5.0, `cached_query` 3.7.1 ve `fquery` 3.1.0 ile. Bu iki paketin yetenekleri önce kaynak kodundan doğrulanır; şu an DOĞRULANAMADI.
+**Karşılaştırma:** aynı senaryolar (cache hit, SWR, retry, dönüşte tazeleme, dedupe) riverpod 3.5.0, `cached_query` 3.7.1 ve `fquery` 3.1.0 ile. İki paketin yetenekleri kaynak kodundan doğrulandı (ADR-0023, 02.12.2026).
 
 **Benchmark satırları:**
 - 10k anahtar için cache hit okuma süresi;

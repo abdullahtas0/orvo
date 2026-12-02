@@ -366,3 +366,39 @@ The costs are linear. The step between 5k and 10k for watching is a memory and c
 
 **MobX in short:** about 2.8× slower than orvo on the diamond, 3.3× on the chain, 4.3× on creation, and 756 bytes per node against orvo's 371 (peak RSS, same method as above). A synchronous write storm makes 1,000,000 reaction calls in 612 ms; inside `runInAction` it makes 100.
 
+
+## Round 5 (2026-12-02): `query` against riverpod, cached_query and fquery
+
+`query` (ADR-0023) against riverpod 3.5.0 and the two query packages for Dart, cached_query 3.7.1 and fquery_core 3.1.0 (fquery's core, without the hooks). Code: `packages/orvo_benchmarks/query_compare/`. It is outside the workspace: fquery_core lists the code generator `freezed` as a runtime dependency, which pins analyzer below what current `package:test` needs.
+
+**Behavior** (`test/query_scenarios_test.dart`, real time; stale time 300 ms, cache time 1 s, 3 retries 50 ms apart):
+
+| Scenario | orvo | riverpod 3.5.0 | cached_query 3.7.1 | fquery_core 3.1.0 |
+|---|---|---|---|---|
+| 3 watchers of one key at once: backend calls | 1 | 1 | 1 | 1 |
+| Watched again while fresh | 1 call | 2 calls (no stale time, #1664) | 1 call | 1 call |
+| Watched again after the stale time | 2 calls | 2 calls | 2 calls | 2 calls |
+| Back online, stale and watched | reloads | no trigger | reloads | no trigger |
+| Invalidated while watched | reloads | reloads | reloads | reloads |
+| The only watcher leaves during a retry wait: calls in the next 500 ms | 0 | 0 | 3 | 0 |
+
+cached_query's retry loop stops only when the query is deleted (`cached_query@3.7.1:lib/src/query/query_controller.dart:258-296`). orvo had the same gap until the property test for INV-37 found it, before release: a retry that comes due while nothing watches waits for the next watcher.
+
+**Performance** (`bin/query_bench.dart`, AOT, 7 rounds after a warm-up; the backend answers on the next microtask, so the times are the libraries' own work). riverpod has no stale time, so its keys use `ref.keepAlive()`: kept means never refetched, which is a cache hit too.
+
+**Environment:** Apple M1 (8 cores), macOS 27.0.1, Dart 3.14.0, AOT.
+
+| Workload | orvo | riverpod 3.5.0 | cached_query 3.7.1 | fquery_core 3.1.0 |
+|---|---|---|---|---|
+| Watch 1000 fresh keys again (cache hit) | 0.83 ms ±29%, 0 calls | 0.72 ms ±147%, 0 calls | 2.81 ms ±21%, 0 calls | 1.38 ms ±17%, 0 calls |
+| 1000 watchers of one key start at once | 0.80 ms ±60%, 1 call | 0.78 ms ±32%, 1 call | 2.16 ms ±30%, 1 call | 10.24 ms ±36%, 1 call |
+| Invalidate 1000 watched keys, until all reloaded | 1.52 ms ±27%, 1000 calls | 2.87 ms ±43%, 1000 calls | 2.94 ms ±57%, 1000 calls | 841.81 ms ±1%, 1000 calls |
+
+Three runs gave the same picture. orvo and riverpod are level on the first two rows, which are inside each other's spread; orvo also keeps a stale time and a cache-time timer per key there. On invalidation orvo is about 2× faster than riverpod and cached_query.
+
+- **Why 1000 keys, not 10k:** fquery_core subscribes every observer to the whole cache and notifies all of them on every change. Loading 10k keys runs about 10⁸ callbacks in one burst of microtasks; it did not finish in minutes.
+- **fquery's invalidation:** `invalidateQueries` scans every query and serializes its key to compare (`fquery_core@3.1.0:lib/src/query_cache.dart:290-301`), so invalidating 1000 keys one by one is quadratic.
+
+**Cost of the change on the hot paths.** The release adds a guard against a definition re-entering its own creation and the query hooks. HEAD and the change, alternating, AOT, same machine: diamond 57.7 → 57.3 ms, chain 105.8 → 104.3 ms, creation 1323 → 1379 µs (±33–145% spread), keyed watch, write, release and the async chain within 0–4%. Every difference is inside the spread.
+
+**CI guard:** the benchmark job runs `query_bench --guard`. It fails if orvo makes a different number of backend calls than 0, 1 and 1000, or if an orvo time is more than 5× riverpod's in the same run.

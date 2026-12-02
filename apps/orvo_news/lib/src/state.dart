@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:orvo/orvo.dart';
+import 'package:orvo/query.dart';
 
 import 'api.dart';
 import 'model.dart';
@@ -15,7 +16,8 @@ import 'storage.dart';
 /// Stories loaded per page.
 const pageSize = 20;
 
-/// A feed older than this is reloaded when the app becomes visible again.
+/// Data older than this is reloaded when it is watched again, when the app
+/// becomes visible and when the device comes back online (ADR-0023).
 const staleAfter = Duration(minutes: 5);
 
 // --- Services --------------------------------------------------------------
@@ -26,22 +28,21 @@ final api = state<HnApi>((ref) => HttpHnApi(http.Client()), name: 'api');
 /// Settings and bookmarks storage. `main` overrides it with [PrefsStore].
 final store = state<KeyValueStore>((ref) => MemoryStore(), name: 'store');
 
-/// Bumped to reload every item that is in use (pull to refresh, retry).
-final itemsEpoch = state((ref) => 0, name: 'itemsEpoch');
-
 /// One Hacker News item. Shared by the feed, the story page and the reply
-/// tree; released (and its request cancelled) when nothing shows it
-/// (ADR-0021).
+/// tree. Kept for the cache time after nothing shows it, then released
+/// (ADR-0021, ADR-0023).
 final item = family(
-  (int id) => asyncDerived((ref) {
-    ref.watch(itemsEpoch);
-    return ref.watch(api).item(id, cancel: ref.cancelSignal);
-  }, name: 'item($id)'),
+  (int id) => query(
+    (ref) => ref.watch(api).item(id, cancel: ref.cancelSignal),
+    staleTime: staleAfter,
+    name: 'item($id)',
+  ),
   name: 'item',
 );
 
-/// Reloads every item in use, and so whatever waits for them.
-void reloadItems(Ref ref) => ref.update(itemsEpoch, (n) => n + 1);
+/// Reloads every item in use, and so whatever waits for them; the others
+/// when they are shown again.
+void reloadItems(Ref ref) => ref.invalidate(item);
 
 // --- Feed ------------------------------------------------------------------
 
@@ -52,9 +53,10 @@ final selectedFeed = state((ref) => Feed.top, name: 'selectedFeed');
 final shownCount = state((ref) => pageSize, name: 'shownCount');
 
 /// The ids of the selected feed. A new feed cancels the running request.
-final feedIds = asyncDerived(
+final feedIds = query(
   (ref) =>
       ref.watch(api).feedIds(ref.watch(selectedFeed), cancel: ref.cancelSignal),
+  staleTime: staleAfter,
   name: 'feedIds',
 );
 
@@ -234,18 +236,8 @@ final themeMode = state((ref) {
   );
 }, name: 'themeMode');
 
-/// Whether a feed should be reloaded when the app becomes visible: the last
-/// load failed (the user may be back online), or the data is older than
-/// [staleAfter]. A load in progress is left alone.
-bool feedNeedsReload(AsyncValue<FeedPage> feed, DateTime now) => switch (feed) {
-  AsyncError() => true,
-  AsyncData(:final updatedAt) => now.difference(updatedAt) > staleAfter,
-  AsyncLoading() || AsyncIdle() => false,
-};
-
-/// Writes saved state to [store] whenever it changes, and reloads a stale
-/// feed when the app becomes visible again. Returns a function that stops
-/// both.
+/// Writes saved state to [store] whenever it changes. Returns a function
+/// that stops it.
 void Function() bindAppServices(OrvoContainer container) {
   final kv = container.read(store);
   final stops = [
@@ -267,15 +259,9 @@ void Function() bindAppServices(OrvoContainer container) {
       (_, mode) => unawaited(kv.setString(_themeKey, mode.name)),
     ),
   ];
-  final onVisible = container.lifecycle.on(LifecycleTransition.visible, () {
-    if (feedNeedsReload(container.read(feedStories), container.clock())) {
-      refreshFeed(container);
-    }
-  });
   return () {
     for (final stop in stops) {
       stop();
     }
-    onVisible.cancel();
   };
 }

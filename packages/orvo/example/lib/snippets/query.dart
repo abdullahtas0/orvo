@@ -1,0 +1,82 @@
+// Snippets used in README.md and doc/guide/09-query.md (see counter.dart).
+import 'package:material_ui/material_ui.dart';
+import 'package:orvo/orvo.dart';
+// #region query_import
+import 'package:orvo/query.dart';
+
+// #endregion query_import
+
+class Todo {
+  const Todo(this.id, this.title, {this.done = false});
+  final int id;
+  final String title;
+  final bool done;
+}
+
+class TodoApi {
+  Future<List<Todo>> todos({required CancelSignal cancel}) async => const [];
+  Future<Todo> todo(int id, {required CancelSignal cancel}) async =>
+      Todo(id, 'todo $id');
+  Future<void> complete(int id) async {}
+}
+
+final todoApi = state((ref) => TodoApi(), name: 'todoApi');
+
+// #region query_basic
+final todos = query(
+  (ref) => ref.watch(todoApi).todos(cancel: ref.cancelSignal),
+  staleTime: const Duration(minutes: 1),
+  name: 'todos',
+);
+// #endregion query_basic
+
+// #region query_keyed
+final todo = family(
+  (int id) => query(
+    (ref) => ref.watch(todoApi).todo(id, cancel: ref.cancelSignal),
+    staleTime: const Duration(minutes: 1),
+    cacheTime: const Duration(minutes: 10),
+    name: 'todo($id)',
+  ),
+);
+
+class TodoTitle extends OrvoWidget {
+  const TodoTitle(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) => switch (ref.watch(todo(id))) {
+    AsyncData(:final value) => Text(value.title),
+    AsyncLoading(retryCount: > 0) => const Text('Reconnecting…'),
+    AsyncError(:final error) => Text('Could not load: $error'),
+    _ => const Text('…'),
+  };
+}
+// #endregion query_keyed
+
+// #region query_invalidate
+final completeTodo = action((ref, int id) async {
+  await ref.read(todoApi).complete(id);
+  ref.invalidate(todo(id)); // reloads it if it is on screen
+  ref.invalidate(todos);
+}, name: 'completeTodo');
+// #endregion query_invalidate
+
+// #region query_polling
+final serverStatus = query(
+  (ref) => ref.watch(todoApi).todos(cancel: ref.cancelSignal),
+  refetchInterval: const Duration(seconds: 30), // only while visible
+  retry: const RetryPolicy.exponential(maxRetries: 5),
+  name: 'serverStatus',
+);
+// #endregion query_polling
+
+// #region query_online
+/// Feed `online` from any connectivity source, for example the
+/// connectivity_plus plugin's stream. Stale queries that are on screen
+/// reload when it turns true.
+void bindConnectivity(OrvoContainer container, Stream<bool> isOnline) {
+  isOnline.listen((value) => container.set(online.to(value)));
+}
+// #endregion query_online

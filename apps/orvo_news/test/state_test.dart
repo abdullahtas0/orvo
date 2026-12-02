@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:orvo/orvo.dart';
+import 'package:orvo/query.dart';
 import 'package:orvo_news/src/api.dart';
 import 'package:orvo_news/src/fake_api.dart';
 import 'package:orvo_news/src/model.dart';
@@ -34,6 +35,8 @@ void main() {
     container = OrvoContainer(
       overrides: [api.overrideWithValue(fake), store.overrideWithValue(kv)],
       clock: () => now,
+      // A failure shows at once; the app keeps the default retries.
+      retry: RetryPolicy.none,
     );
   });
   tearDown(() => container.dispose());
@@ -121,6 +124,10 @@ void main() {
       final page = container.read(feedStories).valueOrNull!;
       expect(page.stories.first.title, 'Story 1 (edited)');
       expect(fake.requests.where((r) => r == 'feed/top'), hasLength(2));
+      // Once per load: the feed's re-run keeps its items watched while it
+      // waits for the ids, so none is cancelled and requested again.
+      expect(fake.requests.where((r) => r == 'item/1001'), hasLength(2));
+      expect(fake.cancelled, isEmpty);
     });
 
     test('a stale feed reloads when the app becomes visible', () async {
