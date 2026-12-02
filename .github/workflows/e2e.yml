@@ -1,0 +1,345 @@
+# End-to-end tests on real targets (docs/PLATFORMS.md §7), for two apps: the
+# example app and orvo news (apps/orvo_news, the dogfood app, against an
+# in-memory Hacker News; its live-API test is not run in CI).
+#
+# - Every PR: Linux desktop, and web in Chrome and Firefox.
+# - Nightly, on manual dispatch, or on a PR labelled `e2e-full`: Android
+#   emulator, iOS simulator, macOS, Windows and Safari as well.
+#
+# Modes: native targets run the test in debug (`flutter test`) and again in
+# profile (`flutter drive --profile`: AOT, asserts off). Flutter Driver does
+# not run release builds on native targets, so profile is the closest to
+# release there; the iOS simulator supports neither, so iOS runs in debug.
+# Web runs debug and release in Chrome, Firefox and Safari, and release
+# compiled to Wasm in Chrome. Firefox and Safari do not run Wasm by default:
+# a `flutter build web --wasm` app gives them its dart2js fallback, which the
+# release run drives; `flutter drive --wasm` builds no fallback, so there it
+# would never start (flutter/flutter#172006).
+#
+# Every job has a timeout: macOS integration tests have been reported to hang
+# on hosted runners (flutter/flutter#176850).
+name: e2e
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_CHANNEL: stable
+
+jobs:
+  linux:
+    name: e2e (Linux desktop, ${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [packages/orvo/example, apps/orvo_news]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev xvfb
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Run integration tests
+        working-directory: ${{ matrix.app }}
+        run: xvfb-run -a flutter test integration_test/app_test.dart -d linux
+      - name: Run integration tests (profile)
+        working-directory: ${{ matrix.app }}
+        run: |
+          xvfb-run -a flutter drive --profile \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/app_test.dart -d linux
+
+  web:
+    name: e2e (web, Chrome, ${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [packages/orvo/example, apps/orvo_news]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      # Hosted Ubuntu images ship a ChromeDriver matching their Chrome under
+      # $CHROMEWEBDRIVER.
+      - name: Start chromedriver
+        run: |
+          "$CHROMEWEBDRIVER/chromedriver" --port=4444 &
+          sleep 2
+      - name: Run integration tests (debug, release, release Wasm)
+        working-directory: ${{ matrix.app }}
+        run: |
+          for mode in "" "--release" "--release --wasm"; do
+            echo "::group::chrome $mode"
+            flutter drive $mode \
+              --driver=test_driver/integration_test.dart \
+              --target=integration_test/app_test.dart \
+              -d web-server --browser-name=chrome --headless
+            echo "::endgroup::"
+          done
+
+  web-firefox:
+    name: e2e (web, Firefox, ${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [packages/orvo/example, apps/orvo_news]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      # Hosted Ubuntu images ship geckodriver under $GECKOWEBDRIVER.
+      - name: Start geckodriver
+        run: |
+          "$GECKOWEBDRIVER/geckodriver" --port=4444 --log debug > "$RUNNER_TEMP/geckodriver.log" 2>&1 &
+          sleep 2
+      - name: Run integration tests (debug, release)
+        working-directory: ${{ matrix.app }}
+        run: |
+          for mode in "" "--release"; do
+            echo "::group::firefox $mode"
+            flutter drive $mode \
+              --driver=test_driver/integration_test.dart \
+              --target=integration_test/app_test.dart \
+              -d web-server --browser-name=firefox --headless
+            echo "::endgroup::"
+          done
+      # This browser gets the dart2js fallback of a Wasm build (the loader's
+      # default Wasm allow list is Blink only); the release run above drives
+      # that JS. `flutter drive --wasm` builds no fallback and would hang
+      # (flutter/flutter#172006), so check the fallback is in a real build.
+      - name: Wasm build carries the JS fallback this browser loads
+        working-directory: ${{ matrix.app }}
+        run: |
+          flutter build web --wasm --release
+          python3 - <<'PY'
+          import json, re
+          s = open('build/web/flutter_bootstrap.js').read()
+          builds = json.loads(re.search(r'"builds":(\[.*?\])', s).group(1))
+          targets = sorted(b['compileTarget'] for b in builds)
+          print('builds:', targets)
+          assert targets == ['dart2js', 'dart2wasm'], targets
+          PY
+      - name: geckodriver log (browser console)
+        if: always()
+        run: tail -n 400 "$RUNNER_TEMP/geckodriver.log"
+
+  web-safari:
+    name: e2e (web, Safari, ${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      # One app at a time: fewer macOS runners at once (a job waited for a
+      # runner until GitHub cancelled it on 2026-12-02).
+      max-parallel: 1
+      matrix:
+        app: [packages/orvo/example, apps/orvo_news]
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Start safaridriver
+        run: |
+          sudo safaridriver --enable
+          safaridriver --port=4444 &
+          sleep 2
+      # Safari has no headless mode.
+      - name: Run integration tests (debug, release)
+        working-directory: ${{ matrix.app }}
+        run: |
+          for mode in "" "--release"; do
+            echo "::group::safari $mode"
+            flutter drive $mode \
+              --driver=test_driver/integration_test.dart \
+              --target=integration_test/app_test.dart \
+              -d web-server --browser-name=safari --no-headless
+            echo "::endgroup::"
+          done
+      # This browser gets the dart2js fallback of a Wasm build (the loader's
+      # default Wasm allow list is Blink only); the release run above drives
+      # that JS. `flutter drive --wasm` builds no fallback and would hang
+      # (flutter/flutter#172006), so check the fallback is in a real build.
+      - name: Wasm build carries the JS fallback this browser loads
+        working-directory: ${{ matrix.app }}
+        run: |
+          flutter build web --wasm --release
+          python3 - <<'PY'
+          import json, re
+          s = open('build/web/flutter_bootstrap.js').read()
+          builds = json.loads(re.search(r'"builds":(\[.*?\])', s).group(1))
+          targets = sorted(b['compileTarget'] for b in builds)
+          print('builds:', targets)
+          assert targets == ['dart2js', 'dart2wasm'], targets
+          PY
+
+  android:
+    name: e2e (Android emulator, ${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [packages/orvo/example, apps/orvo_news]
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # The emulator needs ~7.4 GB for its userdata partition; a stock runner
+      # had 6.3 GB free and the emulator exited with "Not enough space to
+      # create userdata partition". Remove large preinstalled toolchains we do
+      # not use.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /usr/local/share/boost /usr/local/lib/node_modules \
+            /opt/hostedtoolcache/CodeQL /opt/microsoft /usr/share/swift
+          sudo docker image prune --all --force > /dev/null || true
+          df -h /
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          # Fewer downloads from Maven Central, which answered 429 Too Many
+          # Requests on 2026-12-02.
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          working-directory: ${{ matrix.app }}
+          script: |
+            flutter test integration_test/app_test.dart -d emulator-5554
+            flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart -d emulator-5554
+
+  ios:
+    name: e2e (iOS simulator, ${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      # One app at a time: fewer macOS runners at once (a job waited for a
+      # runner until GitHub cancelled it on 2026-12-02).
+      max-parallel: 1
+      matrix:
+        app: [packages/orvo/example, apps/orvo_news]
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Boot an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, items in sorted(devices.items(), reverse=True):
+              if "iOS" in runtime:
+                  for d in items:
+                      if d["name"].startswith("iPhone"):
+                          print(d["udid"]); sys.exit(0)
+          sys.exit("no iPhone simulator found")')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+      - name: Run integration tests
+        working-directory: ${{ matrix.app }}
+        run: flutter test integration_test/app_test.dart -d "$UDID"
+
+  macos:
+    name: e2e (macOS desktop, ${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      # One app at a time: fewer macOS runners at once (a job waited for a
+      # runner until GitHub cancelled it on 2026-12-02).
+      max-parallel: 1
+      matrix:
+        app: [packages/orvo/example, apps/orvo_news]
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Run integration tests
+        working-directory: ${{ matrix.app }}
+        run: flutter test integration_test/app_test.dart -d macos
+      - name: Run integration tests (profile)
+        working-directory: ${{ matrix.app }}
+        run: |
+          flutter drive --profile \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/app_test.dart -d macos
+
+  windows:
+    name: e2e (Windows desktop, ${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [packages/orvo/example, apps/orvo_news]
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Run integration tests
+        working-directory: ${{ matrix.app }}
+        run: flutter test integration_test/app_test.dart -d windows
+      - name: Run integration tests (profile)
+        working-directory: ${{ matrix.app }}
+        run: >-
+          flutter drive --profile
+          --driver=test_driver/integration_test.dart
+          --target=integration_test/app_test.dart -d windows

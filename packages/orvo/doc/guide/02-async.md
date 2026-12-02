@@ -1,0 +1,91 @@
+# Async data
+
+`asyncDerived` is a derived value whose computation returns a `Future`. Everything that is true of `derived` is true of it, and four more things are true on top.
+
+## 1. Only the latest run lands
+
+Each time a dependency changes, a new run starts. The previous run is not left to finish and overwrite the new one: its result is ignored, and its **cancel signal** fires so that real I/O can stop:
+
+```dart
+final profile = asyncDerived((ref) async {
+  final id = ref.watch(userId);
+  final body = await ref
+      .watch(http)
+      .get(
+        Uri.parse('https://api.example.com/users/$id'),
+        // A newer run (or the container going away) aborts this request.
+        abort: ref.cancelSignal.whenCancelled,
+      );
+  final json = jsonDecode(body) as Map<String, Object?>;
+  return Profile('${json['name']}', '${json['avatar']}');
+}, name: 'profile');
+```
+
+`ref.cancelSignal` offers both styles: poll `isCancelled` after an `await`, or react immediately with `onCancel(callback)` or `whenCancelled` (a `Future` to hand to an HTTP client's abort hook). The signal also fires when the container is disposed.
+
+Whether the request really stops depends on the client: a cancel signal can only abort what accepts an abort. Results of cancelled runs are ignored in every case ([INV-22](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## 2. The value is a sealed `AsyncValue`
+
+| State | Meaning | `valueOrNull` |
+|---|---|---|
+| `AsyncIdle` | nothing started yet (actions before their first run) | `null` |
+| `AsyncLoading` | a run is in progress | the previous data, if any |
+| `AsyncData` | the latest run succeeded; carries `updatedAt` | the data |
+| `AsyncError` | the latest run failed; carries the error and stack | the previous data, if any |
+
+Keeping the previous data in `AsyncLoading` and `AsyncError` is the reason a refresh does not blank the screen. `isRefreshing` tells you there is data *and* a run in progress. Use an exhaustive `switch`; the compiler tells you when you forgot a state.
+
+## 3. Refreshing, and waiting for it
+
+`container.refresh(def)` runs the computation again even though nothing it watched changed. To wait for that run, read `def.future`:
+
+```dart
+class ProfileScreen extends OrvoWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final value = ref.watch(profile);
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.container.refresh(profile);
+        // Completes when the new load ends; earlier data stays on screen.
+        await ref.read(profile.future).then<void>((_) {}, onError: (_) {});
+      },
+      child: ListView(
+        children: [
+          if (value.valueOrNull case final p?) Text(p.name),
+          if (value case AsyncError(:final error)) Text('Error: $error'),
+        ],
+      ),
+    );
+  }
+}
+```
+
+`def.future` is the result of the current **loading period**: it completes with the first data or error after loading started, even if runs in between were superseded, so nobody awaiting it is ever left hanging ([INV-32](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## 4. Async values build on async values
+
+Watch another async value's `future` and await it. Several at once? A record's `.wait` keeps the types and collects every error:
+
+```dart
+final dashboard = asyncDerived((ref) async {
+  final (who, forecast) = await (
+    ref.watch(profile.future),
+    ref.watch(weatherFor.future),
+  ).wait;
+  return '${who.name}, it is ${forecast.high}° today';
+}, name: 'dashboard');
+```
+
+`dashboard` reloads when either source reloads, keeps its previous data while it does, and fails with a `ParallelWaitError` that carries each failure if a source fails.
+
+## Things to know
+
+- **Async values start on first read.** Defining one does nothing; reading or watching it starts the first run. A test that waits without reading first will wait for nothing.
+- **Reads are never stale.** Read an async value right after a change and you see the new run, not the previous result, even in Flutter, where effects are scheduled with the frame ([ADR-0007](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0007-phase-aware-scheduler.md)).
+- **Do not start loads from `build`.** That is what `asyncDerived` is for: it starts when watched and stops being relevant when nothing watches it.
+
+Next: [Actions](03-actions.md).

@@ -1,0 +1,217 @@
+# PR matrix from docs/PLATFORMS.md §7.
+# Release-time integration tests (Android, iOS, desktop, three browsers) are
+# added in Phase 0 work package F0.6.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_CHANNEL: stable
+
+jobs:
+  quality:
+    name: format, analyze, lower-bound analyze
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed packages apps
+      - name: Analyze
+        run: flutter analyze --fatal-infos
+      - name: Analyze with lowest allowed dependency versions
+        run: |
+          flutter pub downgrade
+          flutter analyze --fatal-infos
+
+  test-vm:
+    name: test (VM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter test
+        working-directory: packages/orvo
+      - name: example snippets test
+        run: flutter test
+        working-directory: packages/orvo/example
+      - name: orvo news (dogfood app) tests
+        run: flutter test
+        working-directory: apps/orvo_news
+      - name: DevTools extension tests
+        run: flutter test
+        working-directory: packages/orvo_devtools_extension
+      - name: DevTools extension builds and validates
+        # The build is not committed (44 MB); it is produced here and before
+        # publishing (docs/TESTING.md).
+        run: |
+          dart run devtools_extensions build_and_copy --source=. --dest=../orvo/extension/devtools
+          dart run devtools_extensions validate --package=../orvo
+        working-directory: packages/orvo_devtools_extension
+
+  test-web-flutter:
+    # flutter test compiles web tests with DDC (JS) or dart2wasm; it cannot
+    # use dart2js (flutter_tools web_test_compiler.dart). Production web builds
+    # use dart2js, which the next job covers.
+    name: test (Chrome, flutter test, ${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [ddc, wasm]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      # `--platform` is a hidden, deprecated flag (PLATFORMS.md §7).
+      - name: Test
+        working-directory: packages/orvo
+        run: |
+          if [ "${{ matrix.compiler }}" = "wasm" ]; then
+            flutter test --platform chrome --wasm
+          else
+            flutter test --platform chrome
+          fi
+
+  test-web-dart:
+    # Pure-Dart tests (everything not tagged `flutter`) under the production
+    # web compilers.
+    name: test (Chrome, dart test, ${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [dart2js, dart2wasm]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Test
+        working-directory: packages/orvo
+        run: dart test -p chrome -c ${{ matrix.compiler }} --exclude-tags flutter
+
+  build-web-wasm:
+    name: build example (web, Wasm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --wasm
+        working-directory: packages/orvo/example
+      - name: orvo news builds for the web (Wasm)
+        run: flutter build web --wasm
+        working-directory: apps/orvo_news
+
+  benchmarks-correctness:
+    # Adapter checks and the behavior comparison with riverpod and
+    # preact_signals (packages/orvo/benchmark/RESULTS.md). Timing benchmarks
+    # are not run in CI: hosted runners are too noisy for them.
+    name: benchmarks (adapters, behavior table)
+    runs-on: ubuntu-latest
+    # The behavior table used to hang here: riverpod 3.5.0 spins forever in
+    # debug builds after the #4808 scenario. Scenarios now run in isolates
+    # with a time limit; this is the backstop.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Adapter and comparative scenario tests
+        working-directory: packages/orvo_benchmarks
+        run: dart test
+      - name: Behavior table (debug, JIT)
+        working-directory: packages/orvo_benchmarks
+        run: dart run bin/correctness.dart
+      - name: Behavior table (release, AOT)
+        working-directory: packages/orvo_benchmarks
+        run: |
+          dart compile exe bin/correctness.dart -o "$RUNNER_TEMP/correctness"
+          "$RUNNER_TEMP/correctness"
+
+  benchmarks-timing:
+    # Timing, memory and frame benchmarks (packages/orvo/benchmark/RESULTS.md).
+    # Hosted runners are noisy, so absolute numbers are only reported (job
+    # summary and artifact). The step fails only if orvo falls far behind
+    # preact_signals measured on the same runner in the same run
+    # (packages/orvo_benchmarks/tool/ci_bench.dart).
+    name: benchmarks (timing, memory, frames)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux desktop dependencies and GNU time
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev xvfb time
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Timing and memory (AOT), guarded against preact_signals
+        working-directory: packages/orvo_benchmarks
+        run: dart run tool/ci_bench.dart --out="$RUNNER_TEMP/bench"
+      - name: Frame times (Linux desktop, profile)
+        working-directory: packages/orvo_flutter_benchmarks
+        run: |
+          xvfb-run -a flutter drive --profile -d linux \
+            --driver=test_driver/perf_driver.dart \
+            --target=integration_test/rebuild_test.dart
+          python3 tool/frame_report.py build
+          cp build/*.timeline_summary.json "$RUNNER_TEMP/bench/"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: benchmarks
+          path: ${{ runner.temp }}/bench
+
+  pana:
+    # pub.dev score (target 160/160) and Wasm readiness of packages/orvo.
+    # pana scores a standalone package, so the workspace settings are
+    # removed from a copy first.
+    name: pana (pub.dev score)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: dart pub global activate pana
+      - name: Score a standalone copy
+        run: |
+          mkdir -p /tmp/pana && cp -r packages/orvo /tmp/pana/orvo
+          cd /tmp/pana/orvo
+          sed -i '/^resolution: workspace$/d; /^publish_to: none$/d' pubspec.yaml
+          sed -i '/^resolution: workspace$/d' example/pubspec.yaml
+          dart pub global run pana --no-warning --exit-code-threshold 0 . | tee pana.txt
+          grep -q 'WASM-ready' pana.txt

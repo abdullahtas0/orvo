@@ -1,0 +1,65 @@
+## 1.0.0
+
+The first stable release. The public API is frozen: 1.x only adds to it
+([ADR-0022](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)).
+
+**Definitions**
+- `state`, `derived`, `asyncDerived`, `action` and `family`, read with one
+  rule: `ref.watch` depends, `ref.read` does not. Writes are
+  `ref.set(def.to(value))`, checked against the type at compile time.
+- Glitch-free, lazy, push-pull updates: each affected value recomputes once
+  per change, from consistent inputs, and only when read; cycles are
+  reported (OV001).
+
+**Async**
+- `asyncDerived` with a sealed `AsyncValue` (idle, loading, data, error);
+  loading and error keep the previous data.
+- Only the latest run lands; superseded runs get a `CancelSignal`
+  (`isCancelled`, `onCancel`, `whenCancelled`).
+- `def.future` awaits an async value from another one or from a callback,
+  and always completes; record `.wait` combines several.
+- Reads are never stale, also right after a change in Flutter apps.
+
+**Actions**
+- Concurrency policies: `concurrent`, `drop`, `restart`, `queue`,
+  `debounce`. `ref.run` never throws; `ref.runOrThrow` reports errors and
+  why a call did not run (`ActionCancelled`, OV008).
+
+**Data per key**
+- `family((K key) => definition)`: one node per key; keys nothing watches
+  are released after the current event and their work is cancelled.
+
+**Flutter**
+- `OrvoScope`, `OrvoWidget`, `OrvoBuilder`; frame-aware scheduling, so a
+  write during build never calls `setState` during build; only widgets that
+  read a changed value rebuild; `TickerMode` mutes hidden subtrees.
+- One `OrvoScope` per app; a nested one is OV010. `OrvoScope.withContainer`
+  for an isolated container.
+
+**Lifecycle**
+- Normalized across Android, iOS, the web, macOS, Windows and Linux:
+  `appLifecycle` to watch, and hooks for `hidden`, `visible`, `suspended`
+  and `resumedFromSuspension`. Save on `hidden`, the signal every platform
+  delivers.
+
+**Visibility**
+- DevTools extension: live dependency graph with widget watchers, values
+  and freshness, an event timeline with cause chains that follow async
+  results back to the change that started them. Debug builds only.
+- Observer API with causes; values are type-only by default and `sensitive`
+  nodes are always redacted; `container.inspect()` snapshots the graph.
+- Stable error codes OV001–OV010, each with a reference page.
+
+**Testing**
+- `package:orvo/testing.dart`, without a `flutter_test` dependency:
+  `testContainer`, `record`, `settle`, `FakeClock`, `EventRecorder`, and
+  the lifecycle sequence of each platform.
+
+**Platforms**
+- Android, iOS, web (JS and Wasm), macOS, Windows and Linux; no
+  unconditional `dart:io` or `dart:isolate`. End-to-end tests run on all of
+  them in CI.
+
+## 0.0.1-dev
+
+- Repository skeleton. No public API.

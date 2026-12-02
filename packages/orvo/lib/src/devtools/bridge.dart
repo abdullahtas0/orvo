@@ -1,0 +1,312 @@
+/// The link between containers and the orvo DevTools extension
+/// (ADR-0015).
+///
+/// The extension talks to the app over the VM service:
+/// - `ext.orvo.containers` lists the attached containers.
+/// - `ext.orvo.snapshot?container=<id>` returns the container's graph:
+///   every node, effect and widget watcher with its edges and summarized
+///   value (`OrvoContainer.inspect`).
+/// - `ext.orvo.setStreaming?enabled=true|false` starts or stops event
+///   streaming. Until the extension turns it on, observed events are
+///   dropped after a single check, and nothing is sent.
+/// - While streaming, graph events are posted in batches as `orvo:events`
+///   extension events (one batch per microtask).
+///
+/// Values are described exactly as for any observer: type only by default,
+/// sensitive nodes redacted (INV-51).
+///
+/// Pure Dart: `dart:developer` exists on every platform, including the web.
+/// This library must not import Flutter (ADR-0004).
+library;
+
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:developer' as developer;
+
+import '../api/container.dart';
+import '../core/observer.dart';
+
+/// Protocol version, bumped on incompatible changes. The extension checks
+/// it and asks the user to update when it differs.
+const int devToolsProtocolVersion = 1;
+
+/// The extension event kind carrying a batch of graph events.
+const String devToolsEventKind = 'orvo:events';
+
+/// Most events kept in one batch; older ones are dropped and counted.
+const int maxEventsPerBatch = 2000;
+
+/// Connects containers to the DevTools extension. One per isolate.
+final class DevToolsBridge {
+  DevToolsBridge._();
+
+  /// The bridge of this isolate. Registers the service extensions on first
+  /// use.
+  static final DevToolsBridge instance = DevToolsBridge._().._register();
+
+  final Map<int, _Attached> _containers = {};
+  int _nextId = 0;
+  bool _streaming = false;
+  final List<Map<String, Object?>> _batch = [];
+  int _dropped = 0;
+  bool _postScheduled = false;
+
+  /// Errors thrown by sensitive nodes, by identity. The same error object
+  /// is rethrown to everything that reads the node (derived nodes, effects,
+  /// widget watchers), which are not sensitive themselves; their failure
+  /// events must not reveal it either (INV-51). Bounded: the oldest are
+  /// forgotten.
+  final Set<Object> _sensitiveErrors = LinkedHashSet.identity();
+
+  /// Most sensitive errors remembered.
+  static const int _maxSensitiveErrors = 256;
+
+  /// Replaces [developer.postEvent], for tests.
+  void Function(String kind, Map<String, Object?> data) post =
+      developer.postEvent;
+
+  /// Whether events are being sent to DevTools.
+  bool get streaming => _streaming;
+
+  /// Ids of the attached containers.
+  Iterable<int> get containerIds => _containers.keys;
+
+  /// Creates an observer that forwards events of one container, also to
+  /// [next] if given. Call [attach] once the container exists.
+  DevToolsObserver observer({GraphObserver? next}) =>
+      DevToolsObserver._(this, ++_nextId, next);
+
+  /// Makes [container], created with [observer], visible to DevTools under
+  /// [name]. Undo with [detach].
+  void attach(
+    DevToolsObserver observer,
+    OrvoContainer container, {
+    String? name,
+  }) {
+    _containers[observer.containerId] = _Attached(
+      container,
+      name ?? 'container #${observer.containerId}',
+    );
+  }
+
+  /// Hides the container of [observer] from DevTools.
+  void detach(DevToolsObserver observer) =>
+      _containers.remove(observer.containerId);
+
+  void _register() {
+    _registerExtension('containers', (_) => listContainers());
+    _registerExtension('snapshot', (params) {
+      final id = int.tryParse(params['container'] ?? '');
+      return id == null
+          ? throw ArgumentError('container must be an id')
+          : snapshot(id);
+    });
+    _registerExtension(
+      'setStreaming',
+      (params) => setStreaming(params['enabled'] == 'true'),
+    );
+  }
+
+  static void _registerExtension(
+    String method,
+    Map<String, Object?> Function(Map<String, String> params) handler,
+  ) {
+    try {
+      developer.registerExtension('ext.orvo.$method', (_, params) async {
+        try {
+          return developer.ServiceExtensionResponse.result(
+            jsonEncode(handler(params)),
+          );
+        } on ArgumentError catch (e) {
+          return developer.ServiceExtensionResponse.error(
+            developer.ServiceExtensionResponse.invalidParams,
+            '${e.message}',
+          );
+        }
+      });
+    } on ArgumentError {
+      // Already registered in this isolate (for example by a test that
+      // created the bridge before). The registered handler stays.
+    }
+  }
+
+  /// The `ext.orvo.containers` response.
+  Map<String, Object?> listContainers() => {
+    'protocol': devToolsProtocolVersion,
+    'streaming': _streaming,
+    'containers': [
+      for (final MapEntry(:key, :value) in _containers.entries)
+        {'id': key, 'name': value.name},
+    ],
+  };
+
+  /// The `ext.orvo.snapshot` response for container [id].
+  Map<String, Object?> snapshot(int id) {
+    final attached = _containers[id];
+    if (attached == null) throw ArgumentError('no container $id');
+    return {
+      'protocol': devToolsProtocolVersion,
+      'container': id,
+      'nodes': [
+        for (final n in attached.container.inspect().nodes) _encodeSnapshot(n),
+      ],
+    };
+  }
+
+  /// The `ext.orvo.setStreaming` response.
+  Map<String, Object?> setStreaming(bool enabled) {
+    _streaming = enabled;
+    if (!enabled) {
+      _batch.clear();
+      _dropped = 0;
+    }
+    return {'streaming': _streaming};
+  }
+
+  void _add(int containerId, GraphEvent event) {
+    if (_batch.length >= maxEventsPerBatch) {
+      _batch.removeAt(0);
+      _dropped++;
+    }
+    var redactError = false;
+    if (event is ComputationFailed) {
+      if (event.node?.sensitive ?? false) {
+        _sensitiveErrors.add(event.error);
+        if (_sensitiveErrors.length > _maxSensitiveErrors) {
+          _sensitiveErrors.remove(_sensitiveErrors.first);
+        }
+      }
+      redactError = _sensitiveErrors.contains(event.error);
+    }
+    _batch.add(encodeEvent(containerId, event, redactError: redactError));
+    if (!_postScheduled) {
+      _postScheduled = true;
+      scheduleMicrotask(flushEvents);
+    }
+  }
+
+  /// Sends the pending batch now. Normally called from a microtask.
+  void flushEvents() {
+    _postScheduled = false;
+    if (_batch.isEmpty) return;
+    final events = List.of(_batch);
+    final dropped = _dropped;
+    _batch.clear();
+    _dropped = 0;
+    post(devToolsEventKind, {'events': events, 'dropped': dropped});
+  }
+}
+
+final class _Attached {
+  _Attached(this.container, this.name);
+
+  final OrvoContainer container;
+  final String name;
+}
+
+/// Forwards one container's events to the [DevToolsBridge] while DevTools
+/// is streaming, and always to the observer it wraps.
+final class DevToolsObserver implements GraphObserver {
+  DevToolsObserver._(this._bridge, this.containerId, this._next);
+
+  final DevToolsBridge _bridge;
+  final GraphObserver? _next;
+
+  /// The id DevTools uses for the container.
+  final int containerId;
+
+  @override
+  void onEvent(GraphEvent event) {
+    _next?.onEvent(event);
+    if (_bridge._streaming) _bridge._add(containerId, event);
+  }
+}
+
+Map<String, Object?> _ref(NodeRef ref) => {
+  'id': ref.id,
+  'label': ref.label,
+  'kind': ref.kind,
+  if (ref.sensitive) 'sensitive': true,
+};
+
+Map<String, Object?> _cause(Cause cause) => {
+  'writeId': cause.writeId,
+  'changed': cause.changedDependency?.id,
+};
+
+Map<String, Object?> _encodeSnapshot(NodeSnapshot n) => {
+  ..._ref(n.node),
+  'version': n.version,
+  'state': n.state,
+  'value': n.value,
+  'error': n.error,
+  'deps': [for (final d in n.dependencies) d.id],
+  'dependents': [for (final d in n.dependents) d.id],
+};
+
+/// Encodes [event] of container [containerId] as JSON for DevTools. `t` is
+/// the event type, `ts` the time in microseconds (monotonic, from the
+/// timeline clock). The error of a [ComputationFailed] is replaced with
+/// [redactedValue] when the node is sensitive or [redactError] is set.
+Map<String, Object?> encodeEvent(
+  int containerId,
+  GraphEvent event, {
+  bool redactError = false,
+}) {
+  final node = event.node;
+  return {
+    'c': containerId,
+    'ts': developer.Timeline.now,
+    if (node != null) 'node': _ref(node),
+    ...switch (event) {
+      NodeCreated() => {'t': 'created'},
+      SourceWritten(
+        :final writeId,
+        :final value,
+        :final causedBy,
+        :final writer,
+      ) =>
+        {
+          't': 'written',
+          'writeId': writeId,
+          'value': value,
+          'causedBy': ?causedBy,
+          if (writer != null) 'writer': _ref(writer),
+        },
+      NodeChanged(:final version, :final value, :final cause) => {
+        't': 'changed',
+        'version': version,
+        'value': value,
+        'cause': _cause(cause),
+      },
+      NodeComputed(:final cause, :final changed, :final elapsed) => {
+        't': 'computed',
+        'cause': _cause(cause),
+        'changed': changed,
+        'us': elapsed.inMicroseconds,
+      },
+      EffectRan(:final cause, :final elapsed) => {
+        't': 'effect',
+        'cause': _cause(cause),
+        'us': elapsed.inMicroseconds,
+      },
+      ComputationFailed(:final error) => {
+        't': 'failed',
+        'error': redactError || (node?.sensitive ?? false)
+            ? redactedValue
+            : '${error.runtimeType}: $error',
+      },
+      NodeDisposed() => {'t': 'disposed'},
+      FlushStarted(:final pendingEffects) => {
+        't': 'flushStarted',
+        'pending': pendingEffects,
+      },
+      FlushFinished(:final effectsRun, :final passes) => {
+        't': 'flushFinished',
+        'effects': effectsRun,
+        'passes': passes,
+      },
+    },
+  };
+}
