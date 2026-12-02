@@ -1,9 +1,17 @@
 # orvo_flutter_benchmarks
 
-Frame-time benchmark for orvo, flutter_riverpod and signals_flutter (not
-published). 1000 cells each show their own value through the library's
-idiomatic widget; every frame updates every cell. The integration test runs
-20 warm-up frames, then traces 120 frames per library.
+Frame-time benchmark for orvo, flutter_riverpod, signals_flutter,
+flutter_bloc and provider (not published). 1000 cells each show their own
+value, written the way each library's docs model a list (`lib/main.dart`).
+
+Three workloads run per library:
+- every cell written per frame;
+- one cell written per frame;
+- 100 separate writes per frame.
+
+The integration test runs 20 warm-up frames, then traces 120 frames. It
+times the writes before each frame (with the microtasks they queue), and
+reads the frame build time from the timeline.
 
 ```sh
 flutter drive --profile -d <macos|linux> \
