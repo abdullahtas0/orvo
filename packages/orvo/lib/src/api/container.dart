@@ -658,7 +658,8 @@ final class _AsyncRunner<T> {
         label: 'refresh(${def.name ?? 'node'})',
       ),
       _label = def.name ?? 'node',
-      options = def.queryOptions {
+      options = def.queryOptions,
+      paging = def.paging {
     final period = _period = _newPeriod();
     future = container.graph.source<Future<T>>(
       period.future,
@@ -673,7 +674,71 @@ final class _AsyncRunner<T> {
     container.graph
       ..maintain(state, _effect)
       ..maintain(future, _effect);
-    if (options != null) container._registerQuery(this);
+    if (options != null) {
+      container._registerQuery(this);
+    } else if (paging != null) {
+      // Only to hear when nothing watches it (a page load is cancelled).
+      container._infoOf(state).query = this;
+    }
+  }
+
+  /// The paging behavior (ADR-0026), or null.
+  final Paging? paging;
+
+  /// The cancel signal of the page load in progress, or null.
+  CancelSignal? _moreSignal;
+
+  /// Loads the next page, if the value is data with a next page and no page
+  /// is loading (INV-39).
+  Future<void> loadMore() {
+    final paging = this.paging;
+    if (paging == null || _disposed || _moreSignal != null) {
+      return Future.value();
+    }
+    final value = state.peek();
+    if (value is! AsyncData<T> || !paging.hasMore(value.value)) {
+      return Future.value();
+    }
+    final current = value.value;
+    final signal = _moreSignal = CancelSignal();
+    state.value = AsyncData<T>(
+      paging.loading(current) as T,
+      updatedAt: value.updatedAt,
+    );
+    final context = container.graph.currentWriteContext;
+    // Current while no new run started: a new run (refresh, a dependency
+    // changed) makes this page's result stale.
+    final ref = _PageRef(this, _generation, signal);
+    bool applies() => ref.isCurrent && identical(_moreSignal, signal);
+    return Future<Object?>.sync(() => paging.loadMore(ref, current)).then(
+      (longer) {
+        if (!applies()) return;
+        _moreSignal = null;
+        _write(
+          context,
+          AsyncData<T>(longer as T, updatedAt: container.clock()),
+        );
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!applies()) return;
+        _moreSignal = null;
+        _write(
+          context,
+          AsyncData<T>(
+            paging.failed(current, error, stackTrace) as T,
+            updatedAt: value.updatedAt,
+          ),
+        );
+      },
+    );
+  }
+
+  /// Cancels the page load in progress, if any.
+  void _cancelMore() {
+    final signal = _moreSignal;
+    if (signal == null) return;
+    _moreSignal = null;
+    signal.cancel();
   }
 
   /// The query behavior (ADR-0023), or null for a plain async definition.
@@ -739,6 +804,7 @@ final class _AsyncRunner<T> {
 
   /// Watched again after nothing watched it.
   void onWatched() {
+    if (options == null) return; // paged without query options
     if (shouldRefetch) {
       refresh();
     } else {
@@ -774,6 +840,17 @@ final class _AsyncRunner<T> {
   /// watcher had left.
   void onUnwatched() {
     if (_disposed) return;
+    if (_moreSignal != null) {
+      _cancelMore();
+      final value = state.peek();
+      if (value is AsyncData<T>) {
+        state.value = AsyncData<T>(
+          paging!.idle(value.value) as T,
+          updatedAt: value.updatedAt,
+        );
+      }
+    }
+    if (options == null) return;
     stopPolling();
     final value = state.peek();
     if (value is! AsyncLoading<T> || awaited) return;
@@ -834,7 +911,10 @@ final class _AsyncRunner<T> {
     final generation = ++_generation;
     _signal?.cancel();
     final signal = _signal = CancelSignal();
+    _cancelMore();
     final previous = switch (state.peek()) {
+      AsyncData<T>(:final value, :final updatedAt) when paging != null =>
+        AsyncData<T>(paging!.idle(value) as T, updatedAt: updatedAt),
       AsyncData<T>() && final data => data,
       AsyncLoading<T>(:final previous) => previous,
       AsyncError<T>(:final previous) => previous,
@@ -951,6 +1031,7 @@ final class _AsyncRunner<T> {
     _disposed = true;
     _generation++;
     _signal?.cancel();
+    _cancelMore();
     _retryTimer?.cancel();
     stopPolling();
     _releaseRetained();
@@ -989,6 +1070,48 @@ final class _AsyncRefImpl implements AsyncRef {
     }
     return node.peek();
   }
+
+  @override
+  T read<T>(NodeDef<T> def) => container.read(def);
+
+  @override
+  void set(StateWrite<Object?> write) => container.set(write);
+
+  @override
+  void update<T>(StateDef<T> def, T Function(T current) update) =>
+      container.update(def, update);
+
+  @override
+  Future<T?> run<A, T>(ActionDef<A, T> action, A argument) =>
+      container.run(action, argument);
+
+  @override
+  Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument) =>
+      container.runOrThrow(action, argument);
+}
+
+/// The ref of a later page's load (ADR-0026): [watch] reads without
+/// depending. What the list restarts on is what its first page watched;
+/// a later page depending on item data would send the list back to its
+/// first page whenever one item reloads.
+final class _PageRef implements AsyncRef {
+  _PageRef(this._runner, this._generation, this.cancelSignal);
+
+  final _AsyncRunner<Object?> _runner;
+  final int _generation;
+
+  @override
+  final CancelSignal cancelSignal;
+
+  @override
+  bool get isCurrent =>
+      !_runner._disposed && _generation == _runner._generation;
+
+  @override
+  OrvoContainer get container => _runner.container;
+
+  @override
+  T watch<T>(NodeDef<T> def) => container.read(def);
 
   @override
   T read<T>(NodeDef<T> def) => container.read(def);
@@ -1305,4 +1428,12 @@ extension QueryInvalidation on Ref {
   /// of a family (`item(42)`), or a whole family (`item`). A watched query
   /// reloads at once; an unwatched one reloads when it is watched again.
   void invalidate(Object target) => container._invalidate(target);
+}
+
+/// Loads the next page of a `paged` definition in [container] (ADR-0026).
+@internal
+Future<void> loadMoreOf<T>(OrvoContainer container, AsyncDerivedDef<T> def) {
+  final resolved = container._canonical(def) as AsyncDerivedDef<T>;
+  container.nodeOf(resolved);
+  return container._asyncRunners[resolved]!.loadMore();
 }

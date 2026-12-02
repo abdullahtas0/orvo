@@ -140,12 +140,18 @@ final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>> {
     String? name,
     bool sensitive, [
     this.queryOptions,
+    this.paging,
   ]) : super._(name, null, sensitive);
 
   /// The query behavior of a definition made with `query` (ADR-0023), or
   /// null for a plain `asyncDerived`.
   @internal
   final QueryOptions? queryOptions;
+
+  /// The paging behavior of a definition made with `paged` (ADR-0026), or
+  /// null.
+  @internal
+  final Paging? paging;
 
   /// Does the work. [AsyncRef.watch] tracks dependencies before and after
   /// `await`, as long as this run is still the latest.
@@ -555,6 +561,35 @@ final class RetryPolicy {
     return delay > maxDelay ? maxDelay : delay;
   }
 }
+
+/// How a `paged` definition loads its next page (ADR-0026). The values are
+/// `PagedList`s; typed by the implementation in `paged.dart`.
+@internal
+abstract interface class Paging {
+  /// Whether [current] has a next page.
+  bool hasMore(Object? current);
+
+  /// Loads the page after [current]'s last one and returns the longer list.
+  Future<Object?> loadMore(AsyncRef ref, Object? current);
+
+  /// [current] while its next page loads.
+  Object? loading(Object? current);
+
+  /// [current] after loading its next page failed.
+  Object? failed(Object? current, Object error, StackTrace stackTrace);
+
+  /// [current] without a page load in progress.
+  Object? idle(Object? current);
+}
+
+/// An async definition with paging, for `paged` (ADR-0026).
+@internal
+AsyncDerivedDef<T> pagedDef<T>(
+  FutureOr<T> Function(AsyncRef ref) firstPage,
+  Paging paging, {
+  String? name,
+  bool sensitive = false,
+}) => AsyncDerivedDef<T>._(firstPage, name, sensitive, null, paging);
 
 /// The options of a `query`.
 @internal
