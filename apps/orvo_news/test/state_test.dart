@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
+import 'package:orvo/collection.dart';
 import 'package:orvo/orvo.dart';
 import 'package:orvo/query.dart';
 import 'package:orvo_news/src/api.dart';
@@ -15,6 +16,12 @@ import 'package:orvo_news/src/storage.dart';
 /// Waits for timers and microtasks of the fake API.
 Future<void> settle([Duration d = const Duration(milliseconds: 100)]) =>
     Future<void>.delayed(d);
+
+/// The feed's shown stories, read through their items.
+List<Item> stories(OrvoContainer container) => [
+  for (final id in container.read(feedStories).valueOrNull!.items)
+    container.read(item(id)).valueOrNull!,
+];
 
 /// Reads [def] (async nodes start on first read), then waits.
 Future<void> load(OrvoContainer container, NodeDef<Object?> def) {
@@ -45,18 +52,21 @@ void main() {
     test(
       'loads the first page, then more pages keep earlier stories',
       () async {
-        expect(container.read(feedStories), isA<AsyncLoading<FeedPage>>());
+        expect(
+          container.read(feedStories),
+          isA<AsyncLoading<PagedList<int>>>(),
+        );
         await settle();
         final first = container.read(feedStories).valueOrNull!;
-        expect(first.stories, hasLength(pageSize));
-        expect(first.total, 65);
+        expect(first.items, hasLength(pageSize));
+        expect(first.hasMore, isTrue);
 
         loadMore(container);
-        final loading = container.read(feedStories);
-        expect(loading.isRefreshing, isTrue, reason: 'previous page kept');
-        expect(loading.valueOrNull!.stories, hasLength(pageSize));
+        final loading = container.read(feedStories).valueOrNull!;
+        expect(loading.isLoadingMore, isTrue, reason: 'first page kept');
+        expect(loading.items, hasLength(pageSize));
         await settle();
-        expect(container.read(feedStories).valueOrNull!.stories, hasLength(40));
+        expect(container.read(feedStories).valueOrNull!.items, hasLength(40));
         // The second page fetched only the 20 new items, and the ids once.
         expect(fake.requests.where((r) => r.startsWith('feed/')), hasLength(1));
         expect(
@@ -69,17 +79,20 @@ void main() {
     test('loadMore stops at the end of the feed and while loading', () async {
       await load(container, feedStories);
       loadMore(container);
-      loadMore(container); // ignored: a load is running
+      loadMore(container); // ignored: a page is loading
       await settle();
-      expect(container.read(shownCount), 2 * pageSize);
+      expect(container.read(feedStories).valueOrNull!.pageCount, 2);
       loadMore(container);
       await settle();
       loadMore(container);
       await settle();
-      expect(container.read(feedStories).valueOrNull!.stories, hasLength(65));
-      final shown = container.read(shownCount);
+      final list = container.read(feedStories).valueOrNull!;
+      expect(list.items, hasLength(65));
+      expect(list.hasMore, isFalse);
+      final requests = fake.requests.length;
       loadMore(container);
-      expect(container.read(shownCount), shown, reason: 'feed exhausted');
+      await settle();
+      expect(fake.requests, hasLength(requests), reason: 'feed exhausted');
     });
 
     test('switching feed starts from the first page of the new feed', () async {
@@ -87,28 +100,46 @@ void main() {
       loadMore(container);
       await settle();
       selectFeed(container, Feed.best);
-      expect(container.read(shownCount), pageSize);
       await settle();
-      final page = container.read(feedStories).valueOrNull!;
-      expect(page.stories.map((s) => s.id), [1001, 1002, 1003, 1004, 1005]);
-      expect(page.hasMoreThan(pageSize), isFalse);
+      final list = container.read(feedStories).valueOrNull!;
+      expect(list.items, [1001, 1002, 1003, 1004, 1005]);
+      expect(list.pageCount, 1);
+      expect(list.hasMore, isFalse);
     });
 
-    test('an error keeps the shown stories and retry recovers', () async {
+    test('a failed page keeps the shown stories and retry loads it', () async {
       await load(container, feedStories);
       fake.failNext(const HnApiException('offline'), count: 100);
-      refreshFeed(container);
+      loadMore(container);
       await settle();
-      final failed = container.read(feedStories);
-      expect(failed, isA<AsyncError<FeedPage>>());
-      expect(failed.valueOrNull!.stories, hasLength(pageSize));
-      expect('${failed.error}', 'offline');
+      final failed = container.read(feedStories).valueOrNull!;
+      expect(failed.items, hasLength(pageSize));
+      expect('${failed.loadMoreError}', 'offline');
 
       fake.failNext(const HnApiException('offline'), count: 0);
-      refreshFeed(container);
+      loadMore(container);
       await settle();
-      expect(container.read(feedStories), isA<AsyncData<FeedPage>>());
+      expect(container.read(feedStories).valueOrNull!.items, hasLength(40));
     });
+
+    test(
+      'a failed refresh keeps the shown stories and retry recovers',
+      () async {
+        await load(container, feedStories);
+        fake.failNext(const HnApiException('offline'), count: 100);
+        refreshFeed(container);
+        await settle();
+        final failed = container.read(feedStories);
+        expect(failed, isA<AsyncError<PagedList<int>>>());
+        expect(failed.valueOrNull!.items, hasLength(pageSize));
+        expect('${failed.error}', 'offline');
+
+        fake.failNext(const HnApiException('offline'), count: 0);
+        refreshFeed(container);
+        await settle();
+        expect(container.read(feedStories), isA<AsyncData<PagedList<int>>>());
+      },
+    );
 
     test('refresh fetches the feed and its items again', () async {
       await load(container, feedStories);
@@ -121,8 +152,7 @@ void main() {
       );
       refreshFeed(container);
       await settle();
-      final page = container.read(feedStories).valueOrNull!;
-      expect(page.stories.first.title, 'Story 1 (edited)');
+      expect(stories(container).first.title, 'Story 1 (edited)');
       expect(fake.requests.where((r) => r == 'feed/top'), hasLength(2));
       // Once per load: the feed's re-run keeps its items watched while it
       // waits for the ids, so none is cancelled and requested again.
@@ -143,7 +173,7 @@ void main() {
       container.lifecycle.handle(RawLifecycleState.resumed);
       expect(container.read(feedStories).isRefreshing, isTrue);
       await settle();
-      expect(container.read(feedStories), isA<AsyncData<FeedPage>>());
+      expect(container.read(feedStories), isA<AsyncData<PagedList<int>>>());
     });
   });
 
@@ -154,11 +184,11 @@ void main() {
     fake.failNext(const HnApiException('offline'));
     refreshFeed(container);
     await settle();
-    expect(container.read(feedStories), isA<AsyncError<FeedPage>>());
+    expect(container.read(feedStories), isA<AsyncError<PagedList<int>>>());
     container.lifecycle.handle(RawLifecycleState.hidden);
     container.lifecycle.handle(RawLifecycleState.resumed);
     await settle();
-    expect(container.read(feedStories), isA<AsyncData<FeedPage>>());
+    expect(container.read(feedStories), isA<AsyncData<PagedList<int>>>());
   });
 
   group('story page', () {
@@ -259,7 +289,7 @@ void main() {
     test('bookmarks, read stories and theme are saved and restored', () async {
       final unbind = bindAppServices(container);
       await load(container, feedStories);
-      final story = container.read(feedStories).valueOrNull!.stories[2];
+      final story = stories(container)[2];
       toggleBookmark(container, story);
       markRead(container, story.id);
       container.set(themeMode.to(ThemeMode.dark));
@@ -279,7 +309,7 @@ void main() {
 
     test('toggling a bookmark twice removes it', () async {
       await load(container, feedStories);
-      final story = container.read(feedStories).valueOrNull!.stories.first;
+      final story = stories(container).first;
       toggleBookmark(container, story);
       toggleBookmark(container, story);
       expect(container.read(bookmarks), isEmpty);

@@ -1,5 +1,12 @@
 ## Unreleased
 
+- `paged` (`package:orvo/collection.dart`): a list loaded page by page.
+  - `ref.loadMore` loads the next page, and is safe to call on every scroll event.
+  - A failed page keeps the list on screen with `loadMoreError`.
+  - The list starts again from the first page when its inputs change or on `refresh`; the old pages stay on screen until then.
+  - It is an `AsyncDerivedDef`, so `family`, overrides and DevTools work unchanged.
+  - [ADR-0026](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0026-sayfali-liste.md)
+- Fix: reading the `.future` of a query that failed or was invalidated now starts a new load, instead of returning the old error until something watches it. Fresh and stale data is returned as before. Found by orvo news while moving its feed to `paged`.
 - Performance (core v3,
   [ADR-0025](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0025-cekirdek-v3-baglanti-nesneleri.md)):
   each dependency is one link object kept in two doubly linked lists

@@ -458,7 +458,8 @@ final class OrvoContainer implements Ref {
     // ADR-0023). A watcher is followed instead.
     if (def is AsyncFutureDef) {
       _asyncRunners[_canonical((def as AsyncFutureDef<Object?>).source)]
-          ?.markFutureRead();
+        ?..reloadIfFailed()
+        ..markFutureRead();
     }
     return node.peek() as T;
   }
@@ -1023,7 +1024,28 @@ final class _AsyncRunner<T> {
 
   void refresh() {
     if (_disposed) return;
+    // The new loading period starts now, not when the work runs (the
+    // scheduler may run it later): a `.future` read right after (for
+    // example by [reloadIfFailed]) gets the new result, not the previous
+    // one.
+    if (_period == null) {
+      final period = _period = _newPeriod();
+      future.value = period.future;
+    }
     _refreshToken.value = _refreshToken.peek() + 1;
+  }
+
+  /// Reading the future of a query that failed or was invalidated starts a
+  /// new load: whoever awaits it gets an answer, not a known failure. Fresh
+  /// and merely stale data is returned as it is (INV-36). Not inside a
+  /// derived computation, which may not write.
+  void reloadIfFailed() {
+    if (options == null || _disposed) return;
+    final value = state.peek();
+    if (value is AsyncLoading<T>) return;
+    if (value is! AsyncError<T> && !_invalidated) return;
+    if (container.graph.computingDerivedLabel != null) return;
+    refresh();
   }
 
   void dispose() {

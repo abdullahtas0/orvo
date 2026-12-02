@@ -173,8 +173,8 @@ class FeedList extends OrvoWidget {
   @override
   Widget build(BuildContext context, Ref ref) {
     final value = ref.watch(feedStories);
-    final page = value.valueOrNull;
-    if (page == null) {
+    final list = value.valueOrNull;
+    if (list == null) {
       return switch (value) {
         AsyncError(:final error) => ErrorView(
           message: '$error',
@@ -185,8 +185,7 @@ class FeedList extends OrvoWidget {
         ),
       };
     }
-    final shown = ref.watch(shownCount);
-    final more = page.hasMoreThan(shown);
+    final ids = list.items;
     return RefreshIndicator(
       onRefresh: () async {
         refreshFeed(ref);
@@ -201,21 +200,34 @@ class FeedList extends OrvoWidget {
         child: ListView.builder(
           key: const Key('feed-list'),
           physics: const AlwaysScrollableScrollPhysics(),
-          itemCount: page.stories.length + 1,
+          itemCount: ids.length + 1,
           itemBuilder: (context, i) {
-            if (i < page.stories.length) {
-              return StoryTile(page.stories[i], rank: i + 1);
-            }
+            if (i < ids.length) return FeedRow(ids[i], rank: i + 1);
             return FeedFooter(
-              loading: value.isLoading,
-              error: value is AsyncError ? '${value.error}' : null,
-              more: more,
+              loading: list.isLoadingMore,
+              error: list.loadMoreError?.toString(),
+              more: list.hasMore,
               onRetry: () => loadMore(ref),
             );
           },
         ),
       ),
     );
+  }
+}
+
+/// One story of the feed, by id: watches its [item], loaded with its page.
+class FeedRow extends OrvoWidget {
+  const FeedRow(this.id, {required this.rank, super.key});
+
+  final int id;
+  final int rank;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final story = ref.watch(item(id)).valueOrNull;
+    if (story == null) return const SizedBox(height: 72);
+    return StoryTile(story, rank: rank);
   }
 }
 

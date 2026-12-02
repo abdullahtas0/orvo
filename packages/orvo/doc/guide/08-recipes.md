@@ -26,31 +26,7 @@ In the text field: `onChanged: (text) => ref.run(typeQuery, text)`. The query is
 
 ## Infinite scroll
 
-```dart
-final feedIds = asyncDerived(
-  (ref) => ref.watch(feedApi).ids(abort: ref.cancelSignal.whenCancelled),
-  name: 'feedIds',
-);
-final shown = state((ref) => pageSize, name: 'shown');
-
-final page = asyncDerived((ref) async {
-  final count = ref.watch(shown);
-  final ids = await ref.watch(feedIds.future);
-  // One node per item: loading the next page keeps the items already
-  // loaded; items the page stops showing (another feed, new ids after a
-  // refresh) are released.
-  return Future.wait([
-    for (final id in ids.take(count)) ref.watch(product(id).future),
-  ]);
-}, name: 'page');
-
-void loadMore(Ref ref) {
-  if (ref.read(page).isLoading) return;
-  ref.update(shown, (n) => n + pageSize);
-}
-```
-
-Call `loadMore(ref)` when the list nears its end. While the next page loads, `page` is `AsyncLoading` with the current items in `valueOrNull`, so the list stays on screen with a spinner at the bottom. The id list is loaded once and awaited with `.future`. Each item is its own keyed node, shared with any detail page that shows it, so loading the next page does not fetch the first one again; items the page stops showing are released.
+Use `paged` from `package:orvo/collection.dart`: it tracks the next page, whether one is loading, the end of the list and a failed page, and starts over when the list's inputs change. See [Lists that grow with `paged`](10-paged.md); orvo news builds its feed with it.
 
 ## Saving settings
 
