@@ -153,6 +153,9 @@ jobs:
     name: e2e (web, Safari, ${{ matrix.app }})
     strategy:
       fail-fast: false
+      # One app at a time: fewer macOS runners at once (a job waited for a
+      # runner until GitHub cancelled it on 2026-12-02).
+      max-parallel: 1
       matrix:
         app: [packages/orvo/example, apps/orvo_news]
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
@@ -231,6 +234,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # Fewer downloads from Maven Central, which answered 429 Too Many
+          # Requests on 2026-12-02.
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
@@ -251,6 +257,9 @@ jobs:
     name: e2e (iOS simulator, ${{ matrix.app }})
     strategy:
       fail-fast: false
+      # One app at a time: fewer macOS runners at once (a job waited for a
+      # runner until GitHub cancelled it on 2026-12-02).
+      max-parallel: 1
       matrix:
         app: [packages/orvo/example, apps/orvo_news]
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
@@ -284,6 +293,9 @@ jobs:
     name: e2e (macOS desktop, ${{ matrix.app }})
     strategy:
       fail-fast: false
+      # One app at a time: fewer macOS runners at once (a job waited for a
+      # runner until GitHub cancelled it on 2026-12-02).
+      max-parallel: 1
       matrix:
         app: [packages/orvo/example, apps/orvo_news]
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
