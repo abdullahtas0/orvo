@@ -29,6 +29,7 @@ export 'src/api/defs.dart'
         StateDef,
         StateWrite,
         action,
+        appLifecycle,
         asyncDerived,
         derived,
         family,
@@ -43,6 +44,7 @@ export 'src/core/errors.dart'
         EffectErrors,
         EffectLoopError,
         MissingScopeError,
+        NestedScopeError,
         OrvoError,
         WriteDuringComputeError;
 export 'src/core/lifecycle.dart'

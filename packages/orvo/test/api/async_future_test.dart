@@ -198,6 +198,37 @@ void main() {
     expect(await c.read(source.future), 42);
   });
 
+  test('several async nodes combine with a record .wait (ADR-0009, 1.0 '
+      'decision)', () async {
+    final user = asyncDerived((ref) async => 'ada');
+    final settings = asyncDerived((ref) async => 3);
+    final combined = asyncDerived((ref) async {
+      final (name, level) = await (
+        ref.watch(user.future),
+        ref.watch(settings.future),
+      ).wait;
+      return '$name:$level';
+    });
+    container.listen(combined, (_, _) {});
+    expect(await container.read(combined.future), 'ada:3');
+
+    final failing = asyncDerived<int>((ref) async => throw StateError('x'));
+    final both = asyncDerived((ref) async {
+      final (name, value) = await (
+        ref.watch(user.future),
+        ref.watch(failing.future),
+      ).wait;
+      return '$name$value';
+    });
+    container.listen(both, (_, _) {});
+    await settle();
+    await settle();
+    expect(
+      container.read(both).error,
+      isA<ParallelWaitError<Object?, Object?>>(),
+    );
+  });
+
   test('the future definition is stable and named after its source', () {
     final source = asyncDerived((ref) async => 1, name: 'user');
     expect(identical(source.future, source.future), isTrue);

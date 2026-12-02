@@ -15,6 +15,8 @@
 /// binding lives in `lib/src/flutter/lifecycle_binding.dart`.
 library;
 
+import 'package:meta/meta.dart';
+
 import 'errors.dart';
 import 'graph.dart';
 
@@ -161,14 +163,17 @@ final class LifecycleHookErrors extends OrvoError {
 /// Holds the normalized lifecycle state as a graph node and runs hooks on
 /// transitions.
 final class LifecycleController {
-  /// Creates a controller whose state starts at [initial].
+  /// Creates a controller whose state starts at [initial]. Internal: every
+  /// container has one (`OrvoContainer.lifecycle`).
+  @internal
   LifecycleController(
     Graph graph, {
     AppLifecycle initial = AppLifecycle.running,
   }) : state = graph.source(initial, label: 'appLifecycle');
 
-  /// The current state. Read it inside derived nodes and effects to react to
-  /// lifecycle changes.
+  /// The current state as a graph node. Internal: watch `appLifecycle`
+  /// instead.
+  @internal
   final SourceNode<AppLifecycle> state;
 
   final List<LifecycleHook> _hooks = [];

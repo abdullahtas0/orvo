@@ -107,6 +107,26 @@ final class MissingScopeError extends OrvoError {
   final String widget;
 }
 
+/// An `OrvoScope` with its own container was placed inside another one.
+///
+/// Nested scopes that inherit from their parent (ADR-0005) are not in 1.0;
+/// rejecting them now keeps that addition from changing what a nested scope
+/// means (ADR-0022). For a separate, isolated container inside a scope, use
+/// `OrvoScope.withContainer`.
+final class NestedScopeError extends OrvoError {
+  /// Creates the error for the scope described by [scope].
+  NestedScopeError(this.scope)
+    : super(
+        'OV010',
+        'An OrvoScope ($scope) was placed inside another OrvoScope. Use one '
+            'OrvoScope at the root. For an isolated container in a subtree, '
+            'use OrvoScope.withContainer.',
+      );
+
+  /// Description of the inner scope.
+  final String scope;
+}
+
 /// Why an action call did not produce a result.
 enum ActionCancelReason {
   /// Dropped: a run was already in progress (`Concurrency.drop`).
