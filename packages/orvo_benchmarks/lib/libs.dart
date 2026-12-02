@@ -1,4 +1,4 @@
-// One interface over orvo, riverpod and preact_signals, so every workload is
+// One interface over orvo, riverpod, preact_signals and MobX, so every workload is
 // written once and runs unchanged on each library. Each adapter uses the
 // library's idiomatic API.
 //
@@ -6,6 +6,7 @@
 // ignore_for_file: implementation_imports
 library;
 
+import 'package:mobx/mobx.dart' as mobx;
 import 'package:orvo/src/core/graph.dart' as orvo;
 import 'package:orvo/src/core/scheduler.dart' as orvo;
 import 'package:preact_signals/preact_signals.dart' as sig;
@@ -205,4 +206,58 @@ List<ReactiveLib Function()> allLibs() => [
   () => OrvoLib(microtask: true),
   SignalsLib.new,
   RiverpodLib.new,
+  MobxLib.new,
 ];
+
+/// MobX 2.7.0 with its idiomatic API: `Observable`, `Computed`, `reaction`,
+/// writes in `runInAction`. Computed values use `keepAlive: true`: by
+/// default MobX does not cache a computed value that nothing observes and
+/// recomputes it on every read, while the other libraries cache it. Without
+/// it the read-after-write workloads would measure that difference only.
+final class MobxLib implements ReactiveLib {
+  final List<mobx.ReactionDisposer> _disposers = [];
+
+  @override
+  String get name => 'mobx 2.7.0';
+
+  @override
+  bool get hasBatch => true;
+
+  @override
+  Object source(int initial) => mobx.Observable<int>(initial);
+
+  @override
+  Object derived(int Function(Reader read) compute) =>
+      mobx.Computed<int>(() => compute(_read), keepAlive: true);
+
+  static int _read(Object node) => switch (node) {
+    mobx.Observable<int>() => node.value,
+    mobx.Computed<int>() => node.value,
+    _ => throw ArgumentError(node),
+  };
+
+  @override
+  void listen(Object node, void Function(int value) onChange) {
+    _disposers.add(mobx.reaction<int>((_) => _read(node), onChange));
+  }
+
+  @override
+  void write(Object node, int value) =>
+      mobx.runInAction(() => (node as mobx.Observable<int>).value = value);
+
+  @override
+  int read(Object node) => _read(node);
+
+  @override
+  void batch(void Function() body) => mobx.runInAction(body);
+
+  @override
+  Future<void> settle() async {}
+
+  @override
+  void dispose() {
+    for (final dispose in _disposers) {
+      dispose();
+    }
+  }
+}

@@ -106,7 +106,9 @@ final class OrvoContainer implements Ref {
   final Set<_Key> _releaseCandidates = {};
   Timer? _releaseTimer;
   final Map<NodeDef<Object?>, Node<Object?>> _nodes = Map.identity();
-  final List<EffectNode> _listeners = [];
+  // A set: stopping a listener removes it in O(1) (a list made stopping
+  // 10k listeners quadratic; keyed_async benchmark).
+  final Set<EffectNode> _listeners = Set.identity();
   bool _disposed = false;
 
   /// The app lifecycle, as a graph node with hooks (ADR-0012).
@@ -191,18 +193,29 @@ final class OrvoContainer implements Ref {
   /// Releases the keyed nodes that nothing watches (INV-34).
   void _releaseUnwatched() {
     _releaseTimer = null;
+    // One pass per shared dependency for all the unsubscriptions below.
+    graph.bulkUnsubscribe(_releaseCandidatesNow);
+  }
+
+  void _releaseCandidatesNow() {
+    // Whole batches: taking `first` and removing it one at a time is
+    // quadratic on a LinkedHashSet, whose removals leave holes that `first`
+    // walks over (20k keys took 4x as long as 10k).
     while (_releaseCandidates.isNotEmpty && !_disposed) {
-      final key = _releaseCandidates.first;
-      _releaseCandidates.remove(key);
-      final def = _members[key];
-      if (def == null || _isWatched(def)) continue;
-      final runner = _asyncRunners[def];
-      if (runner != null && runner.awaited) {
-        // Someone awaits this load's future: release after it (INV-32).
-        runner.onPeriodEnd = () => _scheduleRelease(key);
-        continue;
+      final batch = _releaseCandidates.toList();
+      _releaseCandidates.clear();
+      for (final key in batch) {
+        if (_disposed) return;
+        final def = _members[key];
+        if (def == null || _isWatched(def)) continue;
+        final runner = _asyncRunners[def];
+        if (runner != null && runner.awaited) {
+          // Someone awaits this load's future: release after it (INV-32).
+          runner.onPeriodEnd = () => _scheduleRelease(key);
+          continue;
+        }
+        _release(key, def);
       }
-      _release(key, def);
     }
   }
 

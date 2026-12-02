@@ -1,3 +1,12 @@
+## Unreleased
+
+- Performance: releasing many keyed nodes, or stopping many listeners, at
+  once is linear instead of quadratic. 10k keys that share a dependency
+  were released in 312 ms, now in 6.4 ms (benchmark/RESULTS.md, round 4).
+  Removing an observer swaps instead of shifting the list, nodes with many
+  observers keep an index of positions, `container.listen` keeps its
+  listeners in a set, and keys released together unsubscribe in one pass.
+
 ## 1.0.0
 
 The first stable release. The public API is frozen: 1.x only adds to it

@@ -114,6 +114,48 @@ final class Graph {
     }
   }
 
+  /// Observer positions of nodes with many observers (`Node._removeObserver`).
+  final Expando<Map<_Computation, int>> _observerIndex = Expando('observers');
+
+  /// Observer removals collected by [bulkUnsubscribe]: node -> observers to
+  /// remove. Null outside a bulk.
+  Map<Node<Object?>, Set<_Computation>>? _pendingRemovals;
+
+  /// Runs [body], applying the observer removals it makes at the end in one
+  /// pass per node instead of one list removal each. Releasing many nodes
+  /// that share a dependency is then linear instead of quadratic. Nodes left
+  /// without observers are reported (and derived nodes unsubscribe in turn)
+  /// at the end, round by round. Subscribing again inside [body] cancels a
+  /// pending removal.
+  void bulkUnsubscribe(void Function() body) {
+    if (_pendingRemovals != null) {
+      body();
+      return;
+    }
+    var pending = _pendingRemovals =
+        Map<Node<Object?>, Set<_Computation>>.identity();
+    try {
+      body();
+    } finally {
+      while (pending.isNotEmpty) {
+        final next = _pendingRemovals =
+            Map<Node<Object?>, Set<_Computation>>.identity();
+        for (final MapEntry(key: node, value: removed) in pending.entries) {
+          final observers = node._observers;
+          if (observers.isEmpty) continue;
+          observers.removeWhere(removed.contains);
+          _observerIndex[node] = null; // positions changed
+          if (observers.isEmpty) {
+            if (node is DerivedNode<Object?>) node._onUnobserved();
+            onUnobserved?.call(node);
+          }
+        }
+        pending = next;
+      }
+      _pendingRemovals = null;
+    }
+  }
+
   /// Called when a node loses its last observer, so its owner can release
   /// it (keyed nodes, ADR-0021). Not called for nodes that were never
   /// observed.
@@ -462,6 +504,9 @@ NodeSnapshot _snapshotOf(Object item) {
 // list field only ever holds one list class and the AOT compiler can inline
 // indexing (a mixed `const []`/growable field cost ~25% of a stale read in
 // the F0.8 AOT profile).
+/// From how many observers a node keeps an index of their positions.
+const int _indexedObservers = 32;
+
 final List<_Computation> _noObservers = <_Computation>[];
 final List<Node<Object?>> _noDeps = <Node<Object?>>[];
 final List<int> _noVersions = <int>[];
@@ -563,13 +608,49 @@ sealed class Node<T> {
       _observers = [observer];
     } else {
       _observers.add(observer);
+      if (_observers.length > _indexedObservers) {
+        graph._observerIndex[this]?[observer] = _observers.length - 1;
+      }
     }
   }
 
+  /// Positions of the observers of a node with many of them, for removal in
+  /// constant time. Built on the first removal, dropped when the list is
+  /// small again; small lists are searched.
+  static Map<_Computation, int> _indexOf(List<_Computation> observers) =>
+      Map.identity()
+        ..addAll({for (var i = 0; i < observers.length; i++) observers[i]: i});
+
   void _removeObserver(_Computation observer) {
-    // The initial list is const and would throw on remove.
-    if (_observers.isEmpty) return;
-    _observers.remove(observer);
+    // The shared empty list must never be modified.
+    final observers = _observers;
+    if (observers.isEmpty) return;
+    // Swap with the last observer instead of List.remove, which shifts every
+    // later element: releasing 10k keys that share one dependency was
+    // quadratic (312 ms; keyed_async benchmark). Observer order is not part
+    // of any guarantee: effects are ordered by when they were marked.
+    // A node with many observers keeps an index (a search per removal made
+    // releasing n watchers of one node quadratic, 20k keys took 4x 10k).
+    final index = observers.length > _indexedObservers
+        ? (graph._observerIndex[this] ??= _indexOf(observers))
+        : null;
+    final last = observers.length - 1;
+    if (identical(observers[last], observer)) {
+      observers.removeLast();
+      index?.remove(observer);
+    } else {
+      final i = index != null
+          ? (index.remove(observer) ?? -1)
+          : observers.indexOf(observer);
+      if (i < 0) return;
+      final moved = observers[last];
+      observers[i] = moved;
+      observers.removeLast();
+      index?[moved] = i;
+    }
+    if (index != null && observers.length <= _indexedObservers) {
+      graph._observerIndex[this] = null;
+    }
   }
 
   void _checkNotDisposed() {
@@ -817,12 +898,21 @@ mixin _Computation {
   }
 
   void _subscribeTo(Node<Object?> dep) {
+    // Inside a bulk, this observer may still be listed with a pending
+    // removal: cancel the removal instead of listing it twice.
+    final pending = _graph._pendingRemovals;
+    if (pending != null && (pending[dep]?.remove(this) ?? false)) return;
     final wasObserved = dep._observers.isNotEmpty;
     dep._addObserver(this);
     if (!wasObserved && dep is DerivedNode<Object?>) dep._onObserved();
   }
 
   void _unsubscribeFrom(Node<Object?> dep) {
+    final pending = _graph._pendingRemovals;
+    if (pending != null) {
+      (pending[dep] ??= Set<_Computation>.identity()).add(this);
+      return;
+    }
     dep._removeObserver(this);
     if (dep._observers.isEmpty) {
       if (dep is DerivedNode<Object?>) dep._onUnobserved();
