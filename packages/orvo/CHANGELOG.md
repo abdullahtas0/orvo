@@ -1,5 +1,9 @@
 ## Unreleased
 
+- The schedulers are public: `FlushScheduler`, `SyncScheduler` and
+  `MicrotaskScheduler` from `package:orvo/core.dart`, and
+  `FrameAwareScheduler` from `package:orvo/orvo.dart`, so a container
+  passed to `OrvoScope.withContainer` can be set up as documented.
 - Reactive core: `state`, `derived`, glitch-free push-pull updates, cycle
   detection (OV001), lazy derived values, batched writes.
 - Async data: `asyncDerived` with `AsyncValue` (idle, loading, data, error),

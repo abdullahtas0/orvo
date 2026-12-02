@@ -270,6 +270,10 @@ DerivedDef<T> derived<T>(
 
 /// Defines a value produced by asynchronous work.
 ///
+/// The work starts the first time the value is read or watched, not when
+/// the definition is created. Until it finishes, the value is
+/// [AsyncLoading].
+///
 /// ```dart
 /// final user = asyncDerived((ref) async {
 ///   final id = ref.watch(userId);
