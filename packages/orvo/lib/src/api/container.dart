@@ -103,16 +103,11 @@ final class OrvoContainer implements Ref {
   Node<T> nodeOf<T>(NodeDef<T> def) {
     final existing = _nodes[def];
     if (existing != null) {
-      // An async node's value is written by an effect. If a change has
-      // scheduled that effect but it has not run yet (Flutter runs effects in
-      // a microtask), run it now: reads are never deferred (ADR-0007).
-      switch (def) {
-        case AsyncDerivedDef():
-          _asyncRunners[def]?.catchUp();
-        case AsyncFutureDef(:final source):
-          _asyncRunners[source]?.catchUp();
-        default:
-      }
+      // Async nodes are written by effects. If a change has scheduled one
+      // that has not run yet (Flutter runs effects in a microtask), run it,
+      // and what it depends on, first: reads are never deferred (ADR-0007),
+      // also for nodes that depend on async nodes (ADR-0020).
+      if (graph.hasStaleMaintainers) graph.catchUp();
       return existing as Node<T>;
     }
     if (_disposed) throw StateError('OrvoContainer used after dispose');
@@ -251,6 +246,9 @@ final class _AsyncRunner<T> {
       _run,
       label: 'async(${def.name ?? 'node'})',
     );
+    container.graph
+      ..maintain(state, _effect)
+      ..maintain(future, _effect);
   }
 
   final OrvoContainer container;
@@ -334,13 +332,6 @@ final class _AsyncRunner<T> {
     } else {
       container.graph.runWithWriteContext(context, () => state.value = value);
     }
-  }
-
-  /// Starts the run a change has scheduled but the scheduler has not run
-  /// yet, so a read sees it (ADR-0007).
-  void catchUp() {
-    if (_inRun || _disposed) return;
-    _effect.runIfStale();
   }
 
   void refresh() {

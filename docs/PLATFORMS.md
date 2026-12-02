@@ -172,14 +172,20 @@ Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı 
 
 Düzeltme önerisi Flutter'a gönderildi: **flutter/flutter#197717** (`open`'ı 10 × 100 ms yeniden dener, uygulama kapanınca durur, hata mesajına stderr'i ekler). Aynı master revizyonunda yamasız iki uyarı, yamalı sıfır uyarı ölçüldü.
 
+- **02.12.2026, yerelde:** orvo_news'un profile E2E'si macOS'ta arka arkaya koşturulunca bazı çalışmalar takıldı. Uygulama penceresi öne gelmemişti ve başka pencerelerin arkasında kalmıştı. Görünmeyen bir pencere yeni kare almadığı için test ilerlemedi; bir çalışmada bu `pumpAndSettle timed out` olarak göründü. Aynı kod diğer çalışmalarda geçti. CI işlerinin zaman sınırı bu yüzden var.
+
 ### Derleme modları (02.12.2026)
 
-Örnek uygulamanın E2E testi her hedefte debug'ın yanında AOT bir derlemeyle de koşuyor:
+İki uygulamanın E2E testi her hedefte debug'ın yanında AOT bir derlemeyle de koşuyor: örnek uygulama ve dogfood uygulaması `apps/orvo_news` ([dogfood.md](dogfood.md)). CI'da her iş bu iki uygulama için bir matris olarak çalışıyor.
 
 - **Native:** `flutter drive --profile` (Linux, Windows, macOS, Android emülatör). Flutter Driver native hedeflerde release derlemeyi çalıştırmıyor ("does not support running in release mode"). Profile, release gibi AOT derleniyor ve assert'leri kapatıyor; bu yüzden release'e en yakın seçenek.
-- **Web:** debug, `--release` ve `--release --wasm`; Chrome, Firefox ve Safari'de. Wasm'ı desteklemeyen tarayıcıda JS'e düşer.
+- **Web:** debug ve `--release` Chrome, Firefox ve Safari'de; `--release --wasm` Chrome'da.
+  - Firefox ve Safari'de varsayılan olarak Wasm çalışmaz: Flutter yükleyicisinin Wasm izin listesi yalnızca Blink'i içeriyor (`{blink:true, gecko:false, webkit:false}`). `flutter build web --wasm` bu tarayıcılara derlemenin dart2js yedeğini veriyor. Bu yedek, release çalışmasının sürdüğü JS kodu. Safari'de üretim Wasm derlemesinin yedekle açıldığı elle doğrulandı (02.12.2026).
+  - `flutter drive --wasm` ise yalnızca dart2wasm derliyor, yedek yok. Bu yüzden Firefox ve Safari'de uygulama hiç başlamıyor ve araç hata vermeden CI zaman aşımına kadar bekliyor (flutter/flutter#172006, açık; bu durum oraya eklendi). CI bu tarayıcılarda bu adım yerine üretim Wasm derlemesinde dart2js yedeğinin bulunduğunu denetliyor.
 - **iOS:** simülatör profile ve release'i desteklemiyor, iOS debug'da koşuyor. Release için fiziksel cihaz gerekiyor.
 
 **Bulunan sorun:** test profile modda başarısız oldu, debug'da geçiyordu. Sebep Flutter'da: `tester.enterText`, kayıtlı bir `TestTextInput` yoksa metni istemci kimliği `-1` ile gönderiyor. Framework bu kimliği yalnızca bir `assert` içinde kabul ediyor (`services/text_input.dart`), bu yüzden profile ve release'te metin sessizce düşüyor. Test, `binding.testTextInput.register()` ile her modda çalışıyor (flutter/flutter#161417'deki çözüm). Yerelde profile modda macOS ve Android emülatörde doğrulandı.
+
+**Okunamayan hatalar:** profile ve release derlemelerinde `integration_test` başarısız bir testin ayrıntısını kaybediyor. Native'de yalnızca "Instance of 'FlutterErrorDetails'" yazıyor, web'de hiçbir şey yazmıyor. Sebep: bu modlarda araç `--delete-tostring-package-uri=package:flutter` ile derliyor, yani `FlutterErrorDetails.toString()` yok. Binding ise hatayı bu metinle kaydediyor. orvo_news'un testleri `integration_test/support.dart` ile hatanın kendisini ve yığın izini kaydediyor. Bildirim: flutter/flutter#197770.
 
 Yaşam döngüsü olaylarının platform farkları test kitiyle de simüle edilir. Böylece her platformun olay sırası birim testte doğrulanır ([INV-23](INVARIANTS.md)).

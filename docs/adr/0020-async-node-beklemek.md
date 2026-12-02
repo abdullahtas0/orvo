@@ -27,11 +27,19 @@ Riverpod'da karşılığı `ref.watch(provider.future)` (`riverpod@3.5.0:lib/src
 ## Ek karar: async okumalar ertelenmez
 Uygulamayı `def.future`'a geçirirken bir hata bulundu: `refresh(x)` ya da bir bağımlılık değişikliğinin hemen ardından `read(x)` önceki sonucu döndürüyordu. Önceki sonuç yükleme durumu bile değildi, eski veriydi. Sebebi şu: async node'un değerini bir effect yazıyor ve Flutter'ın zamanlayıcısı effect'leri microtask'te çalıştırıyor. Bu, "okumalar asla ertelenmez" ilkesini ([ADR-0007](0007-phase-aware-scheduler.md)) async node'lar için bozuyordu. `def.future` için de ciddi bir sorundu: yenilemeden hemen sonra `await read(x.future)` eski, tamamlanmış Future'ı alıyordu.
 
-Karar: bir async node'u ya da onun `future`'ını okumak, o node'un zamanlanmış ama henüz çalışmamış effect'ini önce çalıştırır (`EffectNode.runIfStale`). Türetilmiş bir hesaplamanın içinde yazmaya izin olmadığından orada çalıştırmaz. Zamanlanmış çalışma yine gerçekleşir.
+Karar: container üzerinden yapılan bir okuma, async node'ların zamanlanmış ama henüz çalışmamış effect'lerini önce çalıştırır.
+- Effect'ler bağımlılık sırasıyla çalışır: önce okunan node'un yukarısındakiler, aradaki türetilmiş node'lar üzerinden de.
+- Graf, hangi effect'in hangi kaynağı yazdığını bilir (`Graph.maintain`) ve zamanlanmış olanları sayar. Sayaç sıfırsa okuma hiçbir ek iş yapmaz.
+- Türetilmiş bir hesaplamanın içinde yazmaya izin olmadığından orada çalıştırmaz. Zamanlanmış çalışma yine gerçekleşir.
+
+İlk sürüm yalnızca okunan node'un kendi effect'ini çalıştırıyordu. Web'deki E2E testi bunun yetmediğini gösterdi:
+- `refreshFeed` yukarıdaki `feedIds`'i yeniliyordu, `RefreshIndicator` ise aşağıdaki `feedStories.future`'ı okuyordu ve eski, tamamlanmış Future'ı alıyordu.
+- Native'de zamanlama tesadüfen tutuyordu, optimize JS'te tutmadı.
+- Aynı açık, async bir node'u okuyan türetilmiş node'lar için de vardı.
 
 Erken çalışan effect, flush ona ulaşana kadar kuyrukta bağlı kalır. Tekrar işaretlenirse ikinci kez bağlanmaması gerekir: aksi hâlde kuyruğun kuyruk göstergesi eski bağlantıyı ezer ve arkasındaki effect'ler kaybolur. Bunun için `EffectNode._queued` bayrağı eklendi. Mutasyon testi tam olarak bu kaybı gösteriyor (`test/core/scheduler_test.dart`).
 
-Performans etkisi ölçüldü. Karşılaştırma benchmark'ı (`bin/compare.dart`, AOT) değişiklikten önce ve sonra ikişer kez dönüşümlü çalıştırıldı: diamond 57.4–57.7 ms'ye karşı 57.4–57.6 ms, zincir 104.9–107.7 ms'ye karşı 103.5–108.0 ms, 1M senkron dinleyici çağrısı 44.2 ms'ye karşı 44.1–44.3 ms. Fark, çalışmalar arasındaki oynamanın içinde kalıyor.
+Performans etkisi iki kez ölçüldü: `_queued` bayrağından sonra ve geçişli yakalamadan sonra. Graf seviyesindeki benchmark'larda maintain sayacı sıfır kaldığı için ek kod çalışmıyor. Karşılaştırma benchmark'ı (`bin/compare.dart`, AOT) değişiklikten önce ve sonra ikişer kez dönüşümlü çalıştırıldı: diamond 57.4–57.7 ms'ye karşı 57.4–57.6 ms, zincir 104.9–107.7 ms'ye karşı 103.5–108.0 ms, 1M senkron dinleyici çağrısı 44.2 ms'ye karşı 44.1–44.3 ms. Fark, çalışmalar arasındaki oynamanın içinde kalıyor.
 
 ## Doğrulama
 `test/api/async_future_test.dart` (ertelenen zamanlayıcıyla iki test dahil) ve `test/core/scheduler_test.dart` (`EffectNode.runIfStale`). Mutasyonlar testlerde yakalanıyor:
@@ -39,3 +47,8 @@ Performans etkisi ölçüldü. Karşılaştırma benchmark'ı (`bin/compare.dart
 - her çalışmada yeni bir Future oluşuyor;
 - hata ya da dispose sonrasında Future tamamlanmıyor;
 - erken çalışan bir effect kuyruğa iki kez bağlanıyor.
+- yukarıdaki effect'ler yürünmüyor;
+- türetilmiş node'lar üzerinden yürünmüyor;
+- zamanlanmış maintain effect'leri sayılmıyor.
+
+Sıra testleri, aşağıdaki node'un yukarıdakinden önce oluştuğu durumu da kapsıyor: aşağıdaki node, yukarıdakini yalnızca bir `await`'ten sonra okuyor.
