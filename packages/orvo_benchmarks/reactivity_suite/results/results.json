@@ -1,0 +1,1787 @@
+{
+ "rounds": 3,
+ "times": {
+  "alien_signals": {
+   "avoidablePropagation": [
+    94027,
+    95954,
+    97508
+   ],
+   "broadPropagation": [
+    171188,
+    166603,
+    174418
+   ],
+   "deepPropagation": [
+    75169,
+    73074,
+    73181
+   ],
+   "diamond": [
+    133540,
+    127967,
+    123153
+   ],
+   "mux": [
+    259513,
+    257286,
+    262179
+   ],
+   "repeatedObservers": [
+    19957,
+    18631,
+    19008
+   ],
+   "triangle": [
+    49050,
+    48139,
+    48465
+   ],
+   "unstable": [
+    34671,
+    33470,
+    33862
+   ],
+   "molBench": [
+    339378,
+    338014,
+    341605
+   ],
+   "create_signals": [
+    24869,
+    20565,
+    18405
+   ],
+   "comp_0to1": [
+    8546,
+    7137,
+    12045
+   ],
+   "comp_1to1": [
+    20607,
+    11871,
+    14787
+   ],
+   "comp_2to1": [
+    17177,
+    12958,
+    18022
+   ],
+   "comp_4to1": [
+    5716,
+    8039,
+    4088
+   ],
+   "comp_1000to1": [
+    3,
+    2,
+    3
+   ],
+   "comp_1to2": [
+    2976,
+    16791,
+    21349
+   ],
+   "comp_1to4": [
+    15611,
+    14738,
+    16686
+   ],
+   "comp_1to8": [
+    3482,
+    4013,
+    4681
+   ],
+   "comp_1to1000": [
+    3668,
+    2193,
+    2605
+   ],
+   "update_1to1": [
+    2727,
+    2581,
+    2707
+   ],
+   "update_2to1": [
+    1354,
+    1255,
+    1356
+   ],
+   "update_4to1": [
+    668,
+    632,
+    705
+   ],
+   "update_1000to1": [
+    6,
+    6,
+    6
+   ],
+   "update_1to2": [
+    1325,
+    1231,
+    1427
+   ],
+   "update_1to4": [
+    658,
+    624,
+    723
+   ],
+   "update_1to1000": [
+    22,
+    20,
+    24
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    4019,
+    3895,
+    3864
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    10095,
+    11133,
+    11014
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    33750,
+    28832,
+    37188
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    164758,
+    158921,
+    185471
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    126399,
+    120813,
+    125919
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    194417,
+    197414,
+    205792
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    338903,
+    361727,
+    374137
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    110007,
+    114723,
+    119975
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    178768,
+    174389,
+    184085
+   ]
+  },
+  "mobx": {
+   "avoidablePropagation": [
+    822627,
+    826018,
+    828493
+   ],
+   "broadPropagation": [
+    968622,
+    940021,
+    963557
+   ],
+   "deepPropagation": [
+    427210,
+    434391,
+    427680
+   ],
+   "diamond": [
+    576789,
+    572077,
+    575359
+   ],
+   "mux": [
+    639097,
+    641370,
+    642426
+   ],
+   "repeatedObservers": [
+    69146,
+    67832,
+    67843
+   ],
+   "triangle": [
+    188407,
+    187986,
+    187879
+   ],
+   "unstable": [
+    143409,
+    143599,
+    142927
+   ],
+   "molBench": [
+    367685,
+    365671,
+    365897
+   ],
+   "create_signals": [
+    30907,
+    29843,
+    38159
+   ],
+   "comp_0to1": [
+    18365,
+    18160,
+    20819
+   ],
+   "comp_1to1": [
+    23720,
+    23151,
+    26074
+   ],
+   "comp_2to1": [
+    17487,
+    14573,
+    15225
+   ],
+   "comp_4to1": [
+    11778,
+    8435,
+    8568
+   ],
+   "comp_1000to1": [
+    13,
+    12,
+    12
+   ],
+   "comp_1to2": [
+    21467,
+    16172,
+    17436
+   ],
+   "comp_1to4": [
+    16392,
+    16429,
+    16865
+   ],
+   "comp_1to8": [
+    15361,
+    14105,
+    14882
+   ],
+   "comp_1to1000": [
+    10938,
+    10523,
+    11905
+   ],
+   "update_1to1": [
+    15519,
+    15062,
+    15535
+   ],
+   "update_2to1": [
+    7790,
+    7434,
+    7505
+   ],
+   "update_4to1": [
+    3865,
+    4034,
+    3642
+   ],
+   "update_1000to1": [
+    35,
+    40,
+    37
+   ],
+   "update_1to2": [
+    8012,
+    8458,
+    7615
+   ],
+   "update_1to4": [
+    3748,
+    4202,
+    3832
+   ],
+   "update_1to1000": [
+    114,
+    127,
+    128
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    20748,
+    18117,
+    29377
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    80847,
+    78000,
+    99681
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    188672,
+    180484,
+    205253
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    555478,
+    543509,
+    593695
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    420007,
+    413248,
+    413792
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    588997,
+    578831,
+    601250
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    871601,
+    858953,
+    854597
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    342492,
+    364990,
+    337092
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    504391,
+    497435,
+    498736
+   ]
+  },
+  "orvo_core": {
+   "avoidablePropagation": [
+    145842,
+    145169,
+    145333
+   ],
+   "broadPropagation": [
+    221357,
+    226501,
+    224986
+   ],
+   "deepPropagation": [
+    93864,
+    95800,
+    93549
+   ],
+   "diamond": [
+    160050,
+    163125,
+    159982
+   ],
+   "mux": [
+    323324,
+    332022,
+    325694
+   ],
+   "repeatedObservers": [
+    31136,
+    31773,
+    31232
+   ],
+   "triangle": [
+    56477,
+    57602,
+    58966
+   ],
+   "unstable": [
+    65622,
+    66551,
+    67663
+   ],
+   "molBench": [
+    342604,
+    342908,
+    345011
+   ],
+   "create_signals": [
+    25434,
+    25409,
+    24359
+   ],
+   "comp_0to1": [
+    18741,
+    16210,
+    17525
+   ],
+   "comp_1to1": [
+    23819,
+    19198,
+    22800
+   ],
+   "comp_2to1": [
+    12384,
+    5833,
+    12106
+   ],
+   "comp_4to1": [
+    2380,
+    4819,
+    2847
+   ],
+   "comp_1000to1": [
+    4,
+    4,
+    3
+   ],
+   "comp_1to2": [
+    11094,
+    11057,
+    11068
+   ],
+   "comp_1to4": [
+    9626,
+    16197,
+    9520
+   ],
+   "comp_1to8": [
+    5700,
+    8845,
+    5586
+   ],
+   "comp_1to1000": [
+    2811,
+    4164,
+    2961
+   ],
+   "update_1to1": [
+    3410,
+    4626,
+    3775
+   ],
+   "update_2to1": [
+    1701,
+    2134,
+    1886
+   ],
+   "update_4to1": [
+    818,
+    2522,
+    908
+   ],
+   "update_1000to1": [
+    8,
+    26,
+    9
+   ],
+   "update_1to2": [
+    1733,
+    6239,
+    1884
+   ],
+   "update_1to4": [
+    916,
+    1042,
+    979
+   ],
+   "update_1to1000": [
+    27,
+    49,
+    28
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    4863,
+    6091,
+    5424
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    16032,
+    29296,
+    16316
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    84651,
+    85620,
+    74752
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    179019,
+    178546,
+    173271
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    120153,
+    121149,
+    127740
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    271823,
+    271697,
+    297787
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    372501,
+    338921,
+    355182
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    127009,
+    120324,
+    120415
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    168533,
+    184772,
+    166248
+   ]
+  },
+  "orvo_public": {
+   "avoidablePropagation": [
+    202686,
+    198053,
+    201285
+   ],
+   "broadPropagation": [
+    538755,
+    578552,
+    553618
+   ],
+   "deepPropagation": [
+    135798,
+    152742,
+    138051
+   ],
+   "diamond": [
+    245817,
+    247586,
+    243466
+   ],
+   "mux": [
+    463021,
+    463034,
+    460299
+   ],
+   "repeatedObservers": [
+    44218,
+    44264,
+    44232
+   ],
+   "triangle": [
+    80888,
+    81038,
+    80642
+   ],
+   "unstable": [
+    88894,
+    90029,
+    89816
+   ],
+   "molBench": [
+    354742,
+    356373,
+    353539
+   ],
+   "create_signals": [
+    22551,
+    19784,
+    19320
+   ],
+   "comp_0to1": [
+    2748,
+    9782,
+    10013
+   ],
+   "comp_1to1": [
+    12700,
+    7339,
+    7979
+   ],
+   "comp_2to1": [
+    7952,
+    8255,
+    6464
+   ],
+   "comp_4to1": [
+    5985,
+    6999,
+    5929
+   ],
+   "comp_1000to1": [
+    3,
+    2,
+    2
+   ],
+   "comp_1to2": [
+    7171,
+    7627,
+    15145
+   ],
+   "comp_1to4": [
+    10895,
+    10755,
+    10054
+   ],
+   "comp_1to8": [
+    4520,
+    4650,
+    4412
+   ],
+   "comp_1to1000": [
+    4760,
+    3895,
+    2501
+   ],
+   "update_1to1": [
+    6864,
+    6559,
+    6912
+   ],
+   "update_2to1": [
+    3726,
+    3333,
+    3621
+   ],
+   "update_4to1": [
+    1556,
+    1429,
+    1809
+   ],
+   "update_1000to1": [
+    15,
+    14,
+    17
+   ],
+   "update_1to2": [
+    3241,
+    3039,
+    3531
+   ],
+   "update_1to4": [
+    1630,
+    1498,
+    1711
+   ],
+   "update_1to1000": [
+    23,
+    22,
+    25
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    15964,
+    16845,
+    22676
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    96867,
+    99050,
+    104137
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    235978,
+    248067,
+    227038
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    249905,
+    255810,
+    251230
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    181373,
+    189958,
+    180173
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    361871,
+    373751,
+    359171
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    506375,
+    460123,
+    470599
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    173468,
+    184166,
+    170269
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    281699,
+    249273,
+    245658
+   ]
+  },
+  "preact_signals": {
+   "avoidablePropagation": [
+    144445,
+    145992,
+    143111
+   ],
+   "broadPropagation": [
+    291259,
+    294100,
+    289449
+   ],
+   "deepPropagation": [
+    140300,
+    140666,
+    140169
+   ],
+   "diamond": [
+    218548,
+    210256,
+    207584
+   ],
+   "mux": [
+    320398,
+    314366,
+    308998
+   ],
+   "repeatedObservers": [
+    34472,
+    32547,
+    32728
+   ],
+   "triangle": [
+    74923,
+    78462,
+    74348
+   ],
+   "unstable": [
+    49339,
+    48924,
+    48737
+   ],
+   "molBench": [
+    346316,
+    345224,
+    344074
+   ],
+   "create_signals": [
+    20785,
+    19930,
+    19671
+   ],
+   "comp_0to1": [
+    13767,
+    10592,
+    14365
+   ],
+   "comp_1to1": [
+    3683,
+    12654,
+    12300
+   ],
+   "comp_2to1": [
+    14413,
+    13926,
+    13722
+   ],
+   "comp_4to1": [
+    6063,
+    15055,
+    17420
+   ],
+   "comp_1000to1": [
+    5,
+    4,
+    35
+   ],
+   "comp_1to2": [
+    11684,
+    15542,
+    18126
+   ],
+   "comp_1to4": [
+    19480,
+    23739,
+    12970
+   ],
+   "comp_1to8": [
+    7427,
+    4717,
+    4465
+   ],
+   "comp_1to1000": [
+    2464,
+    2564,
+    3139
+   ],
+   "update_1to1": [
+    9215,
+    7932,
+    9628
+   ],
+   "update_2to1": [
+    4594,
+    4079,
+    4931
+   ],
+   "update_4to1": [
+    2180,
+    1885,
+    2014
+   ],
+   "update_1000to1": [
+    22,
+    20,
+    20
+   ],
+   "update_1to2": [
+    6781,
+    4436,
+    4451
+   ],
+   "update_1to4": [
+    2217,
+    2017,
+    2372
+   ],
+   "update_1to1000": [
+    27,
+    25,
+    29
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    7045,
+    5739,
+    7907
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    18823,
+    15264,
+    21565
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    70453,
+    51514,
+    117802
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    336596,
+    338480,
+    358288
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    174771,
+    161310,
+    169680
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    3378281,
+    3969939,
+    3254176
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    3025146,
+    3067851,
+    2975075
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    138789,
+    188532,
+    141212
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    310492,
+    463000,
+    330506
+   ]
+  },
+  "signals_core": {
+   "avoidablePropagation": [
+    144309,
+    147879,
+    143127
+   ],
+   "broadPropagation": [
+    269342,
+    281586,
+    271870
+   ],
+   "deepPropagation": [
+    130245,
+    131925,
+    132123
+   ],
+   "diamond": [
+    202635,
+    209095,
+    210906
+   ],
+   "mux": [
+    314980,
+    308186,
+    298697
+   ],
+   "repeatedObservers": [
+    41870,
+    32728,
+    31612
+   ],
+   "triangle": [
+    82948,
+    73572,
+    72288
+   ],
+   "unstable": [
+    51514,
+    49672,
+    48316
+   ],
+   "molBench": [
+    344678,
+    348004,
+    344450
+   ],
+   "create_signals": [
+    17981,
+    18867,
+    17567
+   ],
+   "comp_0to1": [
+    6165,
+    6411,
+    6348
+   ],
+   "comp_1to1": [
+    19874,
+    24261,
+    20911
+   ],
+   "comp_2to1": [
+    12650,
+    10785,
+    11963
+   ],
+   "comp_4to1": [
+    3235,
+    3100,
+    5566
+   ],
+   "comp_1000to1": [
+    4,
+    4,
+    4
+   ],
+   "comp_1to2": [
+    13068,
+    12520,
+    9232
+   ],
+   "comp_1to4": [
+    11179,
+    10642,
+    11670
+   ],
+   "comp_1to8": [
+    5410,
+    4824,
+    9258
+   ],
+   "comp_1to1000": [
+    3212,
+    2690,
+    3309
+   ],
+   "update_1to1": [
+    9774,
+    8540,
+    8613
+   ],
+   "update_2to1": [
+    4884,
+    4666,
+    4612
+   ],
+   "update_4to1": [
+    2161,
+    2039,
+    1941
+   ],
+   "update_1000to1": [
+    21,
+    20,
+    19
+   ],
+   "update_1to2": [
+    4779,
+    4607,
+    4196
+   ],
+   "update_1to4": [
+    2381,
+    2318,
+    2084
+   ],
+   "update_1to1000": [
+    36,
+    34,
+    43
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    7837,
+    6110,
+    5357
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    28207,
+    27142,
+    16722
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    86909,
+    89690,
+    68968
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    357629,
+    361576,
+    347029
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    164230,
+    162920,
+    160685
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    3347502,
+    3160975,
+    3271480
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    3411446,
+    3409533,
+    2985546
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    177210,
+    194834,
+    134115
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    328911,
+    321189,
+    313055
+   ]
+  },
+  "solidart": {
+   "avoidablePropagation": [
+    165749,
+    167257,
+    164551
+   ],
+   "broadPropagation": [
+    286984,
+    296397,
+    273914
+   ],
+   "deepPropagation": [
+    97088,
+    112471,
+    96693
+   ],
+   "diamond": [
+    220081,
+    241139,
+    214465
+   ],
+   "mux": [
+    339405,
+    356655,
+    347788
+   ],
+   "repeatedObservers": [
+    66736,
+    65798,
+    62069
+   ],
+   "triangle": [
+    73339,
+    72828,
+    71326
+   ],
+   "unstable": [
+    80967,
+    79020,
+    78061
+   ],
+   "molBench": [
+    353135,
+    355501,
+    350322
+   ],
+   "create_signals": [
+    68652,
+    62690,
+    71468
+   ],
+   "comp_0to1": [
+    25871,
+    15746,
+    25619
+   ],
+   "comp_1to1": [
+    18701,
+    20509,
+    27284
+   ],
+   "comp_2to1": [
+    11159,
+    15160,
+    11047
+   ],
+   "comp_4to1": [
+    7322,
+    14241,
+    9943
+   ],
+   "comp_1000to1": [
+    17,
+    15,
+    18
+   ],
+   "comp_1to2": [
+    21181,
+    20667,
+    12143
+   ],
+   "comp_1to4": [
+    29596,
+    20006,
+    24002
+   ],
+   "comp_1to8": [
+    20261,
+    19272,
+    18017
+   ],
+   "comp_1to1000": [
+    13060,
+    13625,
+    11498
+   ],
+   "update_1to1": [
+    11258,
+    11026,
+    9555
+   ],
+   "update_2to1": [
+    6033,
+    5479,
+    5207
+   ],
+   "update_4to1": [
+    2519,
+    2641,
+    2240
+   ],
+   "update_1000to1": [
+    25,
+    27,
+    22
+   ],
+   "update_1to2": [
+    5454,
+    5772,
+    4845
+   ],
+   "update_1to4": [
+    2865,
+    2930,
+    2396
+   ],
+   "update_1to1000": [
+    132,
+    140,
+    116
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    6433,
+    6333,
+    5779
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    27719,
+    22219,
+    23652
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    96885,
+    86102,
+    94352
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    248217,
+    248636,
+    241304
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    172236,
+    181541,
+    198881
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    356612,
+    369572,
+    358144
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    505230,
+    525234,
+    501381
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    150209,
+    159512,
+    146413
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    245488,
+    248874,
+    239079
+   ]
+  },
+  "state_beacon": {
+   "avoidablePropagation": [
+    107865,
+    107945,
+    107383
+   ],
+   "broadPropagation": [
+    235379,
+    248613,
+    237574
+   ],
+   "deepPropagation": [
+    116449,
+    117506,
+    115838
+   ],
+   "diamond": [
+    162794,
+    166924,
+    163831
+   ],
+   "mux": [
+    308016,
+    314349,
+    309714
+   ],
+   "repeatedObservers": [
+    28259,
+    28519,
+    27927
+   ],
+   "triangle": [
+    64381,
+    61942,
+    60618
+   ],
+   "unstable": [
+    50306,
+    49528,
+    47964
+   ],
+   "molBench": [
+    344948,
+    347426,
+    340496
+   ],
+   "create_signals": [
+    8162,
+    8312,
+    7854
+   ],
+   "comp_0to1": [
+    10983,
+    11975,
+    10175
+   ],
+   "comp_1to1": [
+    20680,
+    19328,
+    16411
+   ],
+   "comp_2to1": [
+    6444,
+    3976,
+    4600
+   ],
+   "comp_4to1": [
+    2002,
+    2325,
+    1808
+   ],
+   "comp_1000to1": [
+    2,
+    3,
+    2
+   ],
+   "comp_1to2": [
+    14585,
+    11964,
+    11026
+   ],
+   "comp_1to4": [
+    12758,
+    10537,
+    9383
+   ],
+   "comp_1to8": [
+    4806,
+    3939,
+    4244
+   ],
+   "comp_1to1000": [
+    3447,
+    3447,
+    2549
+   ],
+   "update_1to1": [
+    4696,
+    4980,
+    4093
+   ],
+   "update_2to1": [
+    2294,
+    2486,
+    1956
+   ],
+   "update_4to1": [
+    1104,
+    1199,
+    924
+   ],
+   "update_1000to1": [
+    11,
+    12,
+    9
+   ],
+   "update_1to2": [
+    2161,
+    2470,
+    1883
+   ],
+   "update_1to4": [
+    1065,
+    1260,
+    943
+   ],
+   "update_1to1000": [
+    39,
+    26,
+    19
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    6271,
+    6331,
+    5887
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    22459,
+    17441,
+    17610
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    90556,
+    57500,
+    59957
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    208125,
+    206756,
+    187959
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    176517,
+    170369,
+    160279
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    296111,
+    423447,
+    304438
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    426198,
+    590665,
+    381189
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    155596,
+    978044,
+    150576
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    218083,
+    320677,
+    208668
+   ]
+  },
+  "zz_old_orvo_core": {
+   "avoidablePropagation": [
+    185871,
+    285981,
+    184660
+   ],
+   "broadPropagation": [
+    311728,
+    370866,
+    309600
+   ],
+   "deepPropagation": [
+    131362,
+    137634,
+    129433
+   ],
+   "diamond": [
+    235653,
+    244570,
+    232558
+   ],
+   "mux": [
+    386255,
+    480557,
+    389824
+   ],
+   "repeatedObservers": [
+    61773,
+    64080,
+    62006
+   ],
+   "triangle": [
+    79243,
+    86065,
+    79292
+   ],
+   "unstable": [
+    108689,
+    122221,
+    109224
+   ],
+   "molBench": [
+    351644,
+    364287,
+    347724
+   ],
+   "create_signals": [
+    22319,
+    24712,
+    18981
+   ],
+   "comp_0to1": [
+    12388,
+    17275,
+    10947
+   ],
+   "comp_1to1": [
+    14199,
+    16763,
+    12519
+   ],
+   "comp_2to1": [
+    14733,
+    21925,
+    13510
+   ],
+   "comp_4to1": [
+    5971,
+    6535,
+    5570
+   ],
+   "comp_1000to1": [
+    40,
+    35,
+    40
+   ],
+   "comp_1to2": [
+    11798,
+    12383,
+    9096
+   ],
+   "comp_1to4": [
+    33115,
+    30362,
+    22832
+   ],
+   "comp_1to8": [
+    5021,
+    6188,
+    8901
+   ],
+   "comp_1to1000": [
+    3525,
+    8226,
+    3996
+   ],
+   "update_1to1": [
+    3943,
+    17745,
+    3558
+   ],
+   "update_2to1": [
+    2063,
+    5094,
+    1793
+   ],
+   "update_4to1": [
+    1022,
+    2503,
+    847
+   ],
+   "update_1000to1": [
+    10,
+    12,
+    8
+   ],
+   "update_1to2": [
+    2128,
+    17187,
+    1787
+   ],
+   "update_1to4": [
+    2127,
+    6111,
+    882
+   ],
+   "update_1to1000": [
+    30,
+    33,
+    23
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    8811,
+    31778,
+    6375
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    39393,
+    59375,
+    24770
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    110496,
+    162308,
+    104432
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    305799,
+    407372,
+    299859
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    165655,
+    208805,
+    164422
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    2526849,
+    2682063,
+    2272850
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    1594212,
+    1963376,
+    1535122
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    135280,
+    142038,
+    134625
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    268971,
+    257323,
+    248972
+   ]
+  },
+  "zz_old_orvo_public": {
+   "avoidablePropagation": [
+    312085,
+    323980,
+    305283
+   ],
+   "broadPropagation": [
+    824749,
+    836346,
+    838516
+   ],
+   "deepPropagation": [
+    231705,
+    229856,
+    226124
+   ],
+   "diamond": [
+    445955,
+    446101,
+    444188
+   ],
+   "mux": [
+    627756,
+    617159,
+    616555
+   ],
+   "repeatedObservers": [
+    151813,
+    143198,
+    142761
+   ],
+   "triangle": [
+    144153,
+    148226,
+    145378
+   ],
+   "unstable": [
+    223463,
+    218337,
+    217866
+   ],
+   "molBench": [
+    367128,
+    365501,
+    366622
+   ],
+   "create_signals": [
+    19616,
+    18540,
+    20073
+   ],
+   "comp_0to1": [
+    17460,
+    14281,
+    17988
+   ],
+   "comp_1to1": [
+    11519,
+    3396,
+    12868
+   ],
+   "comp_2to1": [
+    6822,
+    11909,
+    10054
+   ],
+   "comp_4to1": [
+    6005,
+    2451,
+    2973
+   ],
+   "comp_1000to1": [
+    3,
+    3,
+    3
+   ],
+   "comp_1to2": [
+    15749,
+    10377,
+    12239
+   ],
+   "comp_1to4": [
+    13985,
+    20761,
+    15629
+   ],
+   "comp_1to8": [
+    4651,
+    5705,
+    7419
+   ],
+   "comp_1to1000": [
+    2611,
+    3126,
+    2501
+   ],
+   "update_1to1": [
+    15082,
+    14944,
+    15510
+   ],
+   "update_2to1": [
+    7311,
+    7897,
+    7386
+   ],
+   "update_4to1": [
+    3219,
+    3919,
+    3583
+   ],
+   "update_1000to1": [
+    36,
+    40,
+    39
+   ],
+   "update_1to2": [
+    6573,
+    7573,
+    8170
+   ],
+   "update_1to4": [
+    3442,
+    4029,
+    3782
+   ],
+   "update_1to1000": [
+    29,
+    104,
+    118
+   ],
+   "cellx1000 (first: pass, last: pass)": [
+    69381,
+    37254,
+    51566
+   ],
+   "cellx2500 (first: pass, last: pass)": [
+    196713,
+    152569,
+    182840
+   ],
+   "cellx5000 (first: pass, last: pass)": [
+    348865,
+    477310,
+    429880
+   ],
+   "10x5 - 2 sources - read 20.0% (simple, sum: pass, count: pass)": [
+    548186,
+    566178,
+    645384
+   ],
+   "10x10 - 6 sources - dynamic - read 20.0% (dynamic, sum: pass, count: pass)": [
+    373506,
+    389124,
+    425259
+   ],
+   "1000x12 - 4 sources - dynamic (large, sum: pass, count: pass)": [
+    2990545,
+    3134999,
+    3775061
+   ],
+   "1000x5 - 25 sources (wide dense, sum: pass, count: pass)": [
+    2424925,
+    2576546,
+    3129844
+   ],
+   "5x500 - 3 sources (deep, sum: pass, count: pass)": [
+    363588,
+    385304,
+    467229
+   ],
+   "100x15 - 6 sources - dynamic (very dynamic, sum: pass, count: pass)": [
+    507250,
+    522309,
+    638279
+   ]
+  }
+ },
+ "failed": {
+  "alien_signals": [],
+  "mobx": [],
+  "orvo_core": [],
+  "orvo_public": [],
+  "preact_signals": [],
+  "signals_core": [],
+  "solidart": [],
+  "state_beacon": [],
+  "zz_old_orvo_core": [],
+  "zz_old_orvo_public": []
+ }
+}

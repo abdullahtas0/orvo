@@ -96,6 +96,21 @@ Hepsi sahte saat (`FakeClock`) ve `simulateLifecycle` ile property testine uygun
 
 ## 1.2: `collection.dart` ve `persist.dart`
 
+### Çekirdek v3: en hızlı Dart reaktif kütüphanesini geçmek
+- **Gerekçe:** Kullanıcı hedefi 02.12.2026'da belirlendi: hiçbir rakip orvo'dan hızlı olmamalı.
+- **Durum:** ADR-0024 (1.1) ile orvo'nun çekirdeği bağımsız benchmark'ta 4.'lükten 2.'liğe çıktı. alien_signals 2.5.0 hâlâ önde:
+  - çekirdekte 1.19×;
+  - public API'de 1.85×.
+  - Kendi benchmark'larımızda zincir, node oluşturma ve bellek (487 bayt, alien_signals 261) geride.
+- **Kapsam:**
+  - çekirdeği alien_signals'ın veri yapısıyla yeniden yazmak: bağımlılık başına bağlı liste bağlantısı, sürüm dizileri yerine bayraklar, döngüyle doğrulama;
+  - orvo'nun ek özelliklerini korumak: sebep zinciri, async, döngü tespiti, canlılık kancaları;
+  - public API'nin ek maliyetini çekirdeğe yaklaştırmak.
+- **Çıkış kriterleri:**
+  - bağımsız benchmark'ta hem çekirdek hem public API ile toplamda birinci olmak;
+  - bellekte ve zincirde 1.0 değerlerine (366 bayt, preact_signals ile başa baş) dönmek.
+  - Bu sağlanana kadar README'deki benchmark özeti alien_signals'ı göstermez; ölçümler RESULTS.md'de ve `reactivity_suite`'te durur.
+
 ### Listeler
 
 **Problem:**

@@ -185,12 +185,34 @@ def page(compare, keyed, memory, date, machine):
     rel = 'Stop watching 10k keys, until released'
     asy = 'Async chain of 3, 2000 updates awaited'
     o = 'orvo (sync)'
+    p = 'preact_signals 7.0.0'
+    dia_p = ratio(med(c, dia, o), med(c, dia, p))
+    chain_p = ratio(med(c, chain, o), med(c, chain, p))
+    create_p = ratio(med(c, create, o), med(c, create, p))
+
+    def span(lib, digits):
+        # Low to high over the two workloads.
+        a, b = sorted([ratio(med(c, dia, lib), med(c, dia, o)),
+                       ratio(med(c, chain, lib), med(c, chain, o))])
+        return f'{a:.{digits}f}–{b:.{digits}f}'
+
+    def versus(r, what):
+        # Worded from the measured ratio, never fixed text: "level" only
+        # within 5%.
+        if r < 0.95:
+            return f'{what} {1 / r:.2f}× faster'
+        if r <= 1.05:
+            return f'{what} level ({r:.2f}× its time)'
+        return f'{what} {r:.2f}× its time'
+
+    behind = [(w, r) for w, r in [('chain', chain_p), ('creating nodes', create_p)] if r > 1.05]
+    behind_text = ', '.join(f'{w} ({r:.2f}× preact_signals\' time)' for w, r in behind)
     headline = [
-        f'- **Write + read**: level with preact_signals (diamond {ratio(med(c, dia, o), med(c, dia, "preact_signals 7.0.0")):.2f}×, chain {ratio(med(c, chain, o), med(c, chain, "preact_signals 7.0.0")):.2f}× its time), '
-        f'{ratio(med(c, dia, "mobx 2.7.0"), med(c, dia, o)):.1f}–{ratio(med(c, chain, "mobx 2.7.0"), med(c, chain, o)):.1f}× faster than MobX, '
-        f'{ratio(med(c, dia, "riverpod 3.5.0"), med(c, dia, o)):.0f}–{ratio(med(c, chain, "riverpod 3.5.0"), med(c, chain, o)):.0f}× faster than riverpod.',
+        f'- **Write + read against preact_signals**: {versus(dia_p, "diamond")}, {versus(chain_p, "chain of 1000")}; '
+        f'{span("mobx 2.7.0", 1)}× faster than MobX, '
+        f'{span("riverpod 3.5.0", 0)}× faster than riverpod.',
         f'- **Keyed data**: releasing 10k watched keys takes {fmt_us(med(k, rel, "orvo"))}, {ratio(med(k, rel, "riverpod 3.5.0"), med(k, rel, "orvo")):.0f}× less than riverpod; a chain of three async values that wait for each other updates {ratio(med(k, asy, "riverpod 3.5.0"), med(k, asy, "orvo")):.1f}× faster.',
-        f'- **Where orvo is behind**: creating nodes ({ratio(med(c, create, o), med(c, create, "preact_signals 7.0.0")):.2f}× preact_signals\' time) and memory ({mem["orvo"]} against {mem["preact_signals"]} bytes per node).',
+        f'- **Where orvo is behind**: {behind_text + " and " if behind_text else ""}memory ({mem["orvo"]} against {mem["preact_signals"]} bytes per node).',
     ]
 
     def table(results, libs, label_map=None):

@@ -1,8 +1,9 @@
 {
   "nodes": 20000,
   "bytes_per_node": {
-    "orvo": 366,
-    "preact_signals": 307,
+    "orvo": 481,
+    "preact_signals": 309,
+    "alien_signals": 256,
     "riverpod": 3746,
     "mobx": 751
   }

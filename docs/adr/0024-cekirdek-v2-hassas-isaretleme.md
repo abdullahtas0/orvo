@@ -1,5 +1,5 @@
 # ADR-0024: Çekirdek v2: okunan her türetilmiş node bağlı kalır, canlılık ayrı sayılır
-- Durum: Önerildi
+- Durum: Kabul (uygulandı 02.12.2026)
 - Tarih: 2026-12-02
 - Kod: `packages/orvo/lib/src/core/graph.dart`
 - Değiştirdiği: [ADR-0018](0018-reaktif-graf-algoritmasi.md) karar 3
@@ -49,6 +49,46 @@ ADR-0018 karar 3'ün gerekçesi çöp toplamaydı (INV-21): kaynak, gözlemcisiz
    - bağımlılıklarından çıkar;
    - bağımlılarını kirli işaretler. Bağımlılar bir sonraki okumada yeniden hesaplanır, container'da tanımı yeniden çözerler.
 5. **Ölçüm kapısı.** Değişiklik ancak bağımsız benchmark'ta ölçülerek kabul edilir. Hedef: orvo'nun hem çekirdek hem public API ile toplamda alien_signals'tan hızlı olması. Ulaşılamayan testler RESULTS'ta adıyla yazılır.
+6. **Profilin gösterdiği sabit maliyetler** (aynı ölçüm kapısıyla):
+   - **Mixin çağrıları:** `_Computation` üç sınıfa uygulanan bir mixin. Onun tipi üzerinden yapılan çağrılar (işaretleme, bağımlılık kaydı, flush) inline edilemiyordu. Tip testi ve doğrudan çağrıya çevrildi.
+   - **İşaretleme:** bir listenin son gözlemcisinde döngüyle iner, yalnızca dallanma noktasında kendini çağırır.
+   - **Bağımlılık kaydı:** sık durum (aynı node, aynı sıra) inline edilir.
+   - **Effect çalışması:** gözlemcisiz effect tek bir try/finally ile çalışır.
+7. **Public API yolu.**
+   - Her tanım, son çözüldüğü container'daki node'unu hatırlar. Okuma tek karşılaştırmadır, ıska durumunda sözlüğe düşer.
+   - Okuma `Node<T>`'ye değil değere cast eder.
+   - Container'ın node başına tuttuğu bilgi haritalarda değil node'un `owner` alanında durur.
+   - Aynı geçişte bırakılan anahtarların cache süresi tek bir zamanlayıcıyla sayılır.
+   - `listen` bir bağlı listede tutulur.
+   - `Family.call`, yakın zamanda kullanılan anahtarlar için (aile başına 1024'e kadar) daha önce kurduğu tanımı döndürür.
+
+## Sonuç (ölçüm, 02.12.2026, M1, AOT)
+Bağımsız benchmark, 8 kütüphane, 3 turun medyanı, toplam süre:
+
+| Kütüphane | Önce | Sonra |
+|---|---|---|
+| alien_signals 2.5.0 | 2.39 s | 2.43 s |
+| orvo (çekirdek) | 6.78 s (4.) | **2.89 s (2.)** |
+| state_beacon | 2.99 s | 3.12 s |
+| solidart | 3.67 s | 3.78 s |
+| orvo (public API) | 11.67 s (8.) | **4.48 s (5.)** |
+| mobx, signals_core, preact_signals | 7.9–9.0 s | 8.1–9.4 s |
+
+**Hedefe ulaşılamadı.** alien_signals toplamda hâlâ önde: çekirdekte 1.19×, public API'de 1.85×. Gerideki testler RESULTS round 6'da adıyla yazılı. Kalan farkı kapatmanın yolu çekirdeği alien_signals'ın veri yapısıyla (bağlı liste, bayraklar) yeniden yazmak; bu 1.2'nin işi.
+
+**Kendi benchmark'larımız** (compare.dart, alien_signals dahil):
+
+| Workload | Değişim | alien_signals |
+|---|---|---|
+| Elmas | 57 → 50 ms | 66 ms, orvo önde |
+| 1000'lik zincir | 105 → 135 ms (gerileme) | 88 ms |
+| Node oluşturma | 1.36 → 1.57 ms (gerileme) | |
+| Node başına bellek | 366 → 487 bayt (gerileme) | 261 bayt |
+
+- **Gerilemelerin sebebi:** bağlı kalmanın maliyeti:
+  - zincirde her yazma hem işaretleme hem doğrulama yapıyor;
+  - her bağlı node bir gözlemci listesi taşıyor.
+- **Neden kabul edildi:** bağımsız benchmark'taki 2.3 katlık kazanç. Gerilemeler 1.2'deki yeniden yazımın hedefleri arasında.
 
 ## INV-21'e etkisi
 - **Yeni anlam:** "Sızıntı yok" bir container için şu demek: bırakılan (`dispose` edilen) node'lar bağlantılarını koparır ve hiçbir şey tarafından tutulmaz.
