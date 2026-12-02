@@ -14,7 +14,13 @@ import 'package:orvo/query.dart';
 
 import '../support/property.dart';
 
-Future<void> settle() => Future<void>.delayed(Duration.zero);
+/// Lets microtasks run. Zero timers would be clamped to ~4 ms each in a
+/// browser, too slow for 8000 steps.
+Future<void> settle() async {
+  for (var i = 0; i < 20; i++) {
+    await Future<void>.value();
+  }
+}
 
 void main() {
   propertyAsync('INV-44: optimistic layers never overwrite each other', (
