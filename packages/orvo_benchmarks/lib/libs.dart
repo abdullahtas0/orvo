@@ -6,6 +6,8 @@
 // ignore_for_file: implementation_imports
 library;
 
+import 'package:alien_signals/alien_signals.dart' as alien;
+import 'package:alien_signals/preset.dart' as alien_preset;
 import 'package:mobx/mobx.dart' as mobx;
 import 'package:orvo/src/core/graph.dart' as orvo;
 import 'package:orvo/src/core/scheduler.dart' as orvo;
@@ -154,6 +156,79 @@ final class SignalsLib implements ReactiveLib {
   }
 }
 
+/// alien_signals 2.5.0, the fastest Dart signals library in the community
+/// reactivity benchmark (ADR-0024), with its own API: `signal`, `computed`,
+/// `effect`, `startBatch`/`endBatch`. An untracked read clears the active
+/// subscriber around the read, as the library's own `untracked` helpers do.
+final class AlienLib implements ReactiveLib {
+  final List<alien.Effect> _effects = [];
+
+  @override
+  String get name => 'alien_signals 2.5.0';
+
+  @override
+  bool get hasBatch => true;
+
+  @override
+  Object source(int initial) => alien.signal(initial);
+
+  @override
+  Object derived(int Function(Reader read) compute) =>
+      alien.computed<int>((_) => compute(_read));
+
+  static int _read(Object node) => (node as alien.Signal<int>)();
+
+  @override
+  void listen(Object node, void Function(int value) onChange) {
+    final n = node as alien.Signal<int>;
+    var first = true;
+    _effects.add(
+      alien.effect(() {
+        final value = n();
+        if (first) {
+          first = false;
+        } else {
+          onChange(value);
+        }
+      }),
+    );
+  }
+
+  @override
+  void write(Object node, int value) =>
+      (node as alien.WritableSignal<int>).set(value);
+
+  @override
+  int read(Object node) {
+    final previous = alien_preset.setActiveSub();
+    try {
+      return (node as alien.Signal<int>)();
+    } finally {
+      alien_preset.setActiveSub(previous);
+    }
+  }
+
+  @override
+  void batch(void Function() body) {
+    alien.startBatch();
+    try {
+      body();
+    } finally {
+      alien.endBatch();
+    }
+  }
+
+  @override
+  Future<void> settle() async {}
+
+  @override
+  void dispose() {
+    for (final stop in _effects) {
+      stop();
+    }
+  }
+}
+
 final class RiverpodLib implements ReactiveLib {
   final rp.ProviderContainer container = rp.ProviderContainer();
 
@@ -205,6 +280,7 @@ List<ReactiveLib Function()> allLibs() => [
   OrvoLib.new,
   () => OrvoLib(microtask: true),
   SignalsLib.new,
+  AlienLib.new,
   RiverpodLib.new,
   MobxLib.new,
 ];

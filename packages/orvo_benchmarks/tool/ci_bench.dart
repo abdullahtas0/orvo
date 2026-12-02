@@ -101,10 +101,12 @@ Future<void> main(List<String> args) async {
   final baseline = await _peakRss(memory, 'baseline');
   final perNode = <String, double>{};
   for (final (index, name) in [
+    // Indices into allLibs() (lib/libs.dart).
     (0, 'orvo'),
     (2, 'preact_signals'),
-    (3, 'riverpod'),
-    (4, 'mobx'),
+    (3, 'alien_signals'),
+    (4, 'riverpod'),
+    (5, 'mobx'),
   ]) {
     final peak = await _peakRss(memory, '$index');
     perNode[name] = (peak - baseline) / 20000;

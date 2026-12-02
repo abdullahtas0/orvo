@@ -581,18 +581,43 @@ final List<_Computation> _noObservers = <_Computation>[];
 final List<Node<Object?>> _noDeps = <Node<Object?>>[];
 final List<int> _noVersions = <int>[];
 
-/// Marks every computation in [observers]. A type test per observer and
-/// direct calls instead of the virtual `_mark`, which the AOT compiler can
-/// not inline through the mixin (reactivity suite profile, ADR-0024).
-void _markAll(List<_Computation> observers, _State state) {
-  for (var i = 0; i < observers.length; i++) {
-    final observer = observers[i];
+/// Marks every computation in [observers] with [state], and everything
+/// downstream of the derived nodes it newly marks with "check".
+///
+/// The last observer of a list is followed in the loop instead of by a
+/// call, so a chain is marked without recursion; a node with observers left
+/// to visit recurses (no stack to allocate). Type tests and direct calls
+/// instead of the virtual `_mark`, which the AOT compiler cannot inline
+/// through the mixin. Both showed in the reactivity suite and chain
+/// profiles (ADR-0024).
+void _markAll(List<_Computation> observers, _State state, int writeId) {
+  var list = observers;
+  var current = state;
+  var i = 0;
+  while (i < list.length) {
+    final observer = list[i++];
     if (observer is DerivedNode<Object?>) {
-      observer._mark(state);
+      if (observer._state == _State.clean) {
+        observer
+          .._state = current
+          .._causeWriteId = writeId;
+        final next = observer._observers;
+        if (next.isNotEmpty) {
+          if (i < list.length) {
+            _markAll(next, _State.check, writeId);
+          } else {
+            list = next;
+            current = _State.check;
+            i = 0;
+          }
+        }
+      } else if (current == _State.dirty) {
+        observer._state = _State.dirty;
+      }
     } else if (observer is EffectNode) {
-      observer._mark(state);
+      observer._mark(current);
     } else {
-      (observer as WatcherNode)._mark(state);
+      (observer as WatcherNode)._mark(current);
     }
   }
 }
@@ -856,7 +881,7 @@ final class SourceNode<T> extends Node<T> {
     // Marking never subscribes or unsubscribes, so the list cannot change
     // while it is iterated, and it does not throw: no try/finally needed.
     graph._batchDepth++;
-    _markAll(observers, _State.check);
+    _markAll(observers, _State.check, writeId);
     graph._batchDepth--;
     graph._requestFlush();
   }
@@ -1260,16 +1285,6 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     }
   }
 
-  void _mark(_State state) {
-    if (_state == _State.clean) {
-      _state = state;
-      _causeWriteId = graph._currentWriteId;
-      _markAll(_observers, _State.check);
-    } else if (state == _State.dirty) {
-      _state = _State.dirty;
-    }
-  }
-
   @override
   void dispose() {
     if (_disposed) return;
@@ -1281,7 +1296,7 @@ final class DerivedNode<T> extends Node<T> with _Computation {
     }
     // What read it recomputes on its next read (a container resolves the
     // definition again then, ADR-0024).
-    _markAll(_observers, _State.dirty);
+    _markAll(_observers, _State.dirty, graph._currentWriteId);
     _deps = _noDeps;
     _depVersions = _noVersions;
     _value = null;
