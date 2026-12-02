@@ -460,6 +460,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.0"
+  mobx:
+    dependency: transitive
+    description:
+      name: mobx
+      sha256: "0502582173bee95ef466cb1c5e9f0e87e5026f21f29e98318b67719fc63ffeaf"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.7.0"
   native_stack_traces:
     dependency: transitive
     description:

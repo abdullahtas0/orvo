@@ -2,13 +2,17 @@
 //
 //   dart compile exe bin/compare.dart -o /tmp/compare && /tmp/compare
 //
-// Every workload runs once to warm up, then [rounds] times; the median is
-// reported. Each round builds a fresh library instance.
+// Every workload runs once to warm up, then [rounds] times. Each cell shows
+// the median and the spread of the rounds, (max - min) / median, so a noisy
+// number is visible as such. Each round builds a fresh library instance.
+//
+//   --json=FILE  also writes every round's statistics as JSON (CI artifact)
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:orvo_benchmarks/libs.dart';
 
-const int rounds = 5;
+const int rounds = 7;
 
 /// A diamond with ten middle nodes; each op writes the source and reads the
 /// join synchronously.
@@ -104,7 +108,10 @@ Future<(Duration, int)> writeBurst(
   return (sw.elapsed, calls);
 }
 
-Future<Duration> median(
+/// Median, minimum and maximum of a workload's rounds.
+typedef Stats = ({Duration median, Duration min, Duration max});
+
+Future<Stats> measure(
   ReactiveLib Function() create,
   Future<Duration> Function(ReactiveLib) workload,
 ) async {
@@ -119,14 +126,33 @@ Future<Duration> median(
 
   await once();
   final times = [for (var r = 0; r < rounds; r++) await once()]..sort();
-  return times[rounds ~/ 2];
+  return (median: times[rounds ~/ 2], min: times.first, max: times.last);
+}
+
+/// The statistics of every cell, written with --json.
+final Map<String, Map<String, Map<String, int>>> results = {};
+
+void record(String workload, String lib, Stats stats, [int? calls]) {
+  (results[workload] ??= {})[lib] = {
+    'median_us': stats.median.inMicroseconds,
+    'min_us': stats.min.inMicroseconds,
+    'max_us': stats.max.inMicroseconds,
+    'listener_calls': ?calls,
+  };
+}
+
+String cell(Stats s) {
+  final spread = s.median.inMicroseconds == 0
+      ? 0
+      : (s.max - s.min).inMicroseconds * 100 / s.median.inMicroseconds;
+  return '${fmt(s.median)} ±${spread.toStringAsFixed(0)}%';
 }
 
 String fmt(Duration d) => d.inMicroseconds >= 10000
     ? '${(d.inMicroseconds / 1000).toStringAsFixed(1)} ms'
     : '${d.inMicroseconds} µs';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   final libs = allLibs();
   final names = [for (final c in libs) (c()..dispose()).name];
   print(
@@ -144,13 +170,21 @@ Future<void> main() async {
         ('Chain of 1000, 2k write+read', deepChain),
         ('Create + read 10k sources and 10k derived', create10k),
       ]) {
-    final cells = [for (final c in libs) fmt(await median(c, workload))];
+    final cells = <String>[];
+    for (final (i, c) in libs.indexed) {
+      final stats = await measure(c, workload);
+      record(label, names[i], stats);
+      cells.add(cell(stats));
+    }
     print('| $label | ${cells.join(' | ')} |');
   }
 
   for (final batched in [false, true]) {
+    final label = batched
+        ? '10k writes in a batch, 100 listeners'
+        : '10k writes in one turn, 100 listeners';
     final cells = <String>[];
-    for (final create in libs) {
+    for (final (i, create) in libs.indexed) {
       final probe = create();
       final supported = !batched || probe.hasBatch;
       probe.dispose();
@@ -159,16 +193,29 @@ Future<void> main() async {
         continue;
       }
       var calls = 0;
-      final time = await median(create, (lib) async {
+      final stats = await measure(create, (lib) async {
         final (t, c) = await writeBurst(lib, batched: batched);
         calls = c;
         return t;
       });
-      cells.add('${fmt(time)}, $calls listener calls');
+      record(label, names[i], stats, calls);
+      cells.add('${cell(stats)}, $calls listener calls');
     }
-    final label = batched
-        ? '10k writes in a batch, 100 listeners'
-        : '10k writes in one turn, 100 listeners';
     print('| $label | ${cells.join(' | ')} |');
+  }
+
+  final jsonArg = args.where((a) => a.startsWith('--json=')).firstOrNull;
+  if (jsonArg != null) {
+    await File(jsonArg.substring(7)).writeAsString(
+      const JsonEncoder.withIndent('  ').convert({
+        'environment': {
+          'os': Platform.operatingSystemVersion,
+          'dart': Platform.version.split(' ').first,
+          'cores': Platform.numberOfProcessors,
+        },
+        'rounds': rounds,
+        'results': results,
+      }),
+    );
   }
 }

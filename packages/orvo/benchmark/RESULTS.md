@@ -315,3 +315,45 @@ All invariant and property tests pass on the VM, dart2js, dart2wasm, ddc and Flu
 - One feature, written by the orvo author. Line counts measure the code, not how long the API takes to learn, so no learning-time claim is made.
 - The two other implementations follow their own documentation. Improvements to them are welcome as pull requests.
 
+## Round 4 (2026-12-02): current versions, MobX, spread, keyed data and async chains
+
+**What changed in the method**
+- **Libraries at their latest versions** (checked on pub.dev the same day): riverpod 3.5.0, preact_signals 7.0.0, bloc 9.2.2. **MobX 2.7.0** is new in the comparison, with its idiomatic API (`Observable`, `Computed`, `reaction`, `runInAction`) and `Computed(keepAlive: true)`: by default MobX does not cache a computed value nothing observes and recomputes it on every read, while the other libraries cache it. The adapter test checks that all five adapters compute the same values first.
+- **7 rounds** after a warm-up instead of 5. Each cell shows the median and the spread of the rounds, (max − min) / median, so a noisy measurement is visible as one. `--json` writes every round's statistics; CI keeps them as an artifact.
+- **A second benchmark** (`bin/keyed_async.dart`) compares, through the public APIs, orvo's `family` and `def.future` with riverpod's `Provider.autoDispose.family` and `FutureProvider` with `ref.watch(provider.future)`. preact_signals and MobX have no equivalent of either. riverpod recomputes dependents lazily, so its "write" row also reads every key, the work orvo's synchronous listeners do inside the write.
+
+**Environment:** Apple M1 (8 cores), macOS 27.0.1, Dart 3.14.0, AOT.
+
+| Workload | orvo (sync) | orvo (microtask) | preact_signals 7.0.0 | riverpod 3.5.0 | mobx 2.7.0 |
+|---|---|---|---|---|---|
+| Diamond (10 middles), 100k write+read | 58.2 ms ±5% | 57.9 ms ±23% | 60.6 ms ±7% | 1346.8 ms ±7% | 160.8 ms ±2% |
+| Chain of 1000, 2k write+read | 105.4 ms ±2% | 109.3 ms ±35% | 109.8 ms ±5% | 2831.4 ms ±22% | 348.1 ms ±7% |
+| Create + read 10k sources and 10k derived | 1312 µs ±90% | 1313 µs ±75% | 967 µs ±77% | 56.8 ms ±47% | 5595 µs ±108% |
+| 10k writes in one turn, 100 listeners | 43.4 ms ±2%, 1000000 listener calls | 169 µs ±4%, 100 listener calls | 33.2 ms ±5%, 1000000 listener calls | 6577 µs ±18%, 100 listener calls | 611.7 ms ±17%, 1000000 listener calls |
+| 10k writes in a batch, 100 listeners | 178 µs ±5%, 100 listener calls | 177 µs ±4%, 100 listener calls | 214 µs ±16%, 100 listener calls | n/a (no batch API) | 1222 µs ±22%, 100 listener calls |
+
+| Workload | orvo | riverpod 3.5.0 |
+|---|---|---|
+| Watch 10k keys | 15.9 ms ±53% | 20.8 ms ±48% |
+| Write their input, 10k keys update | 1734 µs ±269% | 330.9 ms ±11% |
+| Stop watching 10k keys, until released | 6358 µs ±50% | 171.1 ms ±23% |
+| Async chain of 3, 2000 updates awaited | 5823 µs ±6% | 11.9 ms ±10% |
+
+**Three quadratic costs found and fixed.** The first run of the keyed benchmark showed orvo releasing 10k keys in 312 ms, twice riverpod's time. Profiling by elimination found three separate causes:
+1. A node's observer list removed entries with `List.remove`, which shifts the rest. All 10k keys depended on one node, so releasing them was O(n²). Now the last observer is swapped into the hole, and nodes with more than 32 observers keep an index of positions, built on the first removal, so a removal is O(1). Small lists are unchanged.
+2. `container.listen` kept its listeners in a list and removed each with `List.remove`. It is a set now.
+3. The release loop took `first` from a `LinkedHashSet` and removed it, which walks over the holes earlier removals leave. It takes whole batches now. Releases made together also apply their unsubscriptions in one pass per shared node (`Graph.bulkUnsubscribe`).
+
+| Release 10k keys | Before | After |
+|---|---|---|
+| orvo | 312–324 ms | 6.4 ms |
+| riverpod 3.5.0 (same run) | 157–164 ms | 171 ms |
+
+At 20k keys orvo's release took 20 ms (riverpod: 730 ms; its cost grows quadratically too). A property test with random subscribe and unsubscribe sequences around the 32-observer threshold covers the index, and fails if the index is not kept up to date.
+
+**Effect on the hot paths:** diamond 57.0–57.2 ms before and 58.2–58.3 ms after in alternating runs (+2%, inside the ±5% spread); chain unchanged (104–111 ms before, 104 ms after).
+
+**Open:** from 10k to 20k keys, watching grows 2.2–3.4× and the write step 2.7–3.7×, more than linear. It is not the observer list (fixed above); memory pressure is the likely cause but is not measured yet.
+
+**MobX in short:** about 2.8× slower than orvo on the diamond, 3.3× on the chain, 4.3× on creation, and 756 bytes per node against orvo's 371 (peak RSS, same method as above). A synchronous write storm makes 1,000,000 reaction calls in 612 ms; inside `runInAction` it makes 100.
+

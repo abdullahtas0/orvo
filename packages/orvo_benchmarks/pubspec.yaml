@@ -12,7 +12,8 @@ dependencies:
     path: ../orvo
   preact_signals: ^7.0.0
   riverpod: ^3.5.0
-  bloc: ^9.2.1
+  bloc: ^9.2.2
+  mobx: ^2.7.0
   stream_transform: ^2.1.2
 
 dev_dependencies:
