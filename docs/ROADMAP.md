@@ -74,8 +74,8 @@ Amaç: API'yi gerçek bir uygulamada sınamak.
 | P6 ✅ | Dogfood | Örnek uygulama ve E2E testleri public API ile; liste, async ve action senaryoları | E2E testleri 7 hedefte yeşil |
 
 Çıkış kriterleri:
-- [ ] Gerçek bir uygulamada en az bir modül bu paketle çalışıyor *(02.12.2026: kullanıcının üretim uygulaması kullanılamadığı için repoda canlı Hacker News API'sine bağlanan gerçek bir uygulama yazıldı, `apps/orvo_news`. macOS, iOS simülatörü ve Android'de sahte ve canlı API ile E2E testleri geçiyor. Bulgular [dogfood.md](dogfood.md)'de. Kriter, D3/D4 çözülüp uygulama yeni API'ye geçince işaretlenecek.)*
-- [ ] Dogfood sırasında bulunan her API sorunu ya bir ADR ile çözülmüş ya da bilinçli olarak 1.1'e ertelenmiş *(D1, D2 (ADR-0020) ve D7 çözüldü; D5, D6 bilinçli; D3 ve D4 için ADR-0021 bekliyor)*
+- [x] Gerçek bir uygulamada en az bir modül bu paketle çalışıyor *(02.12.2026: proje sahibinin kararıyla gerçek uygulama repodaki `apps/orvo_news`. Bu uygulama canlı Hacker News API'sine bağlanıyor ve bütünüyle orvo ile yazılı. Sahte ve canlı API ile E2E testleri macOS, iOS simülatörü, Android emülatörü ve Chrome'da geçiyor; CI'da Linux, Windows, Firefox ve Safari'de de koşuyor. Bulgular ve kararlar [dogfood.md](dogfood.md)'de.)*
+- [x] Dogfood sırasında bulunan her API sorunu ya bir ADR ile çözülmüş ya da bilinçli olarak 1.1'e ertelenmiş *(02.12.2026: D1, D2 (ADR-0020), D3 ve D4 (ADR-0021), D7 ve D8 çözüldü; D5 ve D6 bilinçli olarak değiştirilmedi)*
 - [x] Örnek uygulama (`example/`) liste, async, action ve arka plana alma senaryolarını kapsıyor (not uygulaması, yalnızca public API)
 
 ## 1.0: Lansman

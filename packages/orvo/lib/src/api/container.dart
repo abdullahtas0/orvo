@@ -68,7 +68,12 @@ final class OrvoContainer implements Ref {
          observer: observer,
          describeValue: describeValue,
        ),
-       _overrides = {for (final o in overrides) o.def: o};
+       _overrides = {for (final o in overrides) ?o.def: o},
+       _familyOverrides = {
+         for (final o in overrides) ?o.family: o.familyReplacement!,
+       } {
+    graph.onUnobserved = _onUnobserved;
+  }
 
   /// The graph holding this container's nodes.
   final Graph graph;
@@ -82,6 +87,20 @@ final class OrvoContainer implements Ref {
       Map.identity();
 
   final Map<NodeDef<Object?>, Override> _overrides;
+  final Map<
+    Family<Object?, NodeDef<Object?>>,
+    Family<Object?, NodeDef<Object?>>
+  >
+  _familyOverrides;
+
+  /// The definition each family key resolves to in this container
+  /// (ADR-0021): the first one made for it, or the override's.
+  final Map<_Key, NodeDef<Object?>> _members = {};
+
+  /// The key of each keyed node, to release it when it is unwatched.
+  final Map<Node<Object?>, _Key> _memberNodes = Map.identity();
+  final Set<_Key> _releaseCandidates = {};
+  Timer? _releaseTimer;
   final Map<NodeDef<Object?>, Node<Object?>> _nodes = Map.identity();
   final List<EffectNode> _listeners = [];
   bool _disposed = false;
@@ -101,6 +120,8 @@ final class OrvoContainer implements Ref {
 
   /// The node backing [def] in this container, created on first use.
   Node<T> nodeOf<T>(NodeDef<T> def) {
+    final member = memberOf(def);
+    if (member != null) def = _resolve(def, member);
     final existing = _nodes[def];
     if (existing != null) {
       // Async nodes are written by effects. If a change has scheduled one
@@ -115,7 +136,86 @@ final class OrvoContainer implements Ref {
     // which may be a supertype such as num for an int state).
     final node = _create(def);
     _nodes[def] = node;
+    if (member != null) {
+      _memberNodes[node] = member;
+      // Released at the end of the turn unless something watches it.
+      _scheduleRelease(member);
+    }
     return node as Node<T>;
+  }
+
+  /// The definition [def]'s family key resolves to in this container.
+  NodeDef<T> _resolve<T>(NodeDef<T> def, _Key key) {
+    if (def case AsyncFutureDef(source: final futureSource)) {
+      final source = _resolve(futureSource, key) as AsyncDerivedDef<Object?>;
+      nodeOf(source);
+      return source.future as NodeDef<T>;
+    }
+    final existing = _members[key];
+    if (existing != null) return existing as NodeDef<T>;
+    final replacement = _familyOverrides[key.family];
+    final resolved = replacement == null
+        ? def
+        : buildMember(key.family, key.key, replacement);
+    _members[key] = resolved;
+    return resolved as NodeDef<T>;
+  }
+
+  NodeDef<T> _canonical<T>(NodeDef<T> def) {
+    final member = memberOf(def);
+    return member == null ? def : _resolve(def, member);
+  }
+
+  void _onUnobserved(Node<Object?> node) {
+    final key = _memberNodes[node];
+    if (key != null) _scheduleRelease(key);
+  }
+
+  void _scheduleRelease(_Key key) {
+    if (_disposed) return;
+    _releaseCandidates.add(key);
+    if (_releaseTimer != null) return;
+    // A timer, not a microtask: async work re-runs by dropping its
+    // dependencies and watches them again after awaits on completed
+    // futures, which are microtasks. Checking after them keeps those keys.
+    _releaseTimer = Timer(Duration.zero, _releaseUnwatched);
+  }
+
+  /// Releases the keyed nodes that nothing watches (INV-34).
+  void _releaseUnwatched() {
+    _releaseTimer = null;
+    while (_releaseCandidates.isNotEmpty && !_disposed) {
+      final key = _releaseCandidates.first;
+      _releaseCandidates.remove(key);
+      final def = _members[key];
+      if (def == null || _isWatched(def)) continue;
+      final runner = _asyncRunners[def];
+      if (runner != null && runner.awaited) {
+        // Someone awaits this load's future: release after it (INV-32).
+        runner.onPeriodEnd = () => _scheduleRelease(key);
+        continue;
+      }
+      _release(key, def);
+    }
+  }
+
+  bool _isWatched(NodeDef<Object?> def) {
+    if ((_nodes[def]?.observerCount ?? 0) > 0) return true;
+    final runner = _asyncRunners[def];
+    return runner != null && runner.future.observerCount > 0;
+  }
+
+  void _release(_Key key, NodeDef<Object?> def) {
+    _members.remove(key);
+    _asyncRunners.remove(def)?.dispose();
+    for (final d in [def, if (def is AsyncDerivedDef) def.future]) {
+      final node = _nodes.remove(d);
+      if (node == null) continue;
+      _memberNodes.remove(node);
+      // Disposing a derived node unsubscribes it from its dependencies,
+      // which schedules the keyed ones among them.
+      node.dispose();
+    }
   }
 
   Node<Object?> _create(NodeDef<Object?> def) =>
@@ -125,7 +225,17 @@ final class OrvoContainer implements Ref {
   T watch<T>(NodeDef<T> def) => nodeOf(def).value;
 
   @override
-  T read<T>(NodeDef<T> def) => nodeOf(def).peek();
+  T read<T>(NodeDef<T> def) {
+    final node = nodeOf(def);
+    // Reading (not watching) a keyed future: the caller may await it, and a
+    // read leaves no trace to tell when it stops, so the key is kept until
+    // this load ends (INV-34). A watcher is followed instead.
+    if (def is AsyncFutureDef && memberOf(def) != null) {
+      _asyncRunners[_canonical((def as AsyncFutureDef<Object?>).source)]
+          ?.markFutureRead();
+    }
+    return node.peek();
+  }
 
   @override
   void set(StateWrite<Object?> write) =>
@@ -140,8 +250,9 @@ final class OrvoContainer implements Ref {
   /// changed (for example pull to refresh). Earlier data is kept while it
   /// runs.
   void refresh<T>(AsyncDerivedDef<T> def) {
-    nodeOf(def);
-    _asyncRunners[def]!.refresh();
+    final resolved = _canonical(def) as AsyncDerivedDef<T>;
+    nodeOf(resolved);
+    _asyncRunners[resolved]!.refresh();
   }
 
   @override
@@ -195,6 +306,10 @@ final class OrvoContainer implements Ref {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    // No timer outlives the container (widget tests check for pending
+    // timers when the tree is disposed).
+    _releaseTimer?.cancel();
+    _releaseTimer = null;
     for (final listener in _listeners) {
       listener.dispose();
     }
@@ -216,10 +331,13 @@ final class OrvoContainer implements Ref {
 
 /// Runs one [AsyncDerivedDef] in a container: an effect re-runs the work when
 /// a dependency changes, and a source holds the resulting [AsyncValue].
+/// A family key: the family and the key.
+typedef _Key = ({Family<Object?, NodeDef<Object?>> family, Object? key});
+
 final class _AsyncRunner<T> {
   _AsyncRunner(this.container, AsyncDerivedDef<T> def, Override? override)
     : _compute = override != null
-          ? ((AsyncRef ref) => override.create(ref) as FutureOr<T>)
+          ? ((AsyncRef ref) => override.create!(ref) as FutureOr<T>)
           : def.compute,
       state = container.graph.source<AsyncValue<T>>(
         AsyncLoading<T>(),
@@ -263,6 +381,20 @@ final class _AsyncRunner<T> {
 
   /// Completes the current loading period's future; null once settled.
   Completer<T>? _period;
+
+  /// Whether [future] was read during the current loading period: someone
+  /// may await it, so a keyed node is not released before it completes.
+  bool _futureRead = false;
+
+  /// Called once when the current loading period ends.
+  void Function()? onPeriodEnd;
+
+  void markFutureRead() {
+    if (_period != null) _futureRead = true;
+  }
+
+  /// Whether a loading period is running and its future may be awaited.
+  bool get awaited => _period != null && _futureRead;
 
   late final EffectNode _effect;
   int _generation = 0;
@@ -323,6 +455,10 @@ final class _AsyncRunner<T> {
   Completer<T>? _settle() {
     final period = _period;
     _period = null;
+    _futureRead = false;
+    final end = onPeriodEnd;
+    onPeriodEnd = null;
+    end?.call();
     return period;
   }
 
@@ -411,7 +547,7 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
     final override = replacement;
     final X initial = _graph.untracked(
       () => override != null
-          ? override.create(container) as X
+          ? override.create!(container) as X
           : def.initial(container),
     );
     return _graph.source<X>(
@@ -426,7 +562,7 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
   Node<Object?> visitDerived<X>(DerivedDef<X> def) {
     final override = replacement;
     final compute = override != null
-        ? (Ref ref) => override.create(ref) as X
+        ? (Ref ref) => override.create!(ref) as X
         : def.compute;
     return _graph.derived<X>(
       () => compute(container),
@@ -495,7 +631,7 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
     : _name = def.name ?? 'action',
       _concurrency = def.concurrency,
       _body = replacement != null
-          ? replacement.create(container)
+          ? replacement.create!(container)
                 as FutureOr<T> Function(ActionRef ref, A argument)
           : def.body,
       state = container.graph.source<AsyncValue<T>>(

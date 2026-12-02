@@ -3,7 +3,8 @@ name: orvo-async
 description: >-
   Use when the user is working with orvo APIs for asynchronous data:
   asyncDerived(), AsyncValue (AsyncIdle, AsyncLoading, AsyncData, AsyncError),
-  refresh, and cancelling stale requests with CancelSignal.
+  refresh, cancelling stale requests with CancelSignal, awaiting one async
+  node from another with `.future`, and data per key with family().
 ---
 
 # orvo async data
@@ -17,6 +18,10 @@ description: >-
 - `container.refresh(def)` reloads and keeps the previous data while loading.
 - `valueOrNull` is the shortest way to use data in a `derived` value: `ref.watch(user).valueOrNull`.
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
+- To build one async value on another, await it: `final ids = await ref.watch(storyIds.future);`. The dependent reloads when the source reloads, and keeps its previous data meanwhile.
+- In a callback, `await ref.read(def.future)` waits for the load in progress (for example in `RefreshIndicator.onRefresh` after `container.refresh(def)`).
+- For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.
+- A keyed node is released (and its request cancelled) after the current event when nothing watches it. A key that is only read is released too, so watch keys you want to keep.
 
 ## Examples
 
@@ -55,5 +60,38 @@ class UserName extends OrvoWidget {
       AsyncLoading() || AsyncIdle() => const CircularProgressIndicator(),
     };
   }
+}
+```
+
+Data per key; each story has its own node:
+
+```dart
+class Story {
+  const Story(this.title);
+  final String title;
+}
+
+class StoriesApi {
+  Future<Story> fetch(int id, {required CancelSignal cancel}) async =>
+      Story('story $id');
+}
+
+final storiesApi = state((ref) => StoriesApi(), name: 'storiesApi');
+
+final story = family(
+  (int id) => asyncDerived(
+    (ref) => ref.watch(storiesApi).fetch(id, cancel: ref.cancelSignal),
+    name: 'story($id)',
+  ),
+);
+
+class StoryTitle extends OrvoWidget {
+  const StoryTitle(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) =>
+      Text(ref.watch(story(id)).valueOrNull?.title ?? '…');
 }
 ```

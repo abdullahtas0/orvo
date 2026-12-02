@@ -269,8 +269,8 @@ class StoryTile extends OrvoWidget {
   @override
   Widget build(BuildContext context, Ref ref) {
     builds++;
-    final read = ref.watch(readIds).contains(story.id);
-    final saved = ref.watch(bookmarkedIds).contains(story.id);
+    final read = ref.watch(isRead(story.id));
+    final saved = ref.watch(isBookmarked(story.id));
     final theme = Theme.of(context);
     final now = ref.container.clock();
     return ListTile(
@@ -305,9 +305,8 @@ class StoryTile extends OrvoWidget {
 /// Opens the story page for [id].
 void openStory(BuildContext context, Ref ref, int id) {
   markRead(ref, id);
-  ref.set(openStoryId.to(id));
   Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (_) => const StoryPage()));
+      .push(MaterialPageRoute<void>(builder: (_) => StoryPage(id)));
 }
 
 class ErrorView extends StatelessWidget {
@@ -339,36 +338,35 @@ class ErrorView extends StatelessWidget {
 // --- Story page ------------------------------------------------------------
 
 class StoryPage extends OrvoWidget {
-  const StoryPage({super.key});
+  const StoryPage(this.id, {super.key});
+
+  final int id;
 
   @override
   Widget build(BuildContext context, Ref ref) {
-    final value = ref.watch(openThread);
-    // openThread is one node for whichever story is open, and it keeps its
-    // previous data while loading (INV-30): without this check the previous
-    // story would show until the new one loads (docs/dogfood.md D3).
-    final id = ref.watch(openStoryId);
-    final thread = value.valueOrNull?.story.id == id ? value.valueOrNull : null;
+    // One node per story (ADR-0021): never another story's data.
+    final value = ref.watch(thread(id));
+    final current = value.valueOrNull;
     return Scaffold(
-      appBar: AppBar(title: Text(thread?.story.title ?? 'Story')),
+      appBar: AppBar(title: Text(current?.story.title ?? 'Story')),
       body: switch (value) {
-        _ when thread != null => ListView(
+        _ when current != null => ListView(
           key: const Key('thread'),
           children: [
-            StoryHeader(thread.story),
+            StoryHeader(current.story),
             const Divider(),
-            if (thread.comments.isEmpty)
+            if (current.comments.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(16),
                 child: Text('No comments yet', key: Key('no-comments')),
               ),
-            for (final comment in thread.comments)
+            for (final comment in current.comments)
               CommentTile(comment, depth: 0),
           ],
         ),
         AsyncError(:final error) => ErrorView(
           message: '$error',
-          onRetry: () => ref.container.refresh(openThread),
+          onRetry: () => reloadItems(ref),
         ),
         _ => const Center(
           child: CircularProgressIndicator(key: Key('thread-loading')),
@@ -429,7 +427,8 @@ class CommentTile extends OrvoWidget {
   @override
   Widget build(BuildContext context, Ref ref) {
     final theme = Theme.of(context);
-    final loaded = ref.watch(replies)[comment.id];
+    final shown = ref.watch(repliesShown(comment.id));
+    final loaded = shown ? ref.watch(repliesOf(comment.id)) : null;
     final now = ref.container.clock();
     return Padding(
       key: Key('comment-${comment.id}'),
@@ -446,7 +445,7 @@ class CommentTile extends OrvoWidget {
             switch (loaded) {
               null => TextButton(
                 key: Key('replies-${comment.id}'),
-                onPressed: () => ref.run(loadReplies, comment),
+                onPressed: () => ref.set(repliesShown(comment.id).to(true)),
                 child: Text(
                   '${comment.kids.length} '
                   '${comment.kids.length == 1 ? 'reply' : 'replies'}',
@@ -460,7 +459,7 @@ class CommentTile extends OrvoWidget {
                 ],
               ),
               AsyncError(:final error) => TextButton(
-                onPressed: () => ref.run(loadReplies, comment),
+                onPressed: () => reloadItems(ref),
                 child: Text('Could not load replies: $error. Retry'),
               ),
               _ => const Padding(

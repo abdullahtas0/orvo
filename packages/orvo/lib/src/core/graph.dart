@@ -114,6 +114,11 @@ final class Graph {
     }
   }
 
+  /// Called when a node loses its last observer, so its owner can release
+  /// it (keyed nodes, ADR-0021). Not called for nodes that were never
+  /// observed.
+  void Function(Node<Object?> node)? onUnobserved;
+
   /// Effects that write sources other nodes read (an async node's runner),
   /// registered with [maintain], and the source each one writes.
   final List<EffectNode> _maintainers = [];
@@ -819,8 +824,9 @@ mixin _Computation {
 
   void _unsubscribeFrom(Node<Object?> dep) {
     dep._removeObserver(this);
-    if (dep._observers.isEmpty && dep is DerivedNode<Object?>) {
-      dep._onUnobserved();
+    if (dep._observers.isEmpty) {
+      if (dep is DerivedNode<Object?>) dep._onUnobserved();
+      _graph.onUnobserved?.call(dep);
     }
   }
 

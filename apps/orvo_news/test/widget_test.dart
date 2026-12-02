@@ -46,19 +46,16 @@ void main() {
     expect(find.textContaining('Comment 5020'), findsOneWidget);
   });
 
-  testWidgets('bookmarking one story rebuilds every visible story row '
-      '(no per-key nodes, docs/dogfood.md D3)', (tester) async {
+  testWidgets('bookmarking one story rebuilds only its rows (one node per '
+      'story, ADR-0021; it was every built row, docs/dogfood.md D3)', (
+    tester,
+  ) async {
     await pumpApp(tester);
-    // Rows built so far: on screen and in the list's cache extent.
-    final built = find.byType(StoryTile, skipOffstage: false).evaluate().length;
     StoryTile.builds = 0;
     await tester.tap(find.byKey(const Key('bookmark-1001')));
     await tester.pumpAndSettle();
-    // Each row watches the whole bookmarkedIds set, so every built row
-    // rebuilds, plus the new row on the (offstage) Saved tab. With one node
-    // per story it would be the toggled row and the new one: 2.
-    expect(StoryTile.builds, built + 1);
-    expect(built, greaterThan(1));
+    // The toggled feed row, and the new row on the (offstage) Saved tab.
+    expect(StoryTile.builds, 2);
   });
 
   testWidgets('pull to refresh reloads the feed and waits for it', (
