@@ -696,15 +696,14 @@ final class _AsyncRunner<T> {
     if (paging == null || _disposed || _moreSignal != null) {
       return Future.value();
     }
-    final value = state.peek();
+    final value = _server;
     if (value is! AsyncData<T> || !paging.hasMore(value.value)) {
       return Future.value();
     }
     final current = value.value;
     final signal = _moreSignal = CancelSignal();
-    state.value = AsyncData<T>(
-      paging.loading(current) as T,
-      updatedAt: value.updatedAt,
+    _show(
+      AsyncData<T>(paging.loading(current) as T, updatedAt: value.updatedAt),
     );
     final context = container.graph.currentWriteContext;
     // Current while no new run started: a new run (refresh, a dependency
@@ -794,7 +793,7 @@ final class _AsyncRunner<T> {
   /// Whether a trigger should reload it: not loading, and invalidated,
   /// failed, or older than its stale time.
   bool get shouldRefetch {
-    final value = state.peek();
+    final value = _server;
     if (value is AsyncLoading<T>) return false;
     if (_invalidated || _interrupted) return true;
     if (value case AsyncData<T>(:final updatedAt)) {
@@ -843,17 +842,19 @@ final class _AsyncRunner<T> {
     if (_disposed) return;
     if (_moreSignal != null) {
       _cancelMore();
-      final value = state.peek();
+      final value = _server;
       if (value is AsyncData<T>) {
-        state.value = AsyncData<T>(
-          paging!.idle(value.value) as T,
-          updatedAt: value.updatedAt,
+        _show(
+          AsyncData<T>(
+            paging!.idle(value.value) as T,
+            updatedAt: value.updatedAt,
+          ),
         );
       }
     }
     if (options == null) return;
     stopPolling();
-    final value = state.peek();
+    final value = _server;
     if (value is! AsyncLoading<T> || awaited) return;
     _generation++; // the cancelled run's result is ignored
     _signal?.cancel();
@@ -862,7 +863,7 @@ final class _AsyncRunner<T> {
     _retryTimer = null;
     _interrupted = true;
     _releaseRetained();
-    state.value = value.previous ?? AsyncIdle<T>();
+    _show(value.previous ?? AsyncIdle<T>());
   }
 
   void stopPolling() {
@@ -913,7 +914,7 @@ final class _AsyncRunner<T> {
     _signal?.cancel();
     final signal = _signal = CancelSignal();
     _cancelMore();
-    final previous = switch (state.peek()) {
+    final previous = switch (_server) {
       AsyncData<T>(:final value, :final updatedAt) when paging != null =>
         AsyncData<T>(paging!.idle(value) as T, updatedAt: updatedAt),
       AsyncData<T>() && final data => data,
@@ -932,10 +933,12 @@ final class _AsyncRunner<T> {
     _retryTimer = null;
     stopPolling();
     _retainLateDeps();
-    state.value = AsyncLoading<T>(
-      previous: previous,
-      lastError: isRetry ? _lastError : null,
-      retryCount: isRetry ? _retryCount : 0,
+    _show(
+      AsyncLoading<T>(
+        previous: previous,
+        lastError: isRetry ? _lastError : null,
+        retryCount: isRetry ? _retryCount : 0,
+      ),
     );
     if (_period == null) {
       final period = _period = _newPeriod();
@@ -956,6 +959,10 @@ final class _AsyncRunner<T> {
       (value) {
         if (!ref.isCurrent) return;
         _invalidated = false;
+        // Confirmed changes are in this data now (ADR-0027).
+        _layers.removeWhere(
+          (layer) => layer.settledAt != null && layer.settledAt! < generation,
+        );
         _write(context, AsyncData<T>(value, updatedAt: container.clock()));
         _settle()?.complete(value);
         _releaseRetained();
@@ -1016,10 +1023,70 @@ final class _AsyncRunner<T> {
 
   void _write(WriteContext? context, AsyncValue<T> value) {
     if (context == null) {
-      state.value = value;
+      _show(value);
     } else {
-      container.graph.runWithWriteContext(context, () => state.value = value);
+      container.graph.runWithWriteContext(context, () => _show(value));
     }
+  }
+
+  /// The value from the work itself, without optimistic layers. The node
+  /// shows it with the layers applied (ADR-0027).
+  AsyncValue<T> _server = AsyncLoading<T>();
+
+  /// Optimistic changes waiting for their request, oldest first.
+  final List<_Layer> _layers = [];
+
+  void _show(AsyncValue<T> value) {
+    _server = value;
+    state.value = _layered(value);
+  }
+
+  AsyncValue<T> _layered(AsyncValue<T> value) {
+    if (_layers.isEmpty) return value;
+    AsyncData<T> apply(AsyncData<T> data) {
+      Object? result = data.value;
+      for (final layer in _layers) {
+        result = layer.update(result);
+      }
+      return AsyncData<T>(result as T, updatedAt: data.updatedAt);
+    }
+
+    return switch (value) {
+      AsyncData<T>() => apply(value),
+      AsyncLoading<T>(:final previous?, :final lastError, :final retryCount) =>
+        AsyncLoading<T>(
+          previous: apply(previous),
+          lastError: lastError,
+          retryCount: retryCount,
+        ),
+      AsyncError<T>(:final error, :final stackTrace, :final previous?) =>
+        AsyncError<T>(error, stackTrace, previous: apply(previous)),
+      _ => value,
+    };
+  }
+
+  /// Adds an optimistic change on top of the server value (ADR-0027).
+  _Layer addLayer(Object? Function(Object? current) update) {
+    final layer = _Layer(update);
+    _layers.add(layer);
+    if (!_disposed) state.value = _layered(_server);
+    return layer;
+  }
+
+  /// The request of [layer] failed: only its change is undone.
+  void removeLayer(_Layer layer) {
+    if (!_layers.remove(layer) || _disposed) return;
+    state.value = _layered(_server);
+  }
+
+  /// The request of [layer] succeeded: the target reloads, and the layer
+  /// goes when data from a load started after now arrives; at once if
+  /// nothing watches the target (no reload).
+  void settleLayer(_Layer layer) {
+    if (_disposed || !_layers.contains(layer)) return;
+    layer.settledAt = _generation;
+    invalidate();
+    if (!watched) removeLayer(layer);
   }
 
   void refresh() {
@@ -1041,7 +1108,7 @@ final class _AsyncRunner<T> {
   /// derived computation, which may not write.
   void reloadIfFailed() {
     if (options == null || _disposed) return;
-    final value = state.peek();
+    final value = _server;
     if (value is AsyncLoading<T>) return;
     if (value is! AsyncError<T> && !_invalidated) return;
     if (container.graph.computingDerivedLabel != null) return;
@@ -1054,6 +1121,7 @@ final class _AsyncRunner<T> {
     _generation++;
     _signal?.cancel();
     _cancelMore();
+    _layers.clear();
     _retryTimer?.cancel();
     stopPolling();
     _releaseRetained();
@@ -1110,6 +1178,15 @@ final class _AsyncRefImpl implements AsyncRef {
   @override
   Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument) =>
       container.runOrThrow(action, argument);
+}
+
+/// An optimistic change (ADR-0027). [settledAt] is the run generation when
+/// its request succeeded.
+final class _Layer {
+  _Layer(this.update);
+
+  final Object? Function(Object? current) update;
+  int? settledAt;
 }
 
 /// The ref of a later page's load (ADR-0026): [watch] reads without
@@ -1458,4 +1535,29 @@ Future<void> loadMoreOf<T>(OrvoContainer container, AsyncDerivedDef<T> def) {
   final resolved = container._canonical(def) as AsyncDerivedDef<T>;
   container.nodeOf(resolved);
   return container._asyncRunners[resolved]!.loadMore();
+}
+
+/// Applies [update] to [target] in [container] until [request] settles
+/// (ADR-0027).
+@internal
+Future<R> optimisticOf<T, R>(
+  OrvoContainer container,
+  AsyncDerivedDef<T> target,
+  T Function(T current) update,
+  Future<R> Function() request,
+) {
+  final resolved = container._canonical(target) as AsyncDerivedDef<T>;
+  container.nodeOf(resolved);
+  final runner = container._asyncRunners[resolved]!;
+  final layer = runner.addLayer((current) => update(current as T));
+  return Future<R>.sync(request).then(
+    (result) {
+      runner.settleLayer(layer);
+      return result;
+    },
+    onError: (Object error, StackTrace stackTrace) {
+      runner.removeLayer(layer);
+      Error.throwWithStackTrace(error, stackTrace);
+    },
+  );
 }
