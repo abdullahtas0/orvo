@@ -1,4 +1,4 @@
-## Unreleased
+## 1.1.0
 
 - `query` (`package:orvo/query.dart`): an async definition with a stale
   time, a cache time for keyed queries, refetch when watched again, when
