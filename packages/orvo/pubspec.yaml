@@ -1,16 +1,17 @@
 name: orvo
 description: >-
-  A Flutter state management package and the foundation for a complete
-  app-state layer: reactive state, async data, caching, lifecycle and DevTools.
-version: 0.0.1-dev
-publish_to: none
-repository: https://github.com/abdullahtas0/orvo
+  State management for Flutter that stays correct: glitch-free reactive state,
+  race-free async data, actions with concurrency policies, app lifecycle.
+version: 1.0.0
+repository: https://github.com/abdullahtas0/orvo/tree/main/packages/orvo
+issue_tracker: https://github.com/abdullahtas0/orvo/issues
+documentation: https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/doc/guide
 topics:
   - state-management
   - reactive
   - flutter
   - async
-  - cache
+  - lifecycle
 
 environment:
   sdk: ^3.14.0

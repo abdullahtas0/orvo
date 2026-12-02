@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 530 180" width="530" height="180" role="img" aria-label="orvo">
+  <title>orvo</title>
+  <circle cx="90" cy="90" r="58.0" fill="none" stroke="#FF6B35" stroke-width="20.0"/>
+  <line x1="90" y1="90" x2="134.4" y2="52.7" stroke="#14B8A6" stroke-width="9.0" stroke-linecap="round"/>
+  <circle cx="90" cy="90" r="13.0" fill="#14B8A6"/>
+  <circle cx="134.4" cy="52.7" r="17.0" fill="#14B8A6"/>
+  <g fill="none" stroke="#F4F5F7" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="225" cy="91.0" r="27.0"/>
+    <path d="M 290 118.0 V 64.0 M 290 87.5 C 290 64.0, 320 64.0, 336 64.0"/>
+    <path d="M 360 64.0 L 392 118.0 L 424 64.0"/>
+    <circle cx="476" cy="91.0" r="27.0"/>
+  </g>
+</svg>
