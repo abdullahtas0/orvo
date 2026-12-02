@@ -100,6 +100,8 @@ Amaç: bir state management paketi olarak yayınlamak.
 
 ## 1.x: Platform genişlemesi
 
+Ayrıntılı sürüm planı (gerekçe, kapsam, ADR'ler, değişmezler, karşılaştırmalar, benchmark satırları, çıkış kriterleri, riskler): [plan-1x.md](plan-1x.md). Önce 1.0.1 yaması geliyor: anahtarlı node'ları doğrusal sürede bırakma, `main`'de hazır.
+
 Her modül opsiyonel bir import yolunda gelir. Her biri için rakip paketle karşılaştırmalı bir senaryo testi çıkış kriteridir.
 
 | Sürüm adayı | Modül | Kapsam |
