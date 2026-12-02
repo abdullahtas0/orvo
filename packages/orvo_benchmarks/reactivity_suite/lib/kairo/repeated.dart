@@ -26,8 +26,9 @@ KairoState Function() repeatedObservers(ReactiveFramework framework) {
         head.write(1);
       });
 
-      KairoState state =
-          current.read() == size ? KairoState.success : KairoState.fail;
+      KairoState state = current.read() == size
+          ? KairoState.success
+          : KairoState.fail;
 
       callCounter.count = 0;
       for (int i = 0; i < 100; i++) {

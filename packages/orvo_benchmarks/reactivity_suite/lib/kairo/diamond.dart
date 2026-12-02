@@ -9,9 +9,7 @@ KairoState Function() diamond(ReactiveFramework framework) {
     final head = framework.signal(0);
     final current = <Computed<int>>[];
     for (int i = 0; i < width; i++) {
-      current.add(
-        framework.computed(() => head.read() + 1),
-      );
+      current.add(framework.computed(() => head.read() + 1));
     }
 
     final sum = framework.computed(() {

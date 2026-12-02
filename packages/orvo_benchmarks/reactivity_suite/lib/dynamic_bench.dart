@@ -6,8 +6,10 @@ import 'utils/dep_graph.dart';
 import 'utils/perf_logging.dart';
 import 'utils/perf_tests.dart';
 
-Future<void> dynamicBench(ReactiveFramework framework,
-    {int testRepeats = 1}) async {
+Future<void> dynamicBench(
+  ReactiveFramework framework, {
+  int testRepeats = 1,
+}) async {
   for (final config in perfTests) {
     final TestConfig(:iterations, :readFraction) = config;
     final counter = Counter();

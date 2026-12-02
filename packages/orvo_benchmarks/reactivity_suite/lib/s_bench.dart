@@ -57,11 +57,13 @@ void sbench(ReactiveFramework framework) {
     final name = entry.key;
     final (test, testCount, sourceCount) = entry.value;
     final time = runCreateTest(test, testCount, sourceCount, framework);
-    logPerfResult(PerfRowStrings(
-      framework: framework.name,
-      test: name,
-      time: time.toString(),
-    ));
+    logPerfResult(
+      PerfRowStrings(
+        framework: framework.name,
+        test: name,
+        time: time.toString(),
+      ),
+    );
   }
 
   // Run compute tests
@@ -69,11 +71,13 @@ void sbench(ReactiveFramework framework) {
     final name = entry.key;
     final (test, testCount, sourceCount) = entry.value;
     final time = runComputeTest(test, testCount, sourceCount, framework);
-    logPerfResult(PerfRowStrings(
-      framework: framework.name,
-      test: name,
-      time: time.toString(),
-    ));
+    logPerfResult(
+      PerfRowStrings(
+        framework: framework.name,
+        test: name,
+        time: time.toString(),
+      ),
+    );
   }
 
   // Run update tests
@@ -81,11 +85,13 @@ void sbench(ReactiveFramework framework) {
     final name = entry.key;
     final (test, testCount, sourceCount) = entry.value;
     final time = runUpdateTest(test, testCount, sourceCount, framework);
-    logPerfResult(PerfRowStrings(
-      framework: framework.name,
-      test: name,
-      time: time.toString(),
-    ));
+    logPerfResult(
+      PerfRowStrings(
+        framework: framework.name,
+        test: name,
+        time: time.toString(),
+      ),
+    );
   }
 }
 
@@ -269,11 +275,7 @@ void createComputations2to1(
   ReactiveFramework framework,
 ) {
   for (var i = 0; i < n; i++) {
-    createComputation2(
-      sources[i * 2].read,
-      sources[i * 2 + 1].read,
-      framework,
-    );
+    createComputation2(sources[i * 2].read, sources[i * 2 + 1].read, framework);
   }
 }
 
@@ -311,11 +313,7 @@ void createComputation1(Reader s1, ReactiveFramework framework) {
   framework.computed(() => s1());
 }
 
-void createComputation2(
-  Reader s1,
-  Reader s2,
-  ReactiveFramework framework,
-) {
+void createComputation2(Reader s1, Reader s2, ReactiveFramework framework) {
   framework.computed(() => s1() + s2());
 }
 

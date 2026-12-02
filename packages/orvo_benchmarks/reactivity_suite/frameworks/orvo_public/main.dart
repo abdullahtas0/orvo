@@ -1,6 +1,8 @@
-// orvo through its public API: definitions read in a container. The suite
-// reads signals implicitly (no ref), so reads go through the ref of the
-// computation that is running, which is what `ref.watch` is in orvo.
+// orvo through its public API only: definitions (`state`, `derived`) read in
+// an `OrvoContainer`, which is also the `Ref` every computation receives.
+// The suite reads signals without a ref; `container.watch(def)` is exactly
+// `ref.watch(def)` inside a computation and a plain read outside one, so it
+// stands for both.
 import 'package:orvo/core.dart' as orvo;
 import 'package:reactivity_benchmark/reactive_framework.dart';
 import 'package:reactivity_benchmark/run_framework_bench.dart';
@@ -8,17 +10,6 @@ import 'package:reactivity_benchmark/utils/create_computed.dart';
 import 'package:reactivity_benchmark/utils/create_signal.dart';
 
 final container = orvo.OrvoContainer();
-orvo.Ref? current;
-
-T _run<T>(orvo.Ref ref, T Function() fn) {
-  final previous = current;
-  current = ref;
-  try {
-    return fn();
-  } finally {
-    current = previous;
-  }
-}
 
 final class OrvoPublic extends ReactiveFramework {
   const OrvoPublic() : super('orvo (public API)');
@@ -27,22 +18,24 @@ final class OrvoPublic extends ReactiveFramework {
   Signal<T> signal<T>(T value) {
     final def = orvo.state<T>((ref) => value);
     return createSignal(
-      () => current?.watch(def) ?? container.read(def),
+      () => container.watch(def),
       (v) => container.set(def.to(v)),
     );
   }
 
   @override
   Computed<T> computed<T>(T Function() fn) {
-    final def = orvo.derived<T>((ref) => _run(ref, fn));
-    return createComputed(() => current?.watch(def) ?? container.read(def));
+    final def = orvo.derived<T>((ref) => fn());
+    return createComputed(() => container.watch(def));
   }
 
+  /// An effect is a derived value that runs [fn], kept alive by a listener:
+  /// `container.listen` is how code outside widgets reacts to changes.
   @override
   void effect(void Function() fn) {
     var runs = 0;
     final def = orvo.derived<int>((ref) {
-      _run(ref, fn);
+      fn();
       return runs++;
     });
     container.listen(def, (_, _) {});

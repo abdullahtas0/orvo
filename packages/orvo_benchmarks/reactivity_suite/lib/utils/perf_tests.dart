@@ -1,8 +1,5 @@
 class TestResult {
-  const TestResult({
-    required this.sum,
-    required this.count,
-  });
+  const TestResult({required this.sum, required this.count});
 
   final num sum;
   final int count;

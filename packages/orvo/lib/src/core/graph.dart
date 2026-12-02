@@ -930,18 +930,28 @@ mixin _Computation {
   /// Whether this computation counts as a live observer of what it reads.
   bool get _isLive;
 
+  /// Records [node] as read by the current run. The common case (the same
+  /// dependency as last time at this position) is small enough to inline
+  /// at every read; the rest is out of line (ADR-0024).
+  @pragma('vm:prefer-inline')
   void _addDependency(Node<Object?> node) {
     // The same node read again right away (a loop over one source): one
-    // comparison (reactivity suite repeatedObservers, ADR-0024).
+    // comparison (reactivity suite repeatedObservers).
     if (identical(_lastDependency, node)) return;
     _lastDependency = node;
+    final cursor = _cursor;
+    if (!_diverged && cursor < _deps.length && identical(_deps[cursor], node)) {
+      _depVersions[cursor] = node._version;
+      _cursor = cursor + 1;
+      return;
+    }
+    _addDependencySlow(node);
+  }
+
+  @pragma('vm:never-inline')
+  void _addDependencySlow(Node<Object?> node) {
     if (!_diverged) {
       final cursor = _cursor;
-      if (cursor < _deps.length && identical(_deps[cursor], node)) {
-        _depVersions[cursor] = node._version;
-        _cursor = cursor + 1;
-        return;
-      }
       // A repeated read of a dependency already matched in this run.
       for (var i = 0; i < cursor; i++) {
         if (identical(_deps[i], node)) return;
@@ -1433,37 +1443,55 @@ final class EffectNode with _Computation {
   /// the first run or a self-triggered rerun).
   void _execute(Node<Object?>? changedDependency) {
     runCount++;
-    _graph._effectRunsInFlush++;
+    final graph = _graph;
+    graph._effectRunsInFlush++;
     _state = _State.clean;
-    final observer = _graph.observer;
-    final stopwatch = observer == null ? null : (Stopwatch()..start());
-    final writesBefore = _graph._writeCounter;
-    final previousContext = _graph._writeContext;
-    if (observer != null) {
-      // A first run has no cause (its write id is still 0).
-      _graph._writeContext = WriteContext._(
-        _causeWriteId == 0 ? null : _causeWriteId,
-        this,
-      );
-    }
-    try {
-      _track(_run);
-    } on Object catch (error, stack) {
-      observer?.onEvent(ComputationFailed(ref, error, stack));
-      rethrow;
-    } finally {
-      _graph._writeContext = previousContext;
-      observer?.onEvent(
-        EffectRan(ref, _cause(changedDependency), stopwatch!.elapsed),
-      );
+    final writesBefore = graph._writeCounter;
+    final observer = graph.observer;
+    if (observer == null) {
+      // Without an observer (outside DevTools) there is no write context to
+      // set and no event to send: one try/finally and a direct call
+      // (reactivity suite profile, ADR-0024).
+      final previousActive = _startTracking();
+      try {
+        _run();
+      } finally {
+        _finishTracking(previousActive);
+      }
+    } else {
+      _executeObserved(observer, changedDependency);
     }
     // The run may have written a node it read (it was not subscribed yet on
     // the first run, so it was not notified). If so, it is already stale.
     // Without a write during the run, the versions it recorded are current.
     if (!_disposed &&
-        _graph._writeCounter != writesBefore &&
+        graph._writeCounter != writesBefore &&
         _changedDependency() != null) {
       _mark(_State.dirty);
+    }
+  }
+
+  void _executeObserved(
+    GraphObserver observer,
+    Node<Object?>? changedDependency,
+  ) {
+    final stopwatch = Stopwatch()..start();
+    final previousContext = _graph._writeContext;
+    // A first run has no cause (its write id is still 0).
+    _graph._writeContext = WriteContext._(
+      _causeWriteId == 0 ? null : _causeWriteId,
+      this,
+    );
+    try {
+      _track(_run);
+    } on Object catch (error, stack) {
+      observer.onEvent(ComputationFailed(ref, error, stack));
+      rethrow;
+    } finally {
+      _graph._writeContext = previousContext;
+      observer.onEvent(
+        EffectRan(ref, _cause(changedDependency), stopwatch.elapsed),
+      );
     }
   }
 

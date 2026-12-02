@@ -6,7 +6,7 @@ import 'package:reactivity_benchmark/utils/create_signal.dart';
 
 final class AlientSignalsReactiveFramework extends ReactiveFramework {
   const AlientSignalsReactiveFramework()
-      : super('[alien_signals](https://github.com/medz/alien-signals-dart)');
+    : super('[alien_signals](https://github.com/medz/alien-signals-dart)');
 
   @override
   Computed<T> computed<T>(T Function() fn) {
@@ -37,7 +37,5 @@ final class AlientSignalsReactiveFramework extends ReactiveFramework {
 }
 
 void main() {
-  runFrameworkBench(
-    const AlientSignalsReactiveFramework(),
-  );
+  runFrameworkBench(const AlientSignalsReactiveFramework());
 }

@@ -42,10 +42,12 @@ Future<void> kairoBench(ReactiveFramework framework) async {
       return null;
     });
 
-    logPerfResult(PerfRowStrings(
-      framework: framework.name,
-      test: '$name (${state.name})',
-      time: timingResult.timing.time.toString(),
-    ));
+    logPerfResult(
+      PerfRowStrings(
+        framework: framework.name,
+        test: '$name (${state.name})',
+        time: timingResult.timing.time.toString(),
+      ),
+    );
   }
 }

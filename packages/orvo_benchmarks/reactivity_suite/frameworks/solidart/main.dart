@@ -6,7 +6,7 @@ import 'package:reactivity_benchmark/utils/create_signal.dart';
 
 final class _SolidartReactiveFramework extends ReactiveFramework {
   const _SolidartReactiveFramework()
-      : super('[solidart](https://github.com/nank1ro/solidart)');
+    : super('[solidart](https://github.com/nank1ro/solidart)');
 
   @override
   Computed<T> computed<T>(T Function() fn) {
@@ -22,10 +22,7 @@ final class _SolidartReactiveFramework extends ReactiveFramework {
   @override
   Signal<T> signal<T>(T value) {
     final signal = solidart.Signal(value);
-    return createSignal(
-      () => signal.value,
-      (value) => signal.value = value,
-    );
+    return createSignal(() => signal.value, (value) => signal.value = value);
   }
 
   @override

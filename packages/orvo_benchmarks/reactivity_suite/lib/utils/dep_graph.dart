@@ -1,12 +1,10 @@
 import 'dart:math';
+
 import '../framework_type.dart';
 import '../reactive_framework.dart';
 
 class Graph {
-  const Graph({
-    required this.sources,
-    required this.layers,
-  });
+  const Graph({required this.sources, required this.layers});
 
   final List<Signal<int>> sources;
   final List<List<Computed<int>>> layers;

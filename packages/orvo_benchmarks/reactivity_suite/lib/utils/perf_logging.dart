@@ -31,16 +31,14 @@ void logPerfResult(PerfRowStrings row) {
 }
 
 void printPerfReportHeaders() {
-  logPerfResult(PerfRowStrings(
-    framework: 'Framework',
-    test: 'Test Case',
-    time: 'Time (μs)',
-  ));
-  logPerfResult(PerfRowStrings(
-    framework: '---',
-    test: '---',
-    time: '---',
-  ));
+  logPerfResult(
+    PerfRowStrings(
+      framework: 'Framework',
+      test: 'Test Case',
+      time: 'Time (μs)',
+    ),
+  );
+  logPerfResult(PerfRowStrings(framework: '---', test: '---', time: '---'));
 }
 
 PerfRowStrings perfRowStrings(
@@ -71,7 +69,7 @@ String makeTitle(TestConfig config) {
     :totalLayers,
     :staticFraction,
     :nSources,
-    :readFraction
+    :readFraction,
   ) = config;
   final dyn = staticFraction < 1 ? ' - dynamic' : '';
   final read = readFraction < 1 ? ' - read ${_percent(readFraction)}' : '';

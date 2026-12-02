@@ -19,14 +19,18 @@ Future<void> molBench(ReactiveFramework framework) async {
     final a = framework.signal(0);
     final b = framework.signal(0);
     final c = framework.computed(() => (a.read() % 2) + (b.read() % 2));
-    final d = framework.computed(() => numbers
-        .map((i) => {'x': i + (a.read() % 2) - (b.read() % 2)})
-        .toList());
-    final e = framework
-        .computed(() => hard(c.read() + a.read() + d.read()[0]['x']!, 'E'));
+    final d = framework.computed(
+      () => numbers
+          .map((i) => {'x': i + (a.read() % 2) - (b.read() % 2)})
+          .toList(),
+    );
+    final e = framework.computed(
+      () => hard(c.read() + a.read() + d.read()[0]['x']!, 'E'),
+    );
     final f = framework.computed(() => hard(d.read()[2]['x'] ?? b.read(), 'F'));
-    final g = framework.computed(() =>
-        c.read() + (c.read() + e.read() % 2) + d.read()[4]['x']! + f.read());
+    final g = framework.computed(
+      () => c.read() + (c.read() + e.read() % 2) + d.read()[4]['x']! + f.read(),
+    );
 
     framework.effect(() => res.add(hard(g.read(), 'H')));
     framework.effect(() => res.add(g.read()));
@@ -53,9 +57,11 @@ Future<void> molBench(ReactiveFramework framework) async {
     }
   });
 
-  logPerfResult(PerfRowStrings(
-    framework: framework.name,
-    test: 'molBench',
-    time: timingResult.timing.time.toString(),
-  ));
+  logPerfResult(
+    PerfRowStrings(
+      framework: framework.name,
+      test: 'molBench',
+      time: timingResult.timing.time.toString(),
+    ),
+  );
 }

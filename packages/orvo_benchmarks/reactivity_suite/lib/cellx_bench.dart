@@ -15,7 +15,8 @@ import 'utils/perf_logging.dart';
       ISignal<int> prop2,
       ISignal<int> prop3,
       ISignal<int> prop4,
-    }) layer = start;
+    })
+    layer = start;
     for (int i = layers; i > 0; i--) {
       final m = layer;
       final s = (
@@ -87,15 +88,18 @@ void cellxBench(ReactiveFramework framework) {
 
     final (before, after) = results[layers]!;
     final (expectedBefore, expectedAfter) = expected[layers]!;
-    final first =
-        _listEqual(before, expectedBefore) ? 'first: pass' : 'first: fail';
+    final first = _listEqual(before, expectedBefore)
+        ? 'first: pass'
+        : 'first: fail';
     final last = _listEqual(after, expectedAfter) ? 'last: pass' : 'last: fail';
 
-    logPerfResult(PerfRowStrings(
-      framework: framework.name,
-      test: 'cellx$layers ($first, $last)',
-      time: total.toString(),
-    ));
+    logPerfResult(
+      PerfRowStrings(
+        framework: framework.name,
+        test: 'cellx$layers ($first, $last)',
+        time: total.toString(),
+      ),
+    );
   }
 }
 

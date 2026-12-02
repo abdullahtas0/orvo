@@ -6,7 +6,4 @@ void busy() {
   a;
 }
 
-enum KairoState {
-  success,
-  fail,
-}
+enum KairoState { success, fail }

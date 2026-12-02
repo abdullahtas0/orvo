@@ -6,7 +6,7 @@ import 'package:reactivity_benchmark/utils/create_signal.dart';
 
 final class _PreactSignalsReactiveFramework extends ReactiveFramework {
   const _PreactSignalsReactiveFramework()
-      : super('[preact_signals](https://pub.dev/packages/preact_signals)');
+    : super('[preact_signals](https://pub.dev/packages/preact_signals)');
 
   @override
   Computed<T> computed<T>(T Function() fn) {
@@ -22,10 +22,7 @@ final class _PreactSignalsReactiveFramework extends ReactiveFramework {
   @override
   Signal<T> signal<T>(T value) {
     final inner = preact_signals.signal(value);
-    return createSignal(
-      () => inner.value,
-      (value) => inner.value = value,
-    );
+    return createSignal(() => inner.value, (value) => inner.value = value);
   }
 
   @override
@@ -38,7 +35,5 @@ final class _PreactSignalsReactiveFramework extends ReactiveFramework {
 }
 
 void main() {
-  runFrameworkBench(
-    const _PreactSignalsReactiveFramework(),
-  );
+  runFrameworkBench(const _PreactSignalsReactiveFramework());
 }

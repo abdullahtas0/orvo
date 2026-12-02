@@ -6,7 +6,7 @@ import 'package:reactivity_benchmark/utils/create_signal.dart';
 
 final class _SignalsReactiveFramework extends ReactiveFramework {
   const _SignalsReactiveFramework()
-      : super('[signals_core](https://github.com/rodydavis/signals.dart)');
+    : super('[signals_core](https://github.com/rodydavis/signals.dart)');
 
   @override
   Computed<T> computed<T>(T Function() fn) {
@@ -22,10 +22,7 @@ final class _SignalsReactiveFramework extends ReactiveFramework {
   @override
   Signal<T> signal<T>(T value) {
     final inner = signals_core.signal(value);
-    return createSignal(
-      () => inner.value,
-      (value) => inner.value = value,
-    );
+    return createSignal(() => inner.value, (value) => inner.value = value);
   }
 
   @override

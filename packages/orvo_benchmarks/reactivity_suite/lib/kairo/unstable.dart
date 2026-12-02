@@ -25,8 +25,9 @@ KairoState Function() unstable(ReactiveFramework framework) {
       framework.withBatch(() {
         head.write(1);
       });
-      KairoState state =
-          current.read() == 40 ? KairoState.success : KairoState.fail;
+      KairoState state = current.read() == 40
+          ? KairoState.success
+          : KairoState.fail;
       callCounter.count = 0;
 
       for (int i = 0; i < 100; i++) {
