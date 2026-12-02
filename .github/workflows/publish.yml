@@ -1,0 +1,43 @@
+# Publishes packages/orvo to pub.dev when a vX.Y.Z tag is pushed
+# (docs/RELEASE.md). Works only after the package exists on pub.dev and its
+# owner has enabled automated publishing from this repository with the tag
+# pattern v{{version}}; the first version is published by hand.
+name: publish
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pub.dev
+    permissions:
+      id-token: write # OIDC token for pub.dev
+    steps:
+      - uses: actions/checkout@v7
+      # Configures the pub.dev token from the GitHub OIDC token. First, so
+      # that Flutter's dart (installed next) comes first on PATH: the
+      # package depends on the Flutter SDK.
+      - uses: dart-lang/setup-dart@v1
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build and validate the DevTools extension
+        working-directory: packages/orvo_devtools_extension
+        run: |
+          dart run devtools_extensions build_and_copy --source=. --dest=../orvo/extension/devtools
+          dart run devtools_extensions validate --package=../orvo
+      - name: Check the tag matches the package version
+        working-directory: packages/orvo
+        run: |
+          version=$(sed -n 's/^version: //p' pubspec.yaml)
+          test "v$version" = "$GITHUB_REF_NAME" || {
+            echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+      - name: Publish
+        working-directory: packages/orvo
+        run: |
+          dart pub publish --dry-run
+          dart pub publish --force
