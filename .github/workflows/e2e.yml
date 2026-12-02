@@ -100,12 +100,12 @@ jobs:
       # Hosted Ubuntu images ship geckodriver under $GECKOWEBDRIVER.
       - name: Start geckodriver
         run: |
-          "$GECKOWEBDRIVER/geckodriver" --port=4444 &
+          "$GECKOWEBDRIVER/geckodriver" --port=4444 --log debug > "$RUNNER_TEMP/geckodriver.log" 2>&1 &
           sleep 2
-      - name: Run integration tests (debug, release, release Wasm)
+      - name: Run integration tests (debug, release)
         working-directory: ${{ env.EXAMPLE_DIR }}
         run: |
-          for mode in "" "--release" "--release --wasm"; do
+          for mode in "" "--release"; do
             echo "::group::firefox $mode"
             flutter drive $mode \
               --driver=test_driver/integration_test.dart \
@@ -113,6 +113,19 @@ jobs:
               -d web-server --browser-name=firefox --headless
             echo "::endgroup::"
           done
+      # Hung until the job timeout on 2026-12-02 (debug and release passed);
+      # its own limit and verbose output to find out why.
+      - name: Run integration tests (release, Wasm)
+        timeout-minutes: 10
+        working-directory: ${{ env.EXAMPLE_DIR }}
+        run: |
+          flutter drive --release --wasm --verbose \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/app_test.dart \
+            -d web-server --browser-name=firefox --headless
+      - name: geckodriver log (browser console)
+        if: always()
+        run: tail -n 400 "$RUNNER_TEMP/geckodriver.log"
 
   web-safari:
     name: e2e (web, Safari)
@@ -132,10 +145,10 @@ jobs:
           safaridriver --port=4444 &
           sleep 2
       # Safari has no headless mode.
-      - name: Run integration tests (debug, release, release Wasm)
+      - name: Run integration tests (debug, release)
         working-directory: ${{ env.EXAMPLE_DIR }}
         run: |
-          for mode in "" "--release" "--release --wasm"; do
+          for mode in "" "--release"; do
             echo "::group::safari $mode"
             flutter drive $mode \
               --driver=test_driver/integration_test.dart \
@@ -143,6 +156,16 @@ jobs:
               -d web-server --browser-name=safari --no-headless
             echo "::endgroup::"
           done
+      # Hung until the job timeout on 2026-12-02 (debug and release passed);
+      # its own limit and verbose output to find out why.
+      - name: Run integration tests (release, Wasm)
+        timeout-minutes: 10
+        working-directory: ${{ env.EXAMPLE_DIR }}
+        run: |
+          flutter drive --release --wasm --verbose \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/app_test.dart \
+            -d web-server --browser-name=safari --no-headless
 
   android:
     name: e2e (Android emulator)
