@@ -114,19 +114,18 @@ void main() {
       tester,
       container,
       'the second page',
-      () =>
-          (container.read(feedStories).valueOrNull?.stories.length ?? 0) >= 40,
+      () => (container.read(feedStories).valueOrNull?.items.length ?? 0) >= 40,
     );
 
     // Switching feed starts from the top of the new feed.
     await tester.tap(find.byKey(const Key('feed-best')));
     await until(tester, container, 'the best feed', () {
       final value = container.read(feedStories);
-      return !value.isLoading && value.valueOrNull?.stories.length == 5;
+      return !value.isLoading && value.valueOrNull?.items.length == 5;
     });
     // Checked through the data: how many rows are built depends on the
     // screen height (the CI emulator showed 4 of 5).
-    expect(container.read(feedStories).valueOrNull!.stories.map((s) => s.id), [
+    expect(container.read(feedStories).valueOrNull!.items, [
       1001,
       1002,
       1003,
@@ -215,7 +214,7 @@ void main() {
       () => container.read(feedStories).error is HnApiException,
     );
     expect(
-      container.read(feedStories).valueOrNull!.stories,
+      container.read(feedStories).valueOrNull!.items,
       hasLength(5),
       reason: 'the stories already shown are kept',
     );

@@ -3,9 +3,11 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart' show ThemeMode;
+import 'package:orvo/collection.dart';
 import 'package:orvo/orvo.dart';
 import 'package:orvo/query.dart';
 
@@ -48,10 +50,6 @@ void reloadItems(Ref ref) => ref.invalidate(item);
 
 final selectedFeed = state((ref) => Feed.top, name: 'selectedFeed');
 
-/// How many stories of the selected feed are shown; grows as the user
-/// scrolls.
-final shownCount = state((ref) => pageSize, name: 'shownCount');
-
 /// The ids of the selected feed. A new feed cancels the running request.
 final feedIds = query(
   (ref) =>
@@ -60,38 +58,32 @@ final feedIds = query(
   name: 'feedIds',
 );
 
-/// The shown part of the selected feed. Loading more keeps the stories
-/// already shown (the previous data stays in AsyncLoading).
-final feedStories = asyncDerived((ref) async {
-  final shown = ref.watch(shownCount);
-  final ids = await ref.watch(feedIds.future);
-  final items = await Future.wait([
-    for (final id in ids.take(shown)) ref.watch(item(id).future),
-  ]);
-  return FeedPage([
-    for (final item in items)
-      if (item != null && item.visible) item,
-  ], total: ids.length);
-}, name: 'feedStories');
+/// The selected feed, page by page (ADR-0026): the ids of its visible
+/// stories. Each row watches its [item], so a story that reloads elsewhere
+/// updates in the feed too. A page loads its items before it is shown;
+/// they are read, not watched, so one item reloading does not send the feed
+/// back to its first page. A new feed or new ids start from the first page.
+final feedStories = paged<int, int>(
+  (ref, offset) async {
+    final ids = await ref.watch(feedIds.future);
+    final end = math.min(offset + pageSize, ids.length);
+    final items = await Future.wait([
+      for (final id in ids.sublist(offset, end)) ref.read(item(id).future),
+    ]);
+    return PageResult([
+      for (final item in items)
+        if (item != null && item.visible) item.id,
+    ], next: end < ids.length ? end : null);
+  },
+  first: 0,
+  name: 'feedStories',
+);
 
-/// Switches to [feed] and starts again from the first page.
-void selectFeed(Ref ref, Feed feed) {
-  if (ref.read(selectedFeed) == feed) return;
-  ref.container.batch(() {
-    ref.set(selectedFeed.to(feed));
-    ref.set(shownCount.to(pageSize));
-  });
-}
+/// Switches to [feed]; the list starts again from its first page.
+void selectFeed(Ref ref, Feed feed) => ref.set(selectedFeed.to(feed));
 
-/// Shows one more page, unless a load is running or the feed is exhausted.
-void loadMore(Ref ref) {
-  final current = ref.read(feedStories);
-  final page = current.valueOrNull;
-  if (current.isLoading || page == null) return;
-  final shown = ref.read(shownCount);
-  if (!page.hasMoreThan(shown)) return;
-  ref.set(shownCount.to(shown + pageSize));
-}
+/// Shows one more page, unless a page is loading or the feed is exhausted.
+void loadMore(Ref ref) => ref.loadMore(feedStories);
 
 /// Reloads the feed and the shown stories from the network.
 void refreshFeed(Ref ref) => ref.container.batch(() {
