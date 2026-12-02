@@ -1,17 +1,17 @@
 # orvo_flutter_benchmarks
 
-A new Flutter project.
+Frame-time benchmark for orvo, flutter_riverpod and signals_flutter (not
+published). 1000 cells each show their own value through the library's
+idiomatic widget; every frame updates every cell. The integration test runs
+20 warm-up frames, then traces 120 frames per library.
 
-## Getting Started
+```sh
+flutter drive --profile -d <macos|linux> \
+  --driver=test_driver/perf_driver.dart \
+  --target=integration_test/rebuild_test.dart
+python3 tool/frame_report.py build
+```
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Results and method: `packages/orvo/benchmark/RESULTS.md`. CI runs it on
+Linux under xvfb and reports the table in the job summary; hosted runners
+are noisy, so the numbers are not gated.

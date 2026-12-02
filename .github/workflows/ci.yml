@@ -156,6 +156,44 @@ jobs:
           dart compile exe bin/correctness.dart -o "$RUNNER_TEMP/correctness"
           "$RUNNER_TEMP/correctness"
 
+  benchmarks-timing:
+    # Timing, memory and frame benchmarks (packages/orvo/benchmark/RESULTS.md).
+    # Hosted runners are noisy, so absolute numbers are only reported (job
+    # summary and artifact). The step fails only if orvo falls far behind
+    # preact_signals measured on the same runner in the same run
+    # (packages/orvo_benchmarks/tool/ci_bench.dart).
+    name: benchmarks (timing, memory, frames)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux desktop dependencies and GNU time
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev xvfb time
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+      - run: flutter pub get
+      - name: Timing and memory (AOT), guarded against preact_signals
+        working-directory: packages/orvo_benchmarks
+        run: dart run tool/ci_bench.dart --out="$RUNNER_TEMP/bench"
+      - name: Frame times (Linux desktop, profile)
+        working-directory: packages/orvo_flutter_benchmarks
+        run: |
+          xvfb-run -a flutter drive --profile -d linux \
+            --driver=test_driver/perf_driver.dart \
+            --target=integration_test/rebuild_test.dart
+          python3 tool/frame_report.py build
+          cp build/*.timeline_summary.json "$RUNNER_TEMP/bench/"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: benchmarks
+          path: ${{ runner.temp }}/bench
+
   pana:
     # pub.dev score (target 160/160) and Wasm readiness of packages/orvo.
     # pana scores a standalone package, so the workspace settings are
