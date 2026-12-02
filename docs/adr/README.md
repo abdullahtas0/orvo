@@ -54,3 +54,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0025](0025-cekirdek-v3-baglanti-nesneleri.md) | Çekirdek v3: bağımlılıklar liste yerine bağlantı nesneleriyle tutulur | Kabul |
 | [0026](0026-sayfali-liste.md) | `paged`: sayfalı liste, sonsuz kaydırma | Kabul |
 | [0027](0027-iyimser-guncelleme.md) | `ref.optimistic`: sunucu verisinde iyimser güncelleme | Kabul |
+| [0028](0028-kalicilik.md) | `persisted`: kalıcı state, şema sürümü ve migrasyon | Kabul |

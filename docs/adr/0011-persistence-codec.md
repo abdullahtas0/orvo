@@ -1,5 +1,5 @@
 # ADR-0011: Persistence: `Codec` + `PersistKey`
-- Durum: Önerildi (1.2 hedefi)
+- Durum: [ADR-0028](0028-kalicilik.md) ile kapandı (03.12.2026). `PersistKey` record'ı yerine düz bir `String` anahtar seçildi; DAG sınırı gerekmedi, çünkü kalıcı değer bir `state` ve hiçbir şeye bağlı değil.
 - Tarih: 2026-12-01
 
 ## Karar
