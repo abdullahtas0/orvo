@@ -558,4 +558,72 @@ void main() {
       expect(backend.calls, ['item7']);
     });
   });
+
+  group('reading the future (2026-12-03)', () {
+    test('a future read right after refresh is the new load', () {
+      fake((async, c) {
+        final todos = query((ref) => backend.get('todos', ref.cancelSignal));
+        c.listen(todos, (_, _) {});
+        async.elapse(const Duration(milliseconds: 150));
+        c.refresh(todos);
+        String? result;
+        c.read(todos.future).then((value) => result = value);
+        async.elapse(const Duration(milliseconds: 150));
+        expect(result, 'todos#2');
+      });
+    });
+
+    test('reading the future of a failed query loads it again', () {
+      fake((async, c) {
+        final todos = query(
+          (ref) => backend.get('todos', ref.cancelSignal),
+          retry: RetryPolicy.none,
+        );
+        backend.failures.add(StateError('down'));
+        c.read(todos.future).ignore();
+        async.elapse(const Duration(milliseconds: 150));
+        expect(c.read(todos), isA<AsyncError<String>>());
+        String? result;
+        c.read(todos.future).then((value) => result = value);
+        async.elapse(const Duration(milliseconds: 150));
+        expect(result, 'todos#2');
+        expect(backend.calls, ['todos', 'todos']);
+      });
+    });
+
+    test(
+      'reading the future of fresh or stale data loads nothing (INV-36)',
+      () {
+        fake((async, c) {
+          final todos = query(
+            (ref) => backend.get('todos', ref.cancelSignal),
+            staleTime: const Duration(seconds: 1),
+          );
+          c.listen(todos, (_, _) {});
+          async.elapse(const Duration(milliseconds: 150));
+          c.read(todos.future).ignore();
+          async.elapse(const Duration(seconds: 5)); // stale now
+          c.read(todos.future).ignore();
+          async.elapse(const Duration(milliseconds: 150));
+          expect(backend.calls, ['todos']);
+        });
+      },
+    );
+
+    test('reading the future of an invalidated, unwatched query loads it', () {
+      fake((async, c) {
+        final todos = query((ref) => backend.get('todos', ref.cancelSignal));
+        final stop = c.listen(todos, (_, _) {});
+        async.elapse(const Duration(milliseconds: 150));
+        stop();
+        c.invalidate(todos);
+        async.elapse(const Duration(milliseconds: 150));
+        expect(backend.calls, ['todos'], reason: 'unwatched: not on its own');
+        String? result;
+        c.read(todos.future).then((value) => result = value);
+        async.elapse(const Duration(milliseconds: 150));
+        expect(result, 'todos#2');
+      });
+    });
+  });
 }

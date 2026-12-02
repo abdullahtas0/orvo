@@ -210,6 +210,59 @@ class TodoTitle extends OrvoWidget {
 
 A `query` is an async definition that knows how old its data may be. Fresh data is never fetched again; stale data stays on screen and reloads when the screen comes back, when the app becomes visible, and when the device comes back online. Failures retry with backoff, and `ref.invalidate(todo)` after a write reloads what is on screen. It comes from `package:orvo/query.dart` ([guide](doc/guide/09-query.md)).
 
+### `paged`: a list that grows
+
+```dart
+final results = family(
+  (String term) => paged<int, Product>(
+    (ref, offset) async {
+      final page = await ref
+          .watch(shopApi)
+          .search(term, offset: offset, cancel: ref.cancelSignal);
+      return PageResult(page, next: page.length < 20 ? null : offset + 20);
+    },
+    first: 0,
+    name: 'results($term)',
+  ),
+);
+
+class Results extends OrvoWidget {
+  const Results(this.term, {super.key});
+
+  final String term;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final value = ref.watch(results(term));
+    final list = value.valueOrNull; // kept while a new search loads
+    if (list == null) {
+      return value is AsyncError
+          ? Text('Could not search: ${value.error}')
+          : const CircularProgressIndicator();
+    }
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n.metrics.extentAfter < 500) ref.loadMore(results(term));
+        return false;
+      },
+      child: ListView(
+        children: [
+          for (final product in list.items) Text(product.name),
+          if (list.isLoadingMore) const LinearProgressIndicator(),
+          if (list.loadMoreError != null)
+            TextButton(
+              onPressed: () => ref.loadMore(results(term)),
+              child: const Text('Could not load more. Retry'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+```
+
+`paged` loads a list one page at a time. `ref.loadMore` asks for the next page and does nothing while one loads or at the end, so it is safe to call on every scroll event. A failed page keeps the list on screen with `loadMoreError`, and calling `loadMore` again retries it. When a value the first page watched changes, or on `refresh`, the list starts again from the first page, and the old pages stay on screen until it arrives. It comes from `package:orvo/collection.dart` ([guide](doc/guide/10-paged.md)).
+
 ### `action`: a thing that happens
 
 ```dart
@@ -374,6 +427,7 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 7. [DevTools and debugging](doc/guide/07-devtools.md)
 8. [Recipes](doc/guide/08-recipes.md): search, pagination, persistence, optimistic updates
 9. [Server data with `query`](doc/guide/09-query.md): freshness, cache time, refetch on return and reconnect, retry, invalidation
+10. [Lists that grow with `paged`](doc/guide/10-paged.md): pages, loading more, starting over, items that change on their own
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time. For AI coding agents, `dart run skills@ get` installs orvo's skills in your project.
 

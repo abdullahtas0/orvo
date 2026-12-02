@@ -596,3 +596,26 @@ python3 tool/frame_report.py build
 ```
 
 CI runs the same test on Linux (xvfb) and writes the table to the job summary.
+
+## Round 9 (2026-12-03): the cost of `paged` (ADR-0026)
+
+**Code:** `packages/orvo_benchmarks/bin/paged.dart`.
+- Pages of 20 items. The backend answers at once, so the times are orvo's own work: the list copy, the state writes, the notification and the `await` of `loadMore`.
+- One listener watches the list.
+- "At ~N items": the list is filled to N items, then 200 more pages are added and timed. So the list grows from N to N + 4000 during the measurement.
+
+**Environment:** Apple M1, macOS 27.0.1, Dart 3.14.0, AOT, median of 7 rounds after a warm-up.
+
+| Workload | Time |
+|---|---|
+| One page of 20 at ~1,000 items | 61.9 µs |
+| One page of 20 at ~10,000 items | 212.6 µs |
+| One page of 20 at ~50,000 items | 1640.3 µs |
+| 500 pages one after another, up to 10,000 items | 45.4 ms |
+
+**Reading:**
+- **Cost grows with the list.** Each page builds a new unmodifiable list of every item, so the cost per page grows linearly with the list's length.
+- **At 10k items** a page costs 0.2 ms.
+- **At 50k items** it costs 1.6 ms, a tenth of a 60 Hz frame.
+- **If lists that long become common,** a chunked list (one array per page) would make adding a page constant time. It is not done now because nothing has measured a need.
+- **No comparison yet.** `infinite_scroll_pagination` and hand-written riverpod paging are not measured here; plan-1x lists them for the comparison, and no claim is made against them.

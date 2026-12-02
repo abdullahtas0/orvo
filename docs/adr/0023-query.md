@@ -107,3 +107,12 @@ Bağımlılık değişikliği bir tetikleyici değil, verinin tanımıdır. Bir 
   - Bağlantı gelince: orvo ve cached_query yükler, riverpod ve fquery'de tetikleyici yok.
   - Son izleyici gittikten sonra bekleyen retry: cached_query ağa çıkmaya devam eder (500 ms'de 4 çağrı), diğerleri çıkmaz.
 - Benchmark: 10k anahtarda cache isabeti; 1000 eşzamanlı istekte ağ çağrısı sayısı; invalidation sonrası 1000 izlenen anahtarın tazelenmesi.
+
+## Ek (03.12.2026): başarısız bir sorgunun `future`'ını okumak
+- **Bulgu:** `paged`'in dogfood'unda (ADR-0026) bulundu. Başarısız olmuş bir sorgunun `.future`'ını okumak, izleyen olmadıkça yeni bir yükleme başlatmıyordu; eski hatayla tamamlanmış future'ı döndürüyordu. Sayfanın öğelerini okuyan bir liste, hatalı sayfayı yeniden denediğinde aynı hatayı yeniden alıyordu. `await ref.read(todo.future)` yapan bir action da öyle.
+- **Karar:** başarısız ya da invalidate edilmiş, yüklenmeyen bir sorgunun `.future`'ı okununca yeni bir yükleme başlar ve okuma onun future'ını döndürür.
+  - Taze ve yalnızca bayat veri olduğu gibi döner. INV-36 değişmez.
+  - INV-37 de değişmez: okumak bir tetikleyici değil, kodun açık isteği.
+  - Türetilmiş bir hesaplamanın içinden okununca yükleme başlatılmaz; oradan yazılamaz.
+- **Uygulama:** `refresh` yeni yükleme dönemini istendiği anda açar, iş zamanlayıcıyla sonra çalışsa da. Ardından yapılan bir `.future` okuması yeni sonucu alır.
+- **Testler:** `test/query/query_test.dart`, "reading the future" grubu.

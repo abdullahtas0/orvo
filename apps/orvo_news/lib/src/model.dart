@@ -166,20 +166,6 @@ final class SearchHit {
   final DateTime createdAt;
 }
 
-/// The loaded part of a feed.
-final class FeedPage {
-  const FeedPage(this.stories, {required this.total});
-
-  /// Stories in feed order; deleted or missing ones are left out.
-  final List<Item> stories;
-
-  /// How many ids the feed has.
-  final int total;
-
-  /// Whether more stories can be loaded.
-  bool hasMoreThan(int shown) => shown < total;
-}
-
 bool _listEquals(List<int> a, List<int> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {

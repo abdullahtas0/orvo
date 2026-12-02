@@ -106,6 +106,11 @@ Hepsi sahte saat (`FakeClock`) ve `simulateLifecycle` ile property testine uygun
 
 ### Listeler
 
+**Durum (03.12.2026):**
+- **Sayfalı liste:** `paged` uygulandı (ADR-0026, INV-39, RESULTS round 9). orvo news'in feed'i `paged` ile yazıldı.
+- **Öğe kimliği:** liste id tutar, satır öğesini izler. Bu tarif rehberde.
+- **Optimistic update yardımcısı:** sırada.
+
 **Problem:**
 - Sayfalama beş rakipte de yok; riverpod'un resmi örneğinde bir dispose hatası var (#3602).
 - orvo news'te sayfalama elle yazıldı: `shownCount` ve `loadMore`.
