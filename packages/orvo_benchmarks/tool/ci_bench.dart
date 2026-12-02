@@ -20,6 +20,11 @@ const memoryLimit = 2.0;
 /// Workloads whose time is compared (labels as compare.dart prints them).
 const guarded = ['Diamond', 'Chain of 1000'];
 
+/// keyed_async.dart rows guarded against riverpod: orvo / riverpod must stay
+/// under [keyedLimit] (locally about 0.04 and 0.5).
+const keyedGuarded = ['Stop watching 10k keys', 'Async chain of 3'];
+const keyedLimit = 1.0;
+
 Future<void> main(List<String> args) async {
   final outArg = args.where((a) => a.startsWith('--out=')).firstOrNull;
   final out = Directory(
@@ -29,8 +34,14 @@ Future<void> main(List<String> args) async {
 
   final compare = await _compile('bin/compare.dart', '${out.path}/compare');
   final memory = await _compile('bin/memory.dart', '${out.path}/memory');
+  final keyed = await _compile(
+    'bin/keyed_async.dart',
+    '${out.path}/keyed_async',
+  );
 
-  final compareRun = await Process.run(compare, const []);
+  final compareRun = await Process.run(compare, [
+    '--json=${out.path}/compare.json',
+  ]);
   if (compareRun.exitCode != 0) {
     stderr.write(compareRun.stderr);
     exit(compareRun.exitCode);
@@ -63,6 +74,28 @@ Future<void> main(List<String> args) async {
     );
   }
 
+  // Keyed data and async chains, against riverpod.
+  final keyedRun = await Process.run(keyed, [
+    '--json=${out.path}/keyed_async.json',
+  ]);
+  if (keyedRun.exitCode != 0) {
+    stderr.write(keyedRun.stderr);
+    exit(keyedRun.exitCode);
+  }
+  final keyedText = keyedRun.stdout as String;
+  final keyedRows = _parseRows(keyedText);
+  final keyedGuards = StringBuffer();
+  for (final label in keyedGuarded) {
+    final row = keyedRows.entries.firstWhere((e) => e.key.startsWith(label));
+    final ratio = _micros(row.value[0]) / _micros(row.value[1]);
+    final ok = ratio <= keyedLimit;
+    if (!ok) failures.add('$label: ${ratio.toStringAsFixed(2)} > $keyedLimit');
+    keyedGuards.writeln(
+      '| ${row.key} (orvo / riverpod) | ${ratio.toStringAsFixed(2)} | '
+      '$keyedLimit | ${ok ? 'ok' : 'OVER'} |',
+    );
+  }
+
   // Peak memory per node (10k sources + 10k derived), baseline subtracted.
   final baseline = await _peakRss(memory, 'baseline');
   final perNode = <String, double>{};
@@ -70,6 +103,7 @@ Future<void> main(List<String> args) async {
     (0, 'orvo'),
     (2, 'preact_signals'),
     (3, 'riverpod'),
+    (4, 'mobx'),
   ]) {
     final peak = await _peakRss(memory, '$index');
     perNode[name] = (peak - baseline) / 20000;
@@ -84,6 +118,9 @@ Future<void> main(List<String> args) async {
       '| Memory per node | ${memoryRatio.toStringAsFixed(2)} | '
       '$memoryLimit | ${memoryOk ? 'ok' : 'OVER'} |',
     )
+    ..write(keyedGuards)
+    ..writeln()
+    ..writeln(keyedText.trim().split('\n').skip(2).join('\n'))
     ..writeln()
     ..writeln('| Peak memory per node (20k nodes) | Bytes |')
     ..writeln('|---|---|');
@@ -152,7 +189,9 @@ Map<String, List<String>> _parseRows(String text) => {
           .split('|')
           .map((c) => c.trim())
           .toList()
-          .sublist(2, 6),
+          .sublist(2)
+          .where((c) => c.isNotEmpty)
+          .toList(),
 };
 
 /// "57.5 ms", "1315 µs" or "43.9 ms, 1000000 listener calls" in µs.
