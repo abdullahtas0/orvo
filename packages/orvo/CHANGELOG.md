@@ -1,5 +1,12 @@
 ## Unreleased
 
+- `appLifecycle`: the normalized app lifecycle as a definition to watch
+  (`ref.watch(appLifecycle).visible`).
+- An `OrvoScope` inside another `OrvoScope` now throws `NestedScopeError`
+  (OV010) instead of silently creating an unrelated container; use
+  `OrvoScope.withContainer` for an isolated container (ADR-0022).
+- `OrvoContainer.graph`, `OrvoContainer.nodeOf`, the `LifecycleController`
+  constructor and `LifecycleController.state` are internal.
 - Fix: `run` on a disposed container threw a `StateError` although `run`
   never throws; it now completes with null, and `runOrThrow` with
   `ActionCancelled(disposed)` (found by a property test of INV-20).

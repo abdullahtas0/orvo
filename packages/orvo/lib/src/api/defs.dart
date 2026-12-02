@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:meta/meta.dart';
 
 import '../core/graph.dart' show Equality;
+import '../core/lifecycle.dart' show AppLifecycle;
 import 'async_value.dart';
 import 'container.dart';
 
@@ -451,6 +452,20 @@ final class Family<K, D extends NodeDef<Object?>> {
   @override
   String toString() => name ?? 'family#${identityHashCode(this)}';
 }
+
+/// The app lifecycle of the container (ADR-0012), normalized across
+/// platforms. Watch it like any other definition:
+///
+/// ```dart
+/// final polling = derived((ref) => ref.watch(appLifecycle).visible);
+/// ```
+///
+/// For work that must run on a transition (saving when the app is hidden),
+/// register a hook with `container.lifecycle.on` instead.
+final DerivedDef<AppLifecycle> appLifecycle = derived(
+  (ref) => ref.container.lifecycle.state.value,
+  name: 'appLifecycle',
+);
 
 /// Defines a [Family]: one definition per key, built by [build].
 Family<K, D> family<K, D extends NodeDef<Object?>>(

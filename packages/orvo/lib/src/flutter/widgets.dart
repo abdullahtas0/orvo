@@ -93,6 +93,13 @@ class _OrvoScopeState extends State<OrvoScope> {
   void initState() {
     super.initState();
     _owned = widget.container == null;
+    // Nested scopes with their own container are not supported yet
+    // (ADR-0022); an explicit withContainer is an isolated container.
+    if (_owned &&
+        context.getElementForInheritedWidgetOfExactType<_OrvoInherited>() !=
+            null) {
+      throw NestedScopeError(widget.toString());
+    }
     // In debug builds, own containers are visible in the orvo DevTools
     // extension. kDebugMode is const, so release and profile builds contain
     // none of this (profile measurements stay free of observer cost).

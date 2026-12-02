@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'package:meta/meta.dart';
+
 import '../core/errors.dart';
 import '../core/graph.dart';
 import '../core/lifecycle.dart';
@@ -75,7 +77,9 @@ final class OrvoContainer implements Ref {
     graph.onUnobserved = _onUnobserved;
   }
 
-  /// The graph holding this container's nodes.
+  /// The graph holding this container's nodes. Internal: the graph is not
+  /// part of the public API (read values through [Ref]).
+  @internal
   final Graph graph;
 
   /// The time source for [AsyncData.updatedAt]; replaceable in tests.
@@ -119,6 +123,9 @@ final class OrvoContainer implements Ref {
   GraphSnapshot inspect() => inspectGraph(_nodes.values);
 
   /// The node backing [def] in this container, created on first use.
+  /// Internal: nodes are not part of the public API (read values through
+  /// [Ref]).
+  @internal
   Node<T> nodeOf<T>(NodeDef<T> def) {
     final member = memberOf(def);
     if (member != null) def = _resolve(def, member);

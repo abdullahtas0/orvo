@@ -31,20 +31,21 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0002](0002-paket-sayisi-ve-isim.md) | 2 paket: `orvo` + `orvo_lint` | Kabul |
 | [0003](0003-codegen-yok.md) | v1'de codegen ve reflection yok | Kabul |
 | [0004](0004-core-flutterdan-bagimsiz.md) | `core/` Flutter'dan bağımsız | Kabul |
-| [0005](0005-hiyerarsik-scope-ve-ref.md) | Hiyerarşik scope + context'siz ref | Önerildi |
-| [0006](0006-tek-okuma-kurali.md) | Tek okuma kuralı: `ref.watch` | Önerildi |
-| [0007](0007-phase-aware-scheduler.md) | Phase-aware scheduler | Önerildi |
-| [0008](0008-asyncvalue-sealed-4-durum.md) | AsyncValue: sealed, 4 durum | Önerildi |
-| [0009](0009-watchall-semantigi.md) | `watchAll` semantiği | Önerildi |
-| [0010](0010-iptal-modeli.md) | İptal: generation counter + CancelSignal | Önerildi |
-| [0011](0011-persistence-codec.md) | Persistence: `Codec` + `PersistKey` | Önerildi |
-| [0012](0012-uygulama-yasam-dongusu-cekirdekte.md) | Uygulama yaşam döngüsü çekirdeğin parçası | Önerildi |
+| [0005](0005-hiyerarsik-scope-ve-ref.md) | Hiyerarşik scope + context'siz ref | Kısmen uygulandı (0.x P1/P2) |
+| [0006](0006-tek-okuma-kurali.md) | Tek okuma kuralı: `ref.watch` | Kabul (0.x P2) |
+| [0007](0007-phase-aware-scheduler.md) | Phase-aware scheduler | Kabul (F0.4) |
+| [0008](0008-asyncvalue-sealed-4-durum.md) | AsyncValue: sealed, 4 durum | Kabul (0.x P3) |
+| [0009](0009-watchall-semantigi.md) | `watchAll` semantiği | Ertelendi: 1.0'da `def.future` ile karşılanıyor |
+| [0010](0010-iptal-modeli.md) | İptal: generation counter + CancelSignal | Kabul (0.x P3 async, 0.x P4 action) |
+| [0011](0011-persistence-codec.md) | Persistence: `Codec` + `PersistKey` | Önerildi (1.2 hedefi) |
+| [0012](0012-uygulama-yasam-dongusu-cekirdekte.md) | Uygulama yaşam döngüsü çekirdeğin parçası | Kabul (F0.6) |
 | [0013](0013-olcum-kapisi.md) | Ölçülmeden performans iddiası yok | Kabul |
-| [0014](0014-interop-yalnizca-dokuman.md) | Rakiplere runtime köprüsü yok | Önerildi |
-| [0015](0015-gozlemci-api-cekirdekle-birlikte.md) | Gözlemci API'si çekirdekle birlikte tasarlanır | Önerildi |
-| [0016](0016-offload-native-ve-web.md) | Offload: native'de isolate, web'de ana thread | Önerildi |
+| [0014](0014-interop-yalnizca-dokuman.md) | Rakiplere runtime köprüsü yok | Kabul |
+| [0015](0015-gozlemci-api-cekirdekle-birlikte.md) | Gözlemci API'si çekirdekle birlikte tasarlanır | Kabul (F0.5) |
+| [0016](0016-offload-native-ve-web.md) | Offload: native'de isolate, web'de ana thread | Kabul (F0.6) |
 | [0017](0017-platform-sozlesmesi.md) | Bütün Flutter platformları birinci sınıf | Kabul |
 | [0018](0018-reaktif-graf-algoritmasi.md) | Reaktif graf algoritması: push-pull, bekleyen yazmalar | Kabul |
 | [0019](0019-tip-guvenli-yazma.md) | Yazmalar tanımın tipine göre derleme zamanında denetlenir | Kabul |
 | [0020](0020-async-node-beklemek.md) | Bir async node'un sonucunu beklemek: `def.future` | Kabul |
 | [0021](0021-anahtarli-tanimlar.md) | Anahtarlı tanımlar (`family`) ve izlenmeyen anahtarlı node'ların bırakılması | Kabul |
+| [0022](0022-1.0-api-dondurma.md) | 1.0 öncesi API dondurma kararları | Kabul |

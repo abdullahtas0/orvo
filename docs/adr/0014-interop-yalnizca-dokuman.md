@@ -1,5 +1,5 @@
 # ADR-0014: Rakiplere runtime köprüsü yok
-- Durum: Önerildi
+- Durum: Kabul
 - Tarih: 2026-12-01
 
 ## Bağlam
@@ -10,3 +10,7 @@
 - Geçiş; doküman rehberi, `orvo-migrate` skill dosyası ve adım adım tariflerle desteklenir.
 - Köprü gerçekten gerekirse ayrı küçük paketler olur (ör. `orvo_bloc`). Ancak talep kanıtı varsa.
 - Codemod kapsam dışı (bkz. [ROADMAP](../ROADMAP.md)).
+
+## Uygulama (02.12.2026)
+Runtime köprüsü yok. Geçiş, bir rehber ([migration.md](../migration.md)) ve `orvo-migrate` skill'i ile destekleniyor. `OrvoScope`, `ProviderScope`, `MultiProvider` ve `BlocProvider` ile yan yana çalışıyor.
+

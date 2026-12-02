@@ -59,3 +59,10 @@ Every error orvo raises extends `OrvoError` and has a stable `code`. Search for 
 **Cause:** a `derived` computation called `ref.run`. Derived values must not have side effects.
 
 **Fix:** run the action from an event handler, an effect or another action.
+
+## OV010: OrvoScope inside another OrvoScope (`NestedScopeError`)
+
+An `OrvoScope` that creates its own container was placed below another `OrvoScope`. In 1.0 an app has one `OrvoScope`, at the root. Scopes that inherit from their parent and override some definitions for a subtree are planned (ADR-0005); rejecting nested scopes until then means that addition will not change what an existing app does.
+
+Fix: keep a single `OrvoScope` at the root. If a subtree needs a separate, isolated container (for example an embedded tool with its own state), create the container yourself and use `OrvoScope.withContainer`; it does not inherit anything from the outer scope, and you dispose it.
+
