@@ -1,3 +1,13 @@
+## Unreleased
+
+- Performance (core v3,
+  [ADR-0025](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0025-cekirdek-v3-baglanti-nesneleri.md)):
+  each dependency is one link object kept in two doubly linked lists
+  instead of parallel lists, so dropping a dependency takes constant time.
+  Memory per node 481 → 376 bytes, a chain of 1000 131 → 119 ms, creating
+  10k sources and 10k derived nodes 1.53 → 1.10 ms (benchmark/RESULTS.md,
+  round 7).
+
 ## 1.1.0
 
 - `query` (`package:orvo/query.dart`): an async definition with a stale
