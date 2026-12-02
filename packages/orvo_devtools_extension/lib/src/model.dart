@@ -1,0 +1,302 @@
+// Data the extension receives from the app (see package:orvo
+// lib/src/devtools/bridge.dart for the protocol), and what it derives from
+// it: graph layout and cause chains.
+
+/// The protocol version this extension understands.
+const int supportedProtocol = 1;
+
+/// A container attached in the app.
+final class ContainerInfo {
+  const ContainerInfo(this.id, this.name);
+
+  factory ContainerInfo.fromJson(Map<String, Object?> json) =>
+      ContainerInfo(json['id']! as int, json['name']! as String);
+
+  final int id;
+  final String name;
+
+  @override
+  bool operator ==(Object other) => other is ContainerInfo && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+}
+
+/// The `ext.orvo.containers` response.
+typedef ContainerList = ({int protocol, List<ContainerInfo> containers});
+
+/// Parses the `ext.orvo.containers` response.
+ContainerList parseContainers(Map<String, Object?> json) => (
+  protocol: json['protocol'] as int? ?? 0,
+  containers: [
+    for (final c in (json['containers'] as List? ?? const []).cast<Map>())
+      ContainerInfo.fromJson(c.cast<String, Object?>()),
+  ],
+);
+
+/// A node, effect or widget watcher in a snapshot.
+final class NodeData {
+  const NodeData({
+    required this.id,
+    required this.label,
+    required this.kind,
+    required this.state,
+    this.version = 0,
+    this.value,
+    this.error,
+    this.sensitive = false,
+    this.deps = const [],
+    this.dependents = const [],
+  });
+
+  factory NodeData.fromJson(Map<String, Object?> json) => NodeData(
+    id: json['id']! as int,
+    label: json['label']! as String,
+    kind: json['kind']! as String,
+    state: json['state']! as String,
+    version: json['version'] as int? ?? 0,
+    value: json['value'] as String?,
+    error: json['error'] as String?,
+    sensitive: json['sensitive'] as bool? ?? false,
+    deps: (json['deps'] as List? ?? const []).cast<int>(),
+    dependents: (json['dependents'] as List? ?? const []).cast<int>(),
+  );
+
+  final int id;
+  final String label;
+
+  /// `source`, `derived`, `effect` or `watcher`.
+  final String kind;
+
+  /// `clean`, `check`, `dirty`, `pending` or `disposed`.
+  final String state;
+  final int version;
+  final String? value;
+  final String? error;
+  final bool sensitive;
+  final List<int> deps;
+  final List<int> dependents;
+}
+
+/// A container's graph at one moment.
+final class GraphData {
+  GraphData(List<NodeData> nodes)
+    : nodes = List.unmodifiable(nodes),
+      byId = {for (final n in nodes) n.id: n};
+
+  factory GraphData.fromJson(Map<String, Object?> json) => GraphData([
+    for (final n in (json['nodes']! as List).cast<Map<String, Object?>>())
+      NodeData.fromJson(n),
+  ]);
+
+  static final GraphData empty = GraphData(const []);
+
+  final List<NodeData> nodes;
+  final Map<int, NodeData> byId;
+}
+
+/// One graph event from the app.
+final class EventData {
+  const EventData({
+    required this.container,
+    required this.type,
+    required this.timestamp,
+    this.nodeId,
+    this.nodeLabel,
+    this.nodeKind,
+    this.writeId,
+    this.value,
+    this.version,
+    this.causeWriteId,
+    this.causeNodeId,
+    this.causedBy,
+    this.writerId,
+    this.writerLabel,
+    this.changed,
+    this.micros,
+    this.error,
+    this.count,
+  });
+
+  factory EventData.fromJson(Map<String, Object?> json) {
+    final node = json['node'] as Map<String, Object?>?;
+    final cause = json['cause'] as Map<String, Object?>?;
+    final writer = json['writer'] as Map<String, Object?>?;
+    return EventData(
+      container: json['c']! as int,
+      type: json['t']! as String,
+      timestamp: json['ts'] as int? ?? 0,
+      nodeId: node?['id'] as int?,
+      nodeLabel: node?['label'] as String?,
+      nodeKind: node?['kind'] as String?,
+      writeId: json['writeId'] as int?,
+      value: json['value'] as String?,
+      version: json['version'] as int?,
+      causeWriteId: cause?['writeId'] as int?,
+      causeNodeId: cause?['changed'] as int?,
+      causedBy: json['causedBy'] as int?,
+      writerId: writer?['id'] as int?,
+      writerLabel: writer?['label'] as String?,
+      changed: json['changed'] as bool?,
+      micros: json['us'] as int?,
+      error: json['error'] as String?,
+      count: (json['pending'] ?? json['effects']) as int?,
+    );
+  }
+
+  final int container;
+
+  /// `created`, `written`, `changed`, `computed`, `effect`, `failed`,
+  /// `disposed`, `flushStarted` or `flushFinished`.
+  final String type;
+
+  /// Microseconds on the app's timeline clock.
+  final int timestamp;
+  final int? nodeId;
+  final String? nodeLabel;
+  final String? nodeKind;
+
+  /// For `written`: the id of this write.
+  final int? writeId;
+  final String? value;
+  final int? version;
+
+  /// For `changed`, `computed` and `effect`: the write that caused it, and
+  /// the dependency whose change made it run. Both null for a first run.
+  final int? causeWriteId;
+  final int? causeNodeId;
+
+  /// For `written` by an effect: the write that scheduled the effect's run
+  /// (null for its first run), and the effect. The write may come after an
+  /// `await` in work the run started.
+  final int? causedBy;
+  final int? writerId;
+  final String? writerLabel;
+
+  /// For `computed`: whether the result differed.
+  final bool? changed;
+
+  /// For `computed` and `effect`: how long it took.
+  final int? micros;
+  final String? error;
+
+  /// For flush events: effects pending at the start, or run in total.
+  final int? count;
+
+  /// One line describing the event, for the timeline.
+  String get summary => switch (type) {
+    'created' => 'created',
+    'written' =>
+      'written: ${value ?? ''} (write #$writeId'
+          '${writerLabel == null ? '' : ', by $writerLabel'})',
+    'changed' => 'changed to ${value ?? ''} (v$version)',
+    'computed' =>
+      'computed${changed == true ? '' : ', unchanged'} in $micros µs',
+    'effect' => 'ran in $micros µs',
+    'failed' => 'failed: ${error ?? ''}',
+    'disposed' => 'disposed',
+    'flushStarted' => 'flush started, $count pending',
+    'flushFinished' => 'flush finished, $count runs',
+    _ => type,
+  };
+}
+
+/// Parses an `orvo:events` batch. Returns the events and how many the app
+/// dropped because the batch was full.
+(List<EventData>, int) parseBatch(Map<String, Object?> data) => (
+  [
+    for (final e in (data['events'] as List? ?? const []).cast<Map>())
+      EventData.fromJson(e.cast<String, Object?>()),
+  ],
+  data['dropped'] as int? ?? 0,
+);
+
+/// A node's place in the layered layout: column by depth, row within it.
+typedef Slot = ({int column, int row});
+
+/// Lays the graph out left to right: sources in column 0, each other node
+/// one column right of its deepest dependency. Rows keep id order. Edges
+/// to nodes outside the snapshot are ignored; a cycle (impossible in a
+/// healthy graph) cannot loop forever.
+Map<int, Slot> layoutGraph(GraphData graph) {
+  final depth = <int, int>{};
+  final visiting = <int>{};
+
+  int depthOf(int id) {
+    final known = depth[id];
+    if (known != null) return known;
+    if (!visiting.add(id)) return 0;
+    var d = 0;
+    for (final dep in graph.byId[id]?.deps ?? const <int>[]) {
+      if (graph.byId.containsKey(dep)) {
+        final candidate = depthOf(dep) + 1;
+        if (candidate > d) d = candidate;
+      }
+    }
+    visiting.remove(id);
+    return depth[id] = d;
+  }
+
+  final rows = <int, int>{};
+  final slots = <int, Slot>{};
+  final ids = graph.nodes.map((n) => n.id).toList()..sort();
+  for (final id in ids) {
+    final column = depthOf(id);
+    final row = rows[column] ?? 0;
+    rows[column] = row + 1;
+    slots[id] = (column: column, row: row);
+  }
+  return slots;
+}
+
+/// Why [event] happened: the chain of events from the write that started it
+/// to [event] itself, oldest first. For a write, the chain is the write
+/// alone; for a first computation, the event alone.
+///
+/// Each step follows the event's changed dependency to that node's `changed`
+/// event for the same write, until it reaches the `written` event. Events
+/// missing from [events] (dropped, or before recording started) end the
+/// chain early.
+List<EventData> causeChain(EventData event, List<EventData> events) {
+  final chain = <EventData>[event];
+  var current = event;
+  final seen = <EventData>{event};
+  while (true) {
+    final previous = _causeOf(current, event.container, events);
+    if (previous == null || !seen.add(previous)) break;
+    chain.add(previous);
+    current = previous;
+  }
+  return chain.reversed.toList();
+}
+
+/// The event that directly caused [event], or null.
+EventData? _causeOf(EventData event, int container, List<EventData> events) {
+  final bool Function(EventData) matches;
+  if (event.type == 'written') {
+    // A write made directly has no cause. One made by an effect points at
+    // the effect's run that was scheduled by the same write.
+    final writer = event.writerId;
+    if (writer == null) return null;
+    matches = (e) =>
+        e.type == 'effect' &&
+        e.nodeId == writer &&
+        e.causeWriteId == event.causedBy;
+  } else {
+    final writeId = event.causeWriteId;
+    if (writeId == null) return null;
+    // A derived node or effect points at the dependency that changed; a
+    // source's own change (committed when first read) points at its write.
+    final nodeId = event.causeNodeId ?? event.nodeId;
+    matches = (e) =>
+        e.nodeId == nodeId &&
+        ((e.type == 'changed' && e.causeWriteId == writeId) ||
+            (e.type == 'written' && e.writeId == writeId));
+  }
+  final index = events.indexOf(event);
+  for (var i = (index < 0 ? events.length : index) - 1; i >= 0; i--) {
+    final e = events[i];
+    if (e.container == container && matches(e)) return e;
+  }
+  return null;
+}

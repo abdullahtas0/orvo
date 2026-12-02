@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="orvo">
+  <title>orvo</title>
+  <circle cx="90" cy="90" r="58.0" fill="none" stroke="#FF6B35" stroke-width="20.0"/>
+  <line x1="90" y1="90" x2="134.4" y2="52.7" stroke="#14B8A6" stroke-width="9.0" stroke-linecap="round"/>
+  <circle cx="90" cy="90" r="13.0" fill="#14B8A6"/>
+  <circle cx="134.4" cy="52.7" r="17.0" fill="#14B8A6"/>
+</svg>

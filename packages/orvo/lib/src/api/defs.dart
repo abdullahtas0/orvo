@@ -1,0 +1,474 @@
+/// Node definitions: what a piece of state is, independent of where it
+/// lives. Values live in an [OrvoContainer]; the same definition has one
+/// node per container, created on first use (ADR-0005).
+library;
+
+import 'dart:async';
+
+import 'package:meta/meta.dart';
+
+import '../core/graph.dart' show Equality;
+import '../core/lifecycle.dart' show AppLifecycle;
+import 'async_value.dart';
+import 'container.dart';
+
+/// A definition of a node of type [T].
+sealed class NodeDef<T> {
+  NodeDef._(this.name, this.equals, this.sensitive);
+
+  /// Used in errors, diagnostics and DevTools.
+  final String? name;
+
+  /// Decides whether a new value is a change; defaults to `==`.
+  final Equality<T>? equals;
+
+  /// Whether observers must never see this node's value.
+  final bool sensitive;
+
+  /// The family and key this definition was made for, or null for a
+  /// global definition (ADR-0021). Set by [Family.call].
+  _Member? _member;
+
+  /// Calls the [visitor] method for this kind of definition with the
+  /// definition's own value type. The container uses it to create nodes of
+  /// the right type, whatever type a call site inferred.
+  @internal
+  R accept<R>(DefVisitor<R> visitor);
+
+  @override
+  String toString() => name ?? '$runtimeType#${identityHashCode(this)}';
+}
+
+/// Dispatches on the kind of a [NodeDef] with its value type.
+@internal
+abstract interface class DefVisitor<R> {
+  /// Visits a state definition.
+  R visitState<X>(StateDef<X> def);
+
+  /// Visits a derived definition.
+  R visitDerived<X>(DerivedDef<X> def);
+
+  /// Visits an async definition.
+  R visitAsync<X>(AsyncDerivedDef<X> def);
+
+  /// Visits the future of an async definition.
+  R visitAsyncFuture<X>(AsyncFutureDef<X> def);
+
+  /// Visits an action definition.
+  R visitAction<A, X>(ActionDef<A, X> def);
+}
+
+/// A writable value. Its initial value is computed on first use.
+final class StateDef<T> extends NodeDef<T> {
+  StateDef._(this.initial, String? name, Equality<T>? equals, bool sensitive)
+    : super._(name, equals, sensitive);
+
+  /// Computes the initial value. [Ref.watch] here is a one-time read: the
+  /// value is not recomputed when what it read changes.
+  final T Function(Ref ref) initial;
+
+  /// Replaces the initial value in one container (tests, scopes).
+  Override overrideWithValue(T value) => Override._(this, (_) => value);
+
+  /// A write of [value] to this state, for [Ref.set]:
+  ///
+  /// ```dart
+  /// ref.set(counter.to(5));
+  /// ```
+  ///
+  /// [value] is checked against this state's type at compile time, so
+  /// `counter.to(1.5)` on an `int` state does not compile, and
+  /// `names.to(const [])` is a `List<String>` (ADR-0019).
+  StateWrite<T> to(T value) => StateWrite._(this, value);
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitState<T>(this);
+}
+
+/// A write of [value] to [def], made by [StateDef.to] and applied with
+/// [Ref.set].
+final class StateWrite<T> {
+  const StateWrite._(this.def, this.value);
+
+  /// The state to write.
+  final StateDef<T> def;
+
+  /// The value to write.
+  final T value;
+}
+
+/// A value computed from other nodes, recomputed only when something it
+/// watched changes.
+final class DerivedDef<T> extends NodeDef<T> {
+  DerivedDef._(this.compute, String? name, Equality<T>? equals, bool sensitive)
+    : super._(name, equals, sensitive);
+
+  /// Computes the value; use [Ref.watch] to depend on other nodes.
+  final T Function(Ref ref) compute;
+
+  /// Replaces the computation in one container (tests, scopes).
+  Override overrideWith(T Function(Ref ref) compute) =>
+      Override._(this, compute);
+
+  /// Replaces the value with a constant in one container.
+  Override overrideWithValue(T value) => Override._(this, (_) => value);
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitDerived<T>(this);
+}
+
+/// A value produced by asynchronous work, exposed as an [AsyncValue].
+///
+/// The work runs when the node is first used and again when anything it
+/// watched changes, or on `refresh`. Only the latest run's result is applied
+/// (INV-22); earlier runs get their [AsyncRef.cancelSignal] triggered.
+final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>> {
+  AsyncDerivedDef._(this.compute, String? name, bool sensitive)
+    : super._(name, null, sensitive);
+
+  /// Does the work. [AsyncRef.watch] tracks dependencies before and after
+  /// `await`, as long as this run is still the latest.
+  final FutureOr<T> Function(AsyncRef ref) compute;
+
+  /// Replaces the work in one container (tests, scopes).
+  Override overrideWith(FutureOr<T> Function(AsyncRef ref) compute) =>
+      Override._(this, (ref) => compute(ref as AsyncRef));
+
+  /// The result of the current loading period as a [Future], to await
+  /// this node from other asynchronous work or from a callback (ADR-0020):
+  ///
+  /// ```dart
+  /// final stories = asyncDerived((ref) async {
+  ///   final ids = await ref.watch(storyIds.future);
+  ///   return api.fetchStories(ids.take(20));
+  /// });
+  /// ```
+  ///
+  /// Watching it re-runs the watcher when this node starts loading again.
+  /// The future completes with the first data or error after loading
+  /// started, even if runs in between were superseded (INV-32). Reading it
+  /// does not start a second run.
+  late final AsyncFutureDef<T> future = AsyncFutureDef<T>._(this);
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitAsync<T>(this);
+}
+
+/// The result of an [AsyncDerivedDef] as a [Future]; see
+/// [AsyncDerivedDef.future].
+final class AsyncFutureDef<T> extends NodeDef<Future<T>> {
+  AsyncFutureDef._(this.source)
+    : super._(
+        source.name == null ? null : '${source.name}.future',
+        null,
+        source.sensitive,
+      );
+
+  /// The asynchronous definition whose result this is.
+  final AsyncDerivedDef<T> source;
+
+  // The future of a keyed definition is keyed too: created lazily, after
+  // Family.call has set the source's member.
+  @override
+  _Member? get _member => source._member;
+
+  @override
+  set _member(_Member? value) {}
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitAsyncFuture<T>(this);
+}
+
+/// The [Ref] given to asynchronous work.
+abstract interface class AsyncRef implements Ref {
+  /// Triggered when this run is superseded or the container is disposed.
+  CancelSignal get cancelSignal;
+
+  /// Whether this run is still the latest; results of other runs are
+  /// ignored.
+  bool get isCurrent;
+}
+
+/// How an action behaves when it is run while a previous run is still in
+/// progress (ADR-0010).
+sealed class Concurrency {
+  const Concurrency._();
+
+  /// Every call runs. The state shows the latest started run.
+  static const Concurrency concurrent = _Concurrent();
+
+  /// A call made while a run is in progress is ignored.
+  static const Concurrency drop = _Drop();
+
+  /// A new call supersedes the running one: the old run's cancel signal is
+  /// triggered and its result is ignored.
+  static const Concurrency restart = _Restart();
+
+  /// Calls run one after another, in order.
+  static const Concurrency queue = _Queue();
+
+  /// Only the last call within a quiet period of [duration] runs.
+  const factory Concurrency.debounce(Duration duration) = Debounce;
+}
+
+final class _Concurrent extends Concurrency {
+  const _Concurrent() : super._();
+
+  @override
+  String toString() => 'concurrent';
+}
+
+final class _Drop extends Concurrency {
+  const _Drop() : super._();
+
+  @override
+  String toString() => 'drop';
+}
+
+final class _Restart extends Concurrency {
+  const _Restart() : super._();
+
+  @override
+  String toString() => 'restart';
+}
+
+final class _Queue extends Concurrency {
+  const _Queue() : super._();
+
+  @override
+  String toString() => 'queue';
+}
+
+/// The [Concurrency.debounce] policy.
+final class Debounce extends Concurrency {
+  /// Creates a debounce policy.
+  const Debounce(this.duration) : super._();
+
+  /// The quiet period.
+  final Duration duration;
+
+  @override
+  String toString() => 'debounce($duration)';
+}
+
+/// The [Ref] given to an action run.
+abstract interface class ActionRef implements Ref {
+  /// Triggered when this run is superseded (restart), debounced away, or
+  /// the container is disposed.
+  CancelSignal get cancelSignal;
+
+  /// Whether this run's result will be applied to the action's state.
+  bool get isCurrent;
+}
+
+/// Something to do on demand, for example saving a form. Watching an action
+/// gives its latest outcome as an [AsyncValue]: idle until first run, then
+/// loading, data or error.
+final class ActionDef<A, T> extends NodeDef<AsyncValue<T>> {
+  ActionDef._(this.body, this.concurrency, String? name, bool sensitive)
+    : super._(name, null, sensitive);
+
+  /// The work, given the argument passed to `run`.
+  final FutureOr<T> Function(ActionRef ref, A argument) body;
+
+  /// What happens when it is run while a run is in progress.
+  final Concurrency concurrency;
+
+  /// Replaces the work in one container (tests, scopes).
+  Override overrideWith(FutureOr<T> Function(ActionRef ref, A argument) body) =>
+      Override._(this, (_) => body);
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitAction<A, T>(this);
+}
+
+/// Replaces a definition's initial value or computation in one container.
+final class Override {
+  Override._(NodeDef<Object?> this.def, Object? Function(Ref ref) this.create)
+    : family = null,
+      familyReplacement = null;
+
+  Override._family(
+    Family<Object?, NodeDef<Object?>> this.family,
+    Family<Object?, NodeDef<Object?>> this.familyReplacement,
+  ) : def = null,
+      create = null;
+
+  /// The definition being replaced, for a definition override.
+  @internal
+  final NodeDef<Object?>? def;
+
+  /// Creates the replacement value, for a definition override.
+  @internal
+  final Object? Function(Ref ref)? create;
+
+  /// The family being replaced, for a family override.
+  @internal
+  final Family<Object?, NodeDef<Object?>>? family;
+
+  /// Builds the replacement definitions, for a family override.
+  @internal
+  final Family<Object?, NodeDef<Object?>>? familyReplacement;
+}
+
+/// Defines a writable value.
+///
+/// ```dart
+/// final counter = state((ref) => 0, name: 'counter');
+/// ```
+StateDef<T> state<T>(
+  T Function(Ref ref) initial, {
+  String? name,
+  Equality<T>? equals,
+  bool sensitive = false,
+}) => StateDef<T>._(initial, name, equals, sensitive);
+
+/// Defines a value computed from other nodes.
+///
+/// ```dart
+/// final doubled = derived((ref) => ref.watch(counter) * 2);
+/// ```
+DerivedDef<T> derived<T>(
+  T Function(Ref ref) compute, {
+  String? name,
+  Equality<T>? equals,
+  bool sensitive = false,
+}) => DerivedDef<T>._(compute, name, equals, sensitive);
+
+/// Defines a value produced by asynchronous work.
+///
+/// The work starts the first time the value is read or watched, not when
+/// the definition is created. Until it finishes, the value is
+/// [AsyncLoading].
+///
+/// ```dart
+/// final user = asyncDerived((ref) async {
+///   final id = ref.watch(userId);
+///   return api.fetchUser(id, cancel: ref.cancelSignal);
+/// });
+/// ```
+AsyncDerivedDef<T> asyncDerived<T>(
+  FutureOr<T> Function(AsyncRef ref) compute, {
+  String? name,
+  bool sensitive = false,
+}) => AsyncDerivedDef<T>._(compute, name, sensitive);
+
+/// Defines an action.
+///
+/// ```dart
+/// final save = action(
+///   (ref, Note note) => api.save(note, cancel: ref.cancelSignal),
+///   concurrency: Concurrency.restart,
+/// );
+/// ```
+ActionDef<A, T> action<A, T>(
+  FutureOr<T> Function(ActionRef ref, A argument) body, {
+  Concurrency concurrency = Concurrency.concurrent,
+  String? name,
+  bool sensitive = false,
+}) => ActionDef<A, T>._(body, concurrency, name, sensitive);
+
+/// The family and key of a keyed definition.
+final class _Member {
+  _Member(this.family, this.key);
+
+  final Family<Object?, NodeDef<Object?>> family;
+  final Object? key;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Member && identical(other.family, family) && other.key == key;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(family), key);
+}
+
+/// The family and key of [def], or null for a global definition.
+@internal
+({Family<Object?, NodeDef<Object?>> family, Object? key})? memberOf(
+  NodeDef<Object?> def,
+) {
+  final member = def._member;
+  return member == null ? null : (family: member.family, key: member.key);
+}
+
+/// The definition [family] builds for [key] in a container with this
+/// override, or the family's own definition.
+@internal
+NodeDef<Object?> buildMember(
+  Family<Object?, NodeDef<Object?>> family,
+  Object? key,
+  Family<Object?, NodeDef<Object?>>? replacement,
+) {
+  final def = (replacement ?? family)._build(key);
+  if (def is ActionDef) {
+    throw ArgumentError(
+      'family() cannot build an action: an action already takes an '
+      'argument, so pass the key as the argument instead.',
+    );
+  }
+  def._member = _Member(family, key);
+  return def;
+}
+
+/// Definitions made from a key, one node per key in each container
+/// (ADR-0021).
+///
+/// ```dart
+/// final story = family(
+///   (int id) => asyncDerived((ref) => api.fetchStory(id), name: 'story($id)'),
+/// );
+///
+/// // In a widget:
+/// final value = ref.watch(story(42));
+/// ```
+///
+/// Keys must compare by value (`int`, `String`, enums, records, or classes
+/// with `==`). A keyed node that nothing watches is released at the end of
+/// the turn, and its asynchronous work is cancelled; reading the key again
+/// builds it again. A key that is only read, not watched, is released the
+/// same way. Global definitions are never released.
+final class Family<K, D extends NodeDef<Object?>> {
+  Family._(this._builder, this.name);
+
+  final D Function(K key) _builder;
+
+  /// Used in diagnostics.
+  final String? name;
+
+  NodeDef<Object?> _build(Object? key) => _builder(key as K);
+
+  /// The definition for [key]. Equal keys share one node in a container.
+  D call(K key) =>
+      buildMember(this as Family<Object?, NodeDef<Object?>>, key, null) as D;
+
+  /// Replaces the definition of every key in one container (tests,
+  /// scopes). [build] must return the same kind of definition.
+  Override overrideWith(D Function(K key) build) => Override._family(
+    this as Family<Object?, NodeDef<Object?>>,
+    Family<K, D>._(build, name) as Family<Object?, NodeDef<Object?>>,
+  );
+
+  @override
+  String toString() => name ?? 'family#${identityHashCode(this)}';
+}
+
+/// The app lifecycle of the container (ADR-0012), normalized across
+/// platforms. Watch it like any other definition:
+///
+/// ```dart
+/// final polling = derived((ref) => ref.watch(appLifecycle).visible);
+/// ```
+///
+/// For work that must run on a transition (saving when the app is hidden),
+/// register a hook with `container.lifecycle.on` instead.
+final DerivedDef<AppLifecycle> appLifecycle = derived(
+  (ref) => ref.container.lifecycle.state.value,
+  name: 'appLifecycle',
+);
+
+/// Defines a [Family]: one definition per key, built by [build].
+Family<K, D> family<K, D extends NodeDef<Object?>>(
+  D Function(K key) build, {
+  String? name,
+}) => Family<K, D>._(build, name);

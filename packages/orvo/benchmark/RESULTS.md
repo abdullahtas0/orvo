@@ -1,0 +1,317 @@
+# Benchmark results
+
+Every number here is reproducible with the command next to it. Environment is recorded with each result (ADR-0013). Claims about competitors are added in F0.7, measured with the same workloads.
+
+## Observer hook overhead (INV-50), 2026-12-01
+
+**Question:** do the observer hooks (F0.5) cost anything when no observer is attached?
+
+**Workload** (`graph_workload.dart`): 1000 sources, 1000 derived nodes (each sums two sources), 100 effects (each reads 10 derived nodes), 200,000 writes with synchronous flushing. Median of 7 rounds after a warm-up round.
+
+**Binaries** (AOT, `dart compile exe`):
+- F0.4: the same workload compiled against commit `8d62169`, before the hooks existed.
+- Current: `graph_workload_observer.dart`, which picks the observer at run time from a command-line argument. Otherwise the compiler could prove the observer is always null and remove the hooks entirely, which would not represent an app.
+
+**Environment:** Apple M1, macOS 27.0.1, Dart 3.14.0 (stable). The three binaries were run interleaved, three times.
+
+| Binary | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| F0.4, no hooks | 4172 ns/write | 3982 ns/write | 3984 ns/write |
+| Current, hooks, no observer | 4030 ns/write | 3987 ns/write | 4005 ns/write |
+| Current, no-op observer (14.6M events) | 5361 ns/write | 5344 ns/write | 5335 ns/write |
+
+**Result:** without an observer, the hooks are within run-to-run noise (about ±0.5%) of the code without hooks. An observer that ignores every event adds about 34%, all of it from creating event objects; it is only paid while DevTools or logging is attached.
+
+**Reproduce:**
+
+```
+cd packages/orvo
+dart compile exe benchmark/graph_workload_observer.dart -o /tmp/w
+/tmp/w none
+/tmp/w noop
+# Baseline: check out 8d62169, copy graph_workload.dart into
+# packages/orvo/benchmark/ there, then compile and run it.
+```
+
+## Comparison with riverpod and preact_signals (F0.7), 2026-12-01
+
+**Code:** `packages/orvo_benchmarks/`. One adapter per library using its idiomatic API (`lib/libs.dart`); adapters are checked for identical results first (`test/adapters_test.dart`).
+
+**Environment:** Apple M1 (8 cores), macOS 27.0.1, Dart 3.14.0, AOT (`dart compile exe`). Median of 5 rounds after a warm-up round; two full runs.
+
+### Performance
+
+| Workload | orvo (sync) | orvo (microtask) | preact_signals 7.0.0 | riverpod 3.5.0 |
+|---|---|---|---|---|
+| Diamond (10 middles), 100k write+read | 108.7 / 111.5 ms | 108.9 / 111.7 ms | **58.3 / 58.7 ms** | 1322 / 1330 ms |
+| Chain of 1000, 2k write+read | 195.2 / 199.8 ms | 196.5 / 198.8 ms | **108.1 / 107.0 ms** | 2711 / 2737 ms |
+| Create + read 10k sources and 10k derived (noisy, see below) | 8.6 / 6.0 ms | 4.0 / 3.5 ms | **1.9 / 1.2 ms** | 53.8 / 55.1 ms |
+| 10k writes in one turn, 100 listeners | 99.8 ms, 1M calls | **0.18 ms, 100 calls** | 33.4 ms, 1M calls | 6.3 ms, 100 calls |
+| 10k writes in a batch, 100 listeners | 0.18 ms, 100 calls | 0.18 ms, 100 calls | 0.20 ms, 100 calls | n/a (no batch API) |
+
+**What this shows:**
+- **riverpod:** orvo is 7–14× faster on synchronous write+read and creation.
+- **preact_signals:** it is about 1.8× faster than orvo on synchronous write+read. We do not claim to be faster; closing this gap is work package F0.8.
+- **Write bursts:** with the microtask scheduler, orvo coalesces 10,000 writes into one notification per listener and is the fastest. With synchronous delivery, both orvo and signals notify on every write.
+- **The 10k creation row is noisy:** it varies about 2× between runs, and the two orvo configurations run identical code there. Do not draw conclusions from it.
+- **Optimization history:** an earlier orvo version allocated a set and lists on every computation and recompared subscriptions; it measured 195 ms (diamond) and 277 ms (chain). Matching dependencies position by position (ADR-0018 follow-up) brought that to 109 ms and 195 ms.
+
+### Behavior (`bin/correctness.dart`), rechecked 2026-12-02
+
+Each library and scenario runs in its own isolate with a 10-second limit. A library that crashes or never settles is reported in its cell, so the table always finishes. Libraries behave differently in debug and release builds, so the table is run twice:
+- **Debug:** `dart run`, JIT. riverpod's `kDebugMode` is true here, as in a Flutter debug build.
+- **Release:** `dart compile exe`, AOT, `kDebugMode` false.
+
+| Check | orvo (sync) | orvo (microtask) | preact_signals 7.0.0 | riverpod 3.5.0, debug | riverpod 3.5.0, release |
+|---|---|---|---|---|---|
+| Glitch-free diamond | ✅ 1 join per write | ✅ | ✅ | ✅ | ✅ |
+| No notification for an unchanged result | ✅ | ✅ | ✅ | ✅ | ✅ |
+| A → B → A is not a change | ✅ in a batch | ✅ | ✅ in a batch | ❌ 2 notifications (no batch API) | ❌ same |
+| Throwing listener isolated | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Cycle detected, recovers | ✅ `CycleError` (OV001) | ✅ | ✅ `SignalEffectException` | ✅ `ProviderException` | ❌ **crashes: stack overflow** |
+| Listener writes mid-update (riverpod #4808 scenario) | ✅ | ✅ | ✅ | ❌ later updates never delivered, reads throw; then spins at 100% CPU | ✅ |
+
+orvo and preact_signals give the same results in both builds.
+
+**About the #4808 scenario:** a listener of a derived node synchronously writes state that an already-updated node depends on.
+- **riverpod 3.5.0 fails it in debug builds only,** with or without `--enable-asserts`. An unrelated listener is never notified again, and reads throw `ProviderException`. Afterwards the process spins at 100% CPU and timers never fire.
+- **Release (AOT) builds are not affected.** The failure path is gated on `kDebugMode` (`!dart.vm.product && !profile`), not on assertions. That covers both the same-frame `StateError` in `ProviderScheduler` and `DevtoolObserver`.
+- An earlier version of this section said asserts were what mattered. That was wrong; it was corrected here and in the riverpod issue on 2026-12-02.
+- **Root cause of the spin, from source:**
+  1. `ProviderScheduler._task` completes `_pendingTaskCompleter` before `_performRefresh()`.
+  2. When `_performRefresh()` throws, the completer is never cleared.
+  3. `RiverpodDevtool.addEvent` (`devtool.dart`, debug only) loops `while (true) { await Future.wait(pending) }` over that permanently completed future. That turns into an endless microtask chain. It was captured with a zone `scheduleMicrotask` hook: 100,000 microtasks, all scheduled from `devtool.dart:203`.
+
+**About the cycle in release builds:** riverpod's cycle checks run only in debug builds. Issue #2336 calls them "circular dependencies asserts". Release builds have no check, so a cycle that appears at runtime is not reported:
+- the synchronous read returns a wrong value (`x = 25711` in the minimal repro);
+- then a stack overflow escapes from riverpod's scheduler as an unhandled error.
+
+Minimal repro: `packages/orvo_benchmarks/tool/riverpod_cycle.dart` (pure riverpod). orvo detects the cycle with `CycleError` in every build mode.
+
+**Reproduce:**
+
+```
+cd packages/orvo_benchmarks
+dart test
+dart run bin/correctness.dart                          # debug (JIT)
+dart compile exe bin/correctness.dart -o /tmp/c && /tmp/c   # release (AOT)
+dart compile exe tool/riverpod_cycle.dart -o /tmp/rc && /tmp/rc
+dart compile exe bin/compare.dart -o /tmp/compare && /tmp/compare
+```
+
+## Memory: 10k sources + 10k derived (F0.7), 2026-12-01
+
+**Method:** each library runs `bin/memory.dart` in its own AOT process (`packages/orvo_benchmarks`). The process builds and reads 10,000 sources and 10,000 derived nodes and keeps them reachable until exit. The maximum resident set size comes from `/usr/bin/time -l`; the `baseline` run, which allocates nothing, is subtracted. There is no portable way to force GC in Dart, so peak RSS per process is used instead of in-process deltas. Three runs each varied by less than 1%. Environment: Apple M1, macOS 27.0.1, Dart 3.14.0.
+
+| Library | Peak RSS | Above baseline (20k nodes) | Per node |
+|---|---|---|---|
+| preact_signals 7.0.0 | 21.0–21.1 MB | +6.2 MB | ~310 B |
+| **orvo** | 24.4–24.8 MB | +9.7 MB | ~485 B |
+| riverpod 3.5.0 | 89.9–90.5 MB | +75 MB | ~3.75 KB |
+
+**Change:** before this measurement, orvo used 30.3 MB (+15.5 MB, ~775 B per node). Two allocations were removed:
+- the default label string built for every node; labels are now built on first use;
+- an empty observer list allocated for every node; it is now allocated on the first observer.
+
+Timing was rechecked afterwards: diamond 108.8 ms, chain 193.6 ms (unchanged); creating 10k + 10k nodes now takes 2.1 ms (was 3.5–8.6 ms).
+
+**Reproduce:**
+
+```
+cd packages/orvo_benchmarks
+dart compile exe bin/memory.dart -o /tmp/memory
+for lib in baseline 0 2 3; do /usr/bin/time -l /tmp/memory $lib; done
+```
+
+## Widget rebuild frame timing (0.x P2), 2026-12-01
+
+**Code:** `packages/orvo_flutter_benchmarks/`. There are 1000 cells, each showing its own value through the library's idiomatic widget: `OrvoBuilder`, flutter_riverpod `Consumer`, signals_flutter `SignalBuilder`. Every frame updates every cell, batched where the library supports it. The integration test runs 20 warm-up frames, then traces 120 frames with `traceAction`.
+
+**Environment:** Apple M1, macOS 27.0.1, Flutter 3.50.0, profile mode (`flutter drive --profile -d macos`), three runs.
+
+| Library | Average frame build time, runs 1 / 2 / 3 | p99, runs 1 / 2 / 3 |
+|---|---|---|
+| orvo | 21.2 / 21.7 / 22.7 ms | 22.8 / 23.4 / 26.6 ms |
+| preact_signals 7.1.0 (`SignalBuilder`) | 22.0 / 22.2 / 22.4 ms | 25.7 / 25.8 / 23.8 ms |
+| riverpod 3.5.0 (`Consumer`) | 22.9 / 22.6 / 23.3 ms | 26.3 / 26.2 / 26.9 ms |
+
+Rasterizer time was about 1.5 ms for all three. Every frame missed the 16 ms build budget: the workload re-lays out 1000 `Text` widgets per frame by design.
+
+**Result:** in this workload, the libraries do not differ meaningfully. orvo's run-to-run spread overlaps signals, and riverpod is consistently about 3–5% higher. Frame time is dominated by widget rebuild and layout, not by the state library. The core differences measured above (orvo vs signals vs riverpod on write+read) do not show up at the frame level here.
+
+**Method notes:** three setup problems were found and fixed along the way.
+- **macOS sandbox:** the debug/profile entitlements needed `network.client`, because `traceAction` connects to the app's own VM service over localhost.
+- **Frame policy:** the `benchmarkLive` policy ignores frame requests from `pump()`, so `fullyLive` is used.
+- **Traced streams:** tracing the `all` stream let VM API events overflow the timeline buffer and push out the frame events, so only `Dart`, `Embedder` and `GC` are traced.
+
+**Reproduce:**
+
+```
+cd packages/orvo_flutter_benchmarks
+flutter drive --profile -d macos \
+  --driver=test_driver/perf_driver.dart \
+  --target=integration_test/rebuild_test.dart
+# Summaries: build/rebuild_<library>.timeline_summary.json
+```
+
+## F0.8 performance work (in progress), 2026-12-01
+
+**Profiling method:** the AOT `sample` output had no symbols, so the Dart VM's own CPU profiler is used instead. `packages/orvo_benchmarks/tool/profile.dart` connects to a process started with `--observe` and prints functions by exclusive samples. These are JIT profiles; the hot spots carry over, the absolute numbers do not.
+
+```
+cd packages/orvo_benchmarks
+dart --observe=8181 --disable-service-auth-codes tool/diamond_loop.dart &
+dart run tool/profile.dart ws://127.0.0.1:8181/ws 6
+```
+
+**Changes driven by the profile:**
+
+| Change | Profile evidence | AOT diamond / chain |
+|---|---|---|
+| Baseline (F0.7) | — | 195 / 277 ms |
+| Position-by-position dependency matching (F0.7) | per-run Set and list allocations | 109 / 194 ms |
+| Intrusive computing chain instead of a List | `_GrowableList.length=` and `_shrink` from `removeLast` (~4%) | 99 / 170 ms (together with the next row) |
+| `peek()` without a closure | `AllocateClosure1` from `untracked(() => value)` | (combined above) |
+| Inline equality, inline dispose check | `InstantiateTypeArgumentsMayShareInstantiatorTA` (~2.6%) | 99.6 / 175.7 ms: no measurable gain |
+
+**Where it stands:** preact_signals measures 58 / 108 ms on the same workloads, so orvo is now about 1.7× / 1.6× slower (it was 3.4× / 2.6× at F0.7's first measurement). Profiles of both libraries on the same loop show:
+- **Adapter share:** the benchmark adapter's own closures and casts take roughly half the samples for both libraries.
+- **Library share:** signals' own code takes about 40% (`internalRefresh`, `cleanupSources`, `prepareSources`, `needsToRecompute`); orvo's own code takes 50% or more (`_updateIfNeeded`, `_recompute`, `_addDependency`, `_track`).
+
+**Next, structural (target ≤1.2×):**
+- one flags integer instead of several booleans and the `_State` enum;
+- dependencies as linked edge nodes that carry their version, reused across runs, instead of two parallel lists;
+- a single `try/finally` level on the hot path.
+
+This changes the core data structures, so it will be done as a separate step behind the full invariant and property test suites.
+
+## F0.8 round 2: primitive operations, 2026-12-02
+
+`packages/orvo_benchmarks/tool/primitives.dart`, AOT, Apple M1, 5M operations (fan-in: 1M). It splits the composite gap into single operations:
+
+| Operation | orvo | preact_signals 7.0.0 | Ratio |
+|---|---|---|---|
+| Write an unobserved source | 23 ms | 51 ms | **0.45x** |
+| Read a clean derived (untracked) | 14 ms | 21 ms | **0.67x** |
+| Write, then read one derived | 323 ms | 167 ms | 1.93x |
+| Write one of 10 sources, read the derived | 285 ms | 135 ms | 2.11x |
+| Write with an effect observing a derived | 1090 ms | 355 ms | 3.07x |
+
+Changes kept this round (each measured on its own):
+- `peek()` no longer clears the active computation in a `try/finally`: nothing is tracked there. Clean reads went from 29 ms to 14 ms.
+- A write to a source nobody observes returns right after bumping the global version: there is nothing to mark and nothing to flush. Writes went from 33 ms to 23 ms.
+
+Tried and rejected, because there was no measurable AOT gain:
+- inlining tracking into `_recompute` (no generic `_track` call);
+- `late T` instead of `T?` for the derived value;
+- removing the cycle-chain bookkeeping and its `try/finally`;
+- `identical` instead of `==` for equality.
+
+The ablations show the remaining cost is not in one place. It is spread over the recompute and push paths: validation, tracking, subscription lists, and the effect queue. The composite benchmarks therefore barely moved: diamond 99.8 to 97.1 ms, chain about 171 ms. The structural step is next, and it targets the "write, then read" and "observed" rows above:
+- one flags int instead of `_State` plus booleans;
+- dependency edges as linked nodes that carry the version, instead of parallel lists;
+- an intrusive effect queue.
+
+The F0.8 criterion (at most 1.2x on diamond and chain) is **not met yet**.
+
+## F0.8 round 3: AOT profile, 2026-12-02
+
+**Profiling method:** AOT builds are now sampled directly. `tool/aot_profile.sh` (in `packages/orvo_benchmarks`) builds `tool/aot_target.dart` with DWARF debug info and samples it with macOS `sample`. `tool/symbolize.dart` then maps the sampled addresses to Dart functions and lines with `package:native_stack_traces`. This replaces the JIT profiles of round 1, whose hot spots did not match AOT behaviour.
+
+```
+cd packages/orvo_benchmarks
+tool/aot_profile.sh diamond      # or wr, observed, chain, listeners
+```
+
+**Changes kept, in order.** Each was measured on its own: AOT, Apple M1, `tool/primitives.dart` and `bin/compare.dart`.
+
+| Change | Profile evidence | Measured effect |
+|---|---|---|
+| List fields never hold `const []`: shared, never-mutated growable empty lists instead | 24% of a stale read in non-inlined `List.[]` (two list classes reached the same call sites) | write+read 324 → 215 ms, fan-in 285 → 175 ms, observed 1070 → 627 ms |
+| Flush: no list copy per pass, the flush tear-off is cached, the error list is allocated only on error; after an effect run, dependencies are re-validated only if something was written during the run | `List.of`, `AllocateClosure1` and list allocation in `_flush` | observed 627 → 542 ms |
+| Pending effects in an intrusive queue (a link field on each computation) instead of a list | `List.clear` dropped the backing store; `_allocateData` and `_shrink` on every flush | observed 542 → 487 ms |
+| `kind` is a getter, not a field; one error field instead of error plus stack | per-node fields | peak RSS 22.63 → 22.27 MB |
+| Recompute tracks without the generic `_track<R>` call; equality is inlined | `InstantiateTypeArgumentsMayShareInstantiatorTA`, a non-inlined `_equalsValue` (~9%) | write+read 215 → 208 ms; diamond ~67 → ~65 ms |
+| `Graph._track` inlined | a separate frame on every tracked read | fan-in 175 → 165 ms, observed 485 → 468 ms |
+| Validation tests `is SourceNode` instead of calling the virtual `_refresh` | a dispatch-table call per dependency | write+read 210 → 185 ms, observed 468 → 443 ms, diamond ~66 → ~60 ms |
+| The fresh check is inlined at read sites; a source without a pending write is not called | call overhead on clean reads | clean read 13 → 8 ms, fan-in 159 → 149 ms |
+| `_changedDependency` inlined: one frame per level instead of two when validation recurses | 27% in its prologue on the 1000-node chain | chain ~118 → ~104 ms, diamond ~60 → ~57.5 ms |
+
+**Tried and rejected:**
+- Fixed-length dependency lists: peak RSS rose by about 1 MB, because of the copies made when the lists are built.
+- Packing the three booleans of a derived node into one int: no change in peak RSS. Objects are allocated in 16-byte steps.
+- Removing the `try/finally` in `_updateIfNeeded`: no gain.
+
+In round 2, tracking without the generic call showed no gain. Re-measured after the list fix, it gave the small gain in the table.
+
+**Result.** Three `bin/compare.dart` runs (each cell is already a median), AOT, Apple M1, macOS 27.0.1, Dart 3.14.0:
+
+| Workload | orvo (sync) | preact_signals 7.0.0 | Ratio | riverpod 3.5.0 |
+|---|---|---|---|---|
+| Diamond (10 middles), 100k write+read | 57.4–58.8 ms | 58.6–59.1 ms | ~0.98–1.0x | 1350–1456 ms |
+| Chain of 1000, 2k write+read | 105.2–107.8 ms | 110.8–112.2 ms | ~0.95x | 2777–2817 ms |
+| Create + read 10k sources and 10k derived | 1436–1612 µs | 984–1164 µs | ~1.4x | 54–58 ms |
+| 10k writes in one turn, 100 listeners (sync) | 43.3–45.8 ms | 34.7–42.3 ms | ~1.1–1.3x | 5.9–6.6 ms (100 calls) |
+| 10k writes in a batch, 100 listeners | 182–201 µs | 196–206 µs | ~0.95x | n/a |
+
+Primitives (`tool/primitives.dart`, one run):
+
+| Operation | orvo | preact_signals 7.0.0 |
+|---|---|---|
+| Write an unobserved source | 21 ms | 53 ms |
+| Read a clean derived | 9 ms | 24 ms |
+| Write, then read one derived | 181 ms | 180 ms |
+| Write one of 10 sources, read the derived | 147 ms | 147 ms |
+| Write with an effect observing a derived | 427 ms | 369 ms |
+
+Memory (`bin/memory.dart`, three runs):
+
+| Library | Peak RSS | Above baseline (14.89–14.99 MB) | Per node |
+|---|---|---|---|
+| preact_signals 7.0.0 | 21.10–21.20 MB | ~6.2 MB | ~310 B |
+| **orvo** | 22.33–22.38 MB | ~7.4 MB | ~370 B |
+| riverpod 3.5.0 | 89.98–90.05 MB | ~75 MB | ~3.75 KB |
+
+**F0.8 criterion:** at most 1.2x on diamond and chain, and on memory per node.
+- **Diamond and chain: met.** orvo is level with or faster than preact_signals.
+- **Memory: met at the limit** (~1.2x).
+
+Still slower than signals:
+- creating nodes, ~1.4x;
+- one effect over a derived, ~1.16x;
+- a synchronous write storm with 100 listeners, up to 1.3x. With `MicrotaskScheduler` that workload makes 100 listener calls instead of 1,000,000 and takes ~0.17 ms.
+
+All invariant and property tests pass on the VM, dart2js, dart2wasm, ddc and Flutter Wasm.
+
+## Simplicity: one feature in three libraries (2026-12-02)
+
+**Code:** `packages/orvo_benchmarks/lib/simplicity/`. A debounced search box is written with orvo, riverpod 3.5.0 and bloc 9.2.1, each in the library's documented idiom:
+- **riverpod:** the debounce and cancel recipe from its docs (`riverpod@a16873f97a:website/docs/how_to/cancel/detail_screen_debounce/raw.dart`).
+- **bloc:** the `stream_transform` debounce from its search example (`bloc@85beeb3dc2:examples/github_search/common_github_search/lib/src/github_search_bloc/github_search_bloc.dart:7-8`).
+
+**Behavior contract:**
+- the query is applied once typing pauses;
+- a newer query aborts the request in flight;
+- results stay visible while the next query loads;
+- an error is shown with the earlier results kept;
+- an empty query sends no request.
+
+`test/simplicity_test.dart` runs the same four tests against all three. They pass for each, and removing orvo's abort hook makes the abort test fail.
+
+**Size of the feature code** (non-blank, non-comment lines between the `#region feature` markers; printed by the same test):
+
+| Library | Lines | Types written | Extra packages |
+|---|---|---|---|
+| orvo | 13 | 0 | 0 |
+| riverpod 3.5.0 | 22 | 1 | 0 |
+| bloc 9.2.1 | 41 | 3 | 1 (`stream_transform`) |
+
+**What the difference comes from:**
+- **orvo:** debouncing is a policy of the action (`Concurrency.debounce`), and the cancel signal is passed straight to the request.
+- **riverpod:** waits and checks a dispose flag inside the provider, and turns `onDispose` into an abort.
+- **bloc:** needs an event class, a state class, a stream transformer from another package, and an abort completer kept by hand. bloc has no hook to abort I/O when a handler is superseded.
+
+**Limits:**
+- One feature, written by the orvo author. Line counts measure the code, not how long the API takes to learn, so no learning-time claim is made.
+- The two other implementations follow their own documentation. Improvements to them are welcome as pull requests.
+

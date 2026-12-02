@@ -1,0 +1,30 @@
+name: orvo_devtools_extension
+description: >-
+  Source of the orvo DevTools extension: live dependency graph, node values
+  and an event timeline with causes. Built into ../orvo/extension/devtools.
+  Not published.
+publish_to: none
+version: 0.0.1
+
+environment:
+  sdk: ^3.14.0
+
+resolution: workspace
+
+dependencies:
+  devtools_app_shared: ^0.5.1
+  devtools_extensions: ^0.5.1
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  orvo:
+    path: ../orvo
+  vm_service: ^15.4.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
