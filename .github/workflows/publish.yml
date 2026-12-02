@@ -36,8 +36,13 @@ jobs:
           version=$(sed -n 's/^version: //p' pubspec.yaml)
           test "v$version" = "$GITHUB_REF_NAME" || {
             echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
-      - name: Publish
+      - name: Publish (skipped if this version is already on pub.dev)
         working-directory: packages/orvo
         run: |
+          version=$(sed -n 's/^version: //p' pubspec.yaml)
+          if curl -sf "https://pub.dev/api/packages/orvo/versions/$version" > /dev/null; then
+            echo "orvo $version is already on pub.dev (published by hand); nothing to do."
+            exit 0
+          fi
           dart pub publish --dry-run
           dart pub publish --force
