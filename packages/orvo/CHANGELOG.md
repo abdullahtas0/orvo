@@ -6,6 +6,10 @@
   - The list starts again from the first page when its inputs change or on `refresh`; the old pages stay on screen until then.
   - It is an `AsyncDerivedDef`, so `family`, overrides and DevTools work unchanged.
   - [ADR-0026](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0026-sayfali-liste.md)
+- `ref.optimistic(target, update, request)` (`package:orvo/query.dart`): shows a change to server data before the server confirms it.
+  - The change is a layer on top of the server's data: a failure undoes only its own change, and data arriving meanwhile keeps the change on top.
+  - After success the target reloads, and the change stays until the reload arrives.
+  - [ADR-0027](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0027-iyimser-guncelleme.md)
 - Fix: reading the `.future` of a query that failed or was invalidated now starts a new load, instead of returning the old error until something watches it. Fresh and stale data is returned as before. Found by orvo news while moving its feed to `paged`.
 - Performance (core v3,
   [ADR-0025](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0025-cekirdek-v3-baglanti-nesneleri.md)):

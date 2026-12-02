@@ -47,6 +47,7 @@ Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişi
 | INV-37 | **İzlenmeyen ya da görünmeyen sorgu tetiklenmez.** İzlenmeyen bir sorgu hiçbir tetikleyicide ve retry'da ağa çıkmaz; zamanı gelen retry bir sonraki izlemeyi bekler. Uygulama görünmezken polling ve tetikleyici yüklemesi başlamaz ([ADR-0023](adr/0023-query.md)). |
 | INV-38 | **Retry sınırlıdır.** İptal edilmiş bir çalışmadan sonra retry yapılmaz, retry sayısı politikanın verdiğini aşmaz, son hata `AsyncError` olarak görünür ([ADR-0023](adr/0023-query.md)). |
 | INV-39 | **Sayfalı liste tutarlıdır.** Sayfalar istendikleri sırayla birleşir. Aynı anda en fazla bir sayfa yüklemesi yoldadır; aynı imleç hatadan sonraki yeniden deneme dışında iki kez istenmez. Baştan başlamadan (`refresh`, izlenen değer değişimi) önce başlamış bir sayfa yüklemesinin sonucu listeye girmez. `refresh` eski sayfaları yeni ilk sayfa gelene kadar tutar ([ADR-0026](adr/0026-sayfali-liste.md)). |
+| INV-44 | **İyimser katmanlar birbirini ezmez.** Görünen değer her an sunucu verisinin üzerine bekleyen iyimser değişikliklerin sırayla uygulanmasıdır. Başarısız bir isteğin değişikliği yalnızca kendisini geri alır. Başarılı bir isteğin değişikliği, ondan sonra başlamış bir yüklemenin verisi gelmeden kalkmaz; izleyeni olmayan hedefte hemen kalkar ([ADR-0027](adr/0027-iyimser-guncelleme.md)). |
 
 ## Platform ve paket
 

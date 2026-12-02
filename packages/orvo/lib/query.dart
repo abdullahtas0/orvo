@@ -15,3 +15,4 @@ library;
 
 export 'src/api/container.dart' show QueryInvalidation;
 export 'src/api/defs.dart' show RetryPolicy, online, query;
+export 'src/api/optimistic.dart' show OptimisticUpdate;
