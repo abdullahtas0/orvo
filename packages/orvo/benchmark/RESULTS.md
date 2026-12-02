@@ -521,3 +521,78 @@ Peak memory per node (20k nodes, 3 runs, baseline subtracted): orvo 376 bytes (r
 **Query workloads** (query_bench, `--guard` passes): cache hit 3.65 ms (riverpod 5.70), 1000 watchers of one key 4.63 ms (riverpod 3.25; both spreads ±27–72%), invalidate 1000 keys 1.16 ms (riverpod 4.37).
 
 **Against riverpod and mobx**, the libraries in the timing benchmarks that orvo competes with: orvo is ahead in every row of compare.dart except "10k writes in one turn", where riverpod notifies a listener once per turn (100 calls) and orvo's sync scheduler notifies on every write (1,000,000 calls); orvo's microtask scheduler does the same work as riverpod in 106 µs. In the community suite riverpod is not included (the suite has no adapter for it).
+
+## Round 8 (2026-12-03): Flutter widgets, with bloc and provider
+
+**Why:** bloc and provider were missing from the timing benchmarks. Their update models need Flutter: bloc delivers state on a stream, and provider notifies through the widget tree. So all five libraries now run the same app in `packages/orvo_flutter_benchmarks`.
+
+**The app.** There are 1000 cells, each showing its own value, written the way each library's docs model a list:
+
+| Library | State | Widget per cell |
+|---|---|---|
+| orvo | a `state` per cell | `OrvoBuilder` + `ref.watch` |
+| riverpod 3.5.0 | a `StateProvider` per cell | `Consumer` + `ref.watch` |
+| signals_flutter 7.1.0 | a `signal` per cell | `SignalBuilder` |
+| flutter_bloc 9.1.2 | one `Cubit<List<int>>`; every change emits a new list | `BlocSelector` |
+| provider 6.1.5+1 | one `ChangeNotifier` holding the list | `Selector` |
+
+**Workloads, per frame:**
+- **all:** every cell is written, batched where the library can.
+- **one:** one cell is written.
+- **100 writes:** 100 separate writes to different cells, not batched, like events arriving one by one.
+
+**What is measured:**
+- **Writes:** the update call plus the microtasks it queued, timed with a stopwatch before each frame. bloc delivers state changes in a microtask, so this includes its delivery.
+- **Build:** the frame's build time on the UI thread, from the timeline.
+
+Each test has 20 warm-up frames, then 120 traced frames.
+
+**Environment:**
+- Apple M1, macOS 27.0.1, Flutter 3.50.0, profile mode (`flutter drive --profile -d macos`).
+- 3 runs; each cell below is the median of the three per-run averages.
+- Spotlight indexing used about one core during the runs. Every library ran under the same conditions within a run.
+- Frame build times are higher than in the 2026-12-01 table (32 vs 21 ms for "all"), which had no indexing running. Compare libraries within this table, not across days.
+
+| Workload | Library | Writes (ms) | Build (ms) | Writes + build (ms) |
+|---|---|---|---|---|
+| all | **orvo** | 0.31 | 31.90 | **32.23** |
+| all | signals | 0.34 | 32.25 | 32.59 |
+| all | provider | 0.05 | 33.00 | 33.06 |
+| all | bloc | 0.52 | 34.07 | 34.70 |
+| all | riverpod | 2.09 | 35.26 | 37.40 |
+| one | riverpod | 0.03 | 4.16 | 4.19 |
+| one | signals | 0.02 | 4.19 | 4.21 |
+| one | orvo | 0.03 | 4.25 | 4.28 |
+| one | provider | 0.02 | 4.57 | 4.59 |
+| one | bloc | 0.69 | 4.11 | 4.82 |
+| 100 writes | **orvo** | 0.05 | 6.36 | **6.40** |
+| 100 writes | signals | 0.06 | 6.65 | 6.72 |
+| 100 writes | riverpod | 0.29 | 7.18 | 7.47 |
+| 100 writes | provider | 0.03 | 7.76 | 7.79 |
+| 100 writes | bloc | 6.18 | 8.14 | 14.33 |
+
+**Reading:**
+- **all:** layout of 1000 `Text` widgets dominates. orvo has the lowest total:
+  - 3% below provider;
+  - 7% below bloc;
+  - 16% below riverpod, whose 1000 unbatched writes cost 2 ms.
+- **one:** no meaningful difference except bloc. orvo, riverpod and signals are within each other's run-to-run spread. bloc pays 0.7 ms per write: it copies the 1000-item list and runs all 1000 selectors.
+- **100 writes:** here the update model shows:
+  - **bloc:** 2.2× orvo's time. Each emit copies the list, and every `BlocSelector` runs its selector in its stream listener for every state (`flutter_bloc@9.1.2:lib/src/bloc_selector.dart:116-118`): 100 × 1000 selector calls per frame. bloc also drew 102 frames instead of 120 in every run; the cause was not investigated.
+  - **provider:** writes are cheap, but each notification makes every `Selector` element rebuild and rerun its selector (`provider@6.1.5+1:lib/src/selector.dart:75`), so its build is 22% above orvo's.
+  - **riverpod:** 17% above orvo.
+- **The limits:**
+  - bloc and provider could also give each cell its own cubit or notifier; that is not how their docs model a list, so it was not measured.
+  - The differences in "all" and "one" are small next to the frame; only "100 writes" separates the libraries clearly.
+
+**Reproduce:**
+
+```
+cd packages/orvo_flutter_benchmarks
+flutter drive --profile -d macos \
+  --driver=test_driver/perf_driver.dart \
+  --target=integration_test/rebuild_test.dart
+python3 tool/frame_report.py build
+```
+
+CI runs the same test on Linux (xvfb) and writes the table to the job summary.

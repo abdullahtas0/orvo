@@ -100,7 +100,9 @@ Hepsi sahte saat (`FakeClock`) ve `simulateLifecycle` ile property testine uygun
 - **Rakipler (kullanıcı kararı, 03.12.2026):** riverpod, bloc, mobx, provider. alien_signals gibi yalın sinyal kütüphaneleri hedef değil. 02.12.2026'daki "önce en hızlıyı geç" hedefinin yerini aldı.
 - **Kapsam:** ADR-0024'ün bellek, zincir ve node oluşturma gerilemelerini kapatmak. Bağımlılıklar liste yerine çift yönlü bağlantı nesneleriyle tutulur.
 - **Durum:** uygulandı; ölçümler RESULTS round 7'de.
-- **Açık iş:** bloc ve provider şimdiye kadar yalnızca sadelik karşılaştırmasındaydı. Onlara karşı hız iddiası, onları da içeren bir benchmark olmadan yazılmaz (ADR-0013).
+- **bloc ve provider (03.12.2026):** Flutter widget benchmark'ına eklendi (RESULTS round 8). Beş kütüphane aynı 1000 hücreli uygulamayı çalıştırıyor.
+  - Bütün hücreler ve tek hücre güncellendiğinde fark küçük; kareyi layout belirliyor.
+  - Karede 100 ayrı yazmada orvo en düşük süreye sahip: riverpod +%17, provider +%22, bloc 2.2×.
 
 ### Listeler
 
