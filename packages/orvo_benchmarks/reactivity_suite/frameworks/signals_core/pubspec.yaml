@@ -1,0 +1,7 @@
+name: _
+environment:
+  sdk: ^3.14.0
+dependencies:
+  signals_core: 7.0.0
+  reactivity_benchmark:
+    path: ../../

@@ -9,9 +9,13 @@
 ///   order it last read them and recomputes only if one of their versions
 ///   changed (INV-02). Because validation happens on read, a reader never sees
 ///   a stale or mixed state (INV-01).
-/// - A derived node with no observers is not subscribed to anything; it
-///   validates on read against the graph's global version (lazy, INV-02, and
-///   collectable, INV-21).
+/// - A derived node stays linked to its dependencies from its first
+///   computation until it is disposed, observed or not, so a write marks
+///   exactly the nodes it affects and a clean read is one state check
+///   (ADR-0024). Liveness is counted separately: a node is live while an
+///   effect or watcher depends on it, directly or through live derived nodes;
+///   [Node.observerCount], [Graph.onObserved] and [Graph.onUnobserved] follow
+///   liveness.
 ///
 /// This library must not import Flutter (ADR-0004, INV-40).
 library;
@@ -56,7 +60,10 @@ final class Graph {
   /// record it as their cause.
   int _currentWriteId = 0;
   int _effectRunsInFlush = 0;
-  int _globalVersion = 0;
+
+  /// Marks for comparing dependency lists without allocating
+  /// (`_Computation._resubscribe`).
+  int _epoch = 0;
   int _batchDepth = 0;
   int _idCounter = 0;
   bool _flushing = false;
@@ -121,6 +128,39 @@ final class Graph {
   /// remove. Null outside a bulk.
   Map<Node<Object?>, Set<_Computation>>? _pendingRemovals;
 
+  /// Nodes that lost their last live observer inside [bulkUnsubscribe],
+  /// reported at its end if they are still unobserved then.
+  List<Node<Object?>>? _pendingUnobserved;
+
+  /// Counts one more live observer of [node]; at the first, the node becomes
+  /// live, and so do the dependencies of a derived node.
+  void _addLive(Node<Object?> node) {
+    if (node._liveObservers++ != 0) return;
+    if (node is DerivedNode<Object?>) {
+      for (final dep in node._deps) {
+        _addLive(dep);
+      }
+    }
+    onObserved?.call(node);
+  }
+
+  /// Counts one live observer of [node] less; at the last, the node stops
+  /// being live, and so do the dependencies of a derived node.
+  void _removeLive(Node<Object?> node) {
+    if (--node._liveObservers != 0) return;
+    if (node is DerivedNode<Object?>) {
+      for (final dep in node._deps) {
+        _removeLive(dep);
+      }
+    }
+    final deferred = _pendingUnobserved;
+    if (deferred != null) {
+      deferred.add(node);
+    } else {
+      onUnobserved?.call(node);
+    }
+  }
+
   /// Runs [body], applying the observer removals it makes at the end in one
   /// pass per node instead of one list removal each. Releasing many nodes
   /// that share a dependency is then linear instead of quadratic. Nodes left
@@ -132,27 +172,25 @@ final class Graph {
       body();
       return;
     }
-    var pending = _pendingRemovals =
+    final pending = _pendingRemovals =
         Map<Node<Object?>, Set<_Computation>>.identity();
+    final unobserved = _pendingUnobserved = [];
     try {
       body();
     } finally {
-      while (pending.isNotEmpty) {
-        final next = _pendingRemovals =
-            Map<Node<Object?>, Set<_Computation>>.identity();
-        for (final MapEntry(key: node, value: removed) in pending.entries) {
-          final observers = node._observers;
-          if (observers.isEmpty) continue;
-          observers.removeWhere(removed.contains);
-          _observerIndex[node] = null; // positions changed
-          if (observers.isEmpty) {
-            if (node is DerivedNode<Object?>) node._onUnobserved();
-            onUnobserved?.call(node);
-          }
-        }
-        pending = next;
-      }
+      // Liveness was counted at once; only the list removals and the
+      // onUnobserved reports were deferred.
       _pendingRemovals = null;
+      _pendingUnobserved = null;
+      for (final MapEntry(key: node, value: removed) in pending.entries) {
+        final observers = node._observers;
+        if (observers.isEmpty) continue;
+        observers.removeWhere(removed.contains);
+        _observerIndex[node] = null; // positions changed
+      }
+      for (final node in unobserved) {
+        if (node._liveObservers == 0) onUnobserved?.call(node);
+      }
     }
   }
 
@@ -311,10 +349,33 @@ final class Graph {
     }
   }
 
+  /// Calls `listener(previous, next)` without recording the nodes it reads.
+  /// Like [untracked], without allocating a closure per call (a listener
+  /// fires on every change).
+  void callUntracked<A, B>(void Function(A, B) listener, A previous, B next) {
+    final active = _active;
+    _active = null;
+    try {
+      listener(previous, next);
+    } finally {
+      _active = active;
+    }
+  }
+
   @pragma('vm:prefer-inline')
   void _track(Node<Object?> node) {
     final active = _active;
-    if (active != null) active._addDependency(node);
+    if (active == null) return;
+    // A type test and a direct call: through the mixin type the call has
+    // three targets and is never inlined, which made every tracked read a
+    // dynamic call (reactivity suite profile, ADR-0024).
+    if (active is DerivedNode<Object?>) {
+      if (!identical(active._lastDependency, node)) active._addDependency(node);
+    } else if (active is EffectNode) {
+      if (!identical(active._lastDependency, node)) active._addDependency(node);
+    } else {
+      (active as WatcherNode)._addDependency(node);
+    }
   }
 
   /// Asks the scheduler to run pending effects, unless a batch is open, a
@@ -379,7 +440,12 @@ final class Graph {
           effect._nextPending = null;
           // One failing effect must not stop the others (INV-12).
           try {
-            effect._runIfNeeded();
+            // Direct calls, see _track.
+            if (effect is EffectNode) {
+              effect._runIfNeeded();
+            } else {
+              (effect as WatcherNode)._runIfNeeded();
+            }
           } on Object catch (error, stack) {
             (errors ??= []).add((error, stack));
           }
@@ -515,6 +581,47 @@ final List<_Computation> _noObservers = <_Computation>[];
 final List<Node<Object?>> _noDeps = <Node<Object?>>[];
 final List<int> _noVersions = <int>[];
 
+/// Marks every computation in [observers] with [state], and everything
+/// downstream of the derived nodes it newly marks with "check".
+///
+/// The last observer of a list is followed in the loop instead of by a
+/// call, so a chain is marked without recursion; a node with observers left
+/// to visit recurses (no stack to allocate). Type tests and direct calls
+/// instead of the virtual `_mark`, which the AOT compiler cannot inline
+/// through the mixin. Both showed in the reactivity suite and chain
+/// profiles (ADR-0024).
+void _markAll(List<_Computation> observers, _State state, int writeId) {
+  var list = observers;
+  var current = state;
+  var i = 0;
+  while (i < list.length) {
+    final observer = list[i++];
+    if (observer is DerivedNode<Object?>) {
+      if (observer._state == _State.clean) {
+        observer
+          .._state = current
+          .._causeWriteId = writeId;
+        final next = observer._observers;
+        if (next.isNotEmpty) {
+          if (i < list.length) {
+            _markAll(next, _State.check, writeId);
+          } else {
+            list = next;
+            current = _State.check;
+            i = 0;
+          }
+        }
+      } else if (current == _State.dirty) {
+        observer._state = _State.dirty;
+      }
+    } else if (observer is EffectNode) {
+      observer._mark(current);
+    } else {
+      (observer as WatcherNode)._mark(current);
+    }
+  }
+}
+
 /// An error thrown by a derived node's computation, with its stack.
 final class _Failure {
   _Failure(this.error, this.stack);
@@ -566,8 +673,20 @@ sealed class Node<T> {
   int _version = 0;
   bool _disposed = false;
 
-  /// Allocated on the first observer; most nodes never get one.
+  /// Every computation linked to this node: derived nodes that read it and
+  /// live effects and watchers. Allocated on the first one.
   List<_Computation> _observers = _noObservers;
+
+  /// How many of [_observers] are live (see [observerCount]).
+  int _liveObservers = 0;
+
+  /// A slot for the code that created this node (the container keeps its
+  /// per-node bookkeeping here instead of in maps keyed by node: a watch
+  /// and an unwatch then cost field reads, not hash lookups).
+  Object? owner;
+
+  /// Scratch mark for `_Computation._resubscribe`.
+  int _epochMark = 0;
 
   /// Increases each time the value changes.
   int get version {
@@ -600,8 +719,10 @@ sealed class Node<T> {
     }
   }
 
-  /// Number of computations observing this node. For tests and diagnostics.
-  int get observerCount => _observers.length;
+  /// Number of live computations observing this node: effects, watchers and
+  /// derived nodes that are live themselves. Derived nodes that only read it
+  /// (and stay linked, ADR-0024) do not count.
+  int get observerCount => _liveObservers;
 
   /// Releases this node. Reading or writing it afterwards throws
   /// [DisposedNodeError].
@@ -757,22 +878,16 @@ final class SourceNode<T> extends Node<T> {
         ),
       );
     }
-    graph._globalVersion++;
     final observers = _observers;
     // Unobserved: nothing to mark and nothing can have been queued (F0.8).
     if (observers.isEmpty) return;
+    // Observers re-validate by version, so a write that is undone before
+    // they look is not treated as a change.
+    // Marking never subscribes or unsubscribes, so the list cannot change
+    // while it is iterated, and it does not throw: no try/finally needed.
     graph._batchDepth++;
-    try {
-      // Observers re-validate by version, so a write that is undone before
-      // they look is not treated as a change.
-      // Marking never subscribes or unsubscribes, so the list cannot change
-      // while it is iterated.
-      for (var i = 0; i < observers.length; i++) {
-        observers[i]._mark(_State.check);
-      }
-    } finally {
-      graph._batchDepth--;
-    }
+    _markAll(observers, _State.check, writeId);
+    graph._batchDepth--;
     graph._requestFlush();
   }
 
@@ -800,6 +915,9 @@ mixin _Computation {
   // built.
   int _cursor = 0;
   bool _diverged = false;
+
+  /// The dependency recorded last in this run.
+  Node<Object?>? _lastDependency;
   List<Node<Object?>>? _newDeps;
   List<int>? _newDepVersions;
   _State _state = _State.dirty;
@@ -810,22 +928,35 @@ mixin _Computation {
   /// The next computation in the graph's pending queue.
   _Computation? _nextPending;
 
-  /// Whether this computation is subscribed to its dependencies.
+  /// Whether this computation is linked to its dependencies (listed as
+  /// their observer).
   bool get _isSubscribed;
 
-  void _mark(_State state);
+  /// Whether this computation counts as a live observer of what it reads.
+  bool get _isLive;
 
-  /// Called by the flush for queued computations (effects and watchers).
-  void _runIfNeeded() {}
-
+  /// Records [node] as read by the current run. The common case (the same
+  /// dependency as last time at this position) is small enough to inline
+  /// at every read; the rest is out of line (ADR-0024).
+  @pragma('vm:prefer-inline')
   void _addDependency(Node<Object?> node) {
+    // The same node read again right away (a loop over one source): one
+    // comparison (reactivity suite repeatedObservers).
+    if (identical(_lastDependency, node)) return;
+    _lastDependency = node;
+    final cursor = _cursor;
+    if (!_diverged && cursor < _deps.length && identical(_deps[cursor], node)) {
+      _depVersions[cursor] = node._version;
+      _cursor = cursor + 1;
+      return;
+    }
+    _addDependencySlow(node);
+  }
+
+  @pragma('vm:never-inline')
+  void _addDependencySlow(Node<Object?> node) {
     if (!_diverged) {
       final cursor = _cursor;
-      if (cursor < _deps.length && identical(_deps[cursor], node)) {
-        _depVersions[cursor] = node._version;
-        _cursor = cursor + 1;
-        return;
-      }
       // A repeated read of a dependency already matched in this run.
       for (var i = 0; i < cursor; i++) {
         if (identical(_deps[i], node)) return;
@@ -862,6 +993,7 @@ mixin _Computation {
     final previousActive = graph._active;
     _cursor = 0;
     _diverged = false;
+    _lastDependency = null;
     graph._active = this;
     return previousActive;
   }
@@ -870,6 +1002,7 @@ mixin _Computation {
   /// recorded since [_startTracking].
   void _finishTracking(_Computation? previousActive) {
     _graph._active = previousActive;
+    _lastDependency = null;
     final oldDeps = _deps;
     if (_diverged) {
       _deps = _newDeps!;
@@ -891,13 +1024,43 @@ mixin _Computation {
   }
 
   void _resubscribe(List<Node<Object?>> oldDeps, List<Node<Object?>> newDeps) {
-    final kept = Set<Node<Object?>>.identity()..addAll(newDeps);
-    for (final dep in oldDeps) {
-      if (!kept.contains(dep)) _unsubscribeFrom(dep);
+    if (oldDeps.isEmpty) {
+      // A first run: everything is new.
+      for (final dep in newDeps) {
+        _subscribeTo(dep);
+      }
+      return;
     }
-    final old = Set<Node<Object?>>.identity()..addAll(oldDeps);
+    // Compared with marks on the nodes, not identity sets: nothing is
+    // allocated when nothing changes membership (ADR-0024). Both lists are
+    // worked out before any subscription, whose hooks may run other code.
+    final graph = _graph;
+    final inNew = ++graph._epoch;
     for (final dep in newDeps) {
-      if (!old.contains(dep)) _subscribeTo(dep);
+      dep._epochMark = inNew;
+    }
+    final kept = ++graph._epoch;
+    List<Node<Object?>>? removed;
+    for (final dep in oldDeps) {
+      if (dep._epochMark == inNew) {
+        dep._epochMark = kept;
+      } else {
+        (removed ??= []).add(dep);
+      }
+    }
+    List<Node<Object?>>? added;
+    for (final dep in newDeps) {
+      if (dep._epochMark != kept) (added ??= []).add(dep);
+    }
+    if (removed != null) {
+      for (final dep in removed) {
+        _unsubscribeFrom(dep);
+      }
+    }
+    if (added != null) {
+      for (final dep in added) {
+        _subscribeTo(dep);
+      }
     }
   }
 
@@ -905,26 +1068,21 @@ mixin _Computation {
     // Inside a bulk, this observer may still be listed with a pending
     // removal: cancel the removal instead of listing it twice.
     final pending = _graph._pendingRemovals;
-    if (pending != null && (pending[dep]?.remove(this) ?? false)) return;
-    final wasObserved = dep._observers.isNotEmpty;
-    dep._addObserver(this);
-    if (!wasObserved) {
-      if (dep is DerivedNode<Object?>) dep._onObserved();
-      _graph.onObserved?.call(dep);
+    if (pending == null || !(pending[dep]?.remove(this) ?? false)) {
+      dep._addObserver(this);
     }
+    if (_isLive) _graph._addLive(dep);
   }
 
   void _unsubscribeFrom(Node<Object?> dep) {
+    final live = _isLive;
     final pending = _graph._pendingRemovals;
     if (pending != null) {
       (pending[dep] ??= Set<_Computation>.identity()).add(this);
-      return;
+    } else {
+      dep._removeObserver(this);
     }
-    dep._removeObserver(this);
-    if (dep._observers.isEmpty) {
-      if (dep is DerivedNode<Object?>) dep._onUnobserved();
-      _graph.onUnobserved?.call(dep);
-    }
+    if (live) _graph._removeLive(dep);
   }
 
   /// Re-validates dependencies in read order. Returns the first one that
@@ -987,11 +1145,12 @@ final class DerivedNode<T> extends Node<T> with _Computation {
   /// and stack: most nodes never fail (F0.8 memory).
   _Failure? _failure;
   DerivedNode<Object?>? _computingParent;
-  int _seenGlobalVersion = -1;
 
   bool _hasValue = false;
   bool _computing = false;
-  bool _subscribed = false;
+
+  /// Linked to its dependencies: from the first computation to dispose.
+  bool _linked = false;
 
   /// Number of times [_compute] has run. For tests and diagnostics.
   int computeCount = 0;
@@ -1000,7 +1159,10 @@ final class DerivedNode<T> extends Node<T> with _Computation {
   Graph get _graph => graph;
 
   @override
-  bool get _isSubscribed => _subscribed;
+  bool get _isSubscribed => _linked;
+
+  @override
+  bool get _isLive => _liveObservers > 0;
 
   /// The nodes read by the last computation, in read order.
   List<Node<Object?>> get dependencies => List.unmodifiable(_deps);
@@ -1037,11 +1199,7 @@ final class DerivedNode<T> extends Node<T> with _Computation {
   /// starts from this state).
   @pragma('vm:prefer-inline')
   void _validate() {
-    if (_state == _State.clean &&
-        _hasValue &&
-        (_subscribed || _seenGlobalVersion == graph._globalVersion)) {
-      return;
-    }
+    if (_state == _State.clean && _hasValue) return;
     _updateIfNeeded();
   }
 
@@ -1060,11 +1218,7 @@ final class DerivedNode<T> extends Node<T> with _Computation {
       }
       throw CycleError([label, ...between.reversed, label]);
     }
-    if (_state == _State.clean &&
-        _hasValue &&
-        (_isSubscribed || _seenGlobalVersion == graph._globalVersion)) {
-      return;
-    }
+    if (_state == _State.clean && _hasValue) return;
     // In progress for the whole validation, not only the recomputation: a
     // dependency being validated may read this node back (INV-04).
     _computing = true;
@@ -1083,7 +1237,6 @@ final class DerivedNode<T> extends Node<T> with _Computation {
       _computing = false;
     }
     _state = _State.clean;
-    _seenGlobalVersion = graph._globalVersion;
   }
 
   /// Recomputes; [changedDependency] is what made it necessary (null for the
@@ -1106,6 +1259,14 @@ final class DerivedNode<T> extends Node<T> with _Computation {
       errorStack = stack;
     }
     _finishTracking(previousActive);
+    if (!_linked && !_disposed) {
+      // First computation: link to what it read (ADR-0024). Later ones keep
+      // the links up to date in _finishTracking.
+      _linked = true;
+      for (final dep in _deps) {
+        _subscribeTo(dep);
+      }
+    }
     final bool changed;
     if (error != null) {
       // An error is always treated as a change (INV-31: it must be seen).
@@ -1147,47 +1308,17 @@ final class DerivedNode<T> extends Node<T> with _Computation {
   }
 
   @override
-  void _mark(_State state) {
-    if (_state == _State.clean) {
-      _state = state;
-      _causeWriteId = graph._currentWriteId;
-      final observers = _observers;
-      for (var i = 0; i < observers.length; i++) {
-        observers[i]._mark(_State.check);
-      }
-    } else if (state == _State.dirty) {
-      _state = _State.dirty;
-    }
-  }
-
-  void _onObserved() {
-    // Bring the dependency list up to date while still unsubscribed, so the
-    // recompute (if any) does not subscribe, then subscribe exactly once.
-    _updateIfNeeded();
-    _subscribed = true;
-    for (final dep in _deps) {
-      _subscribeTo(dep);
-    }
-  }
-
-  void _onUnobserved() {
-    _subscribed = false;
-    for (final dep in _deps) {
-      _unsubscribeFrom(dep);
-    }
-    // No longer notified by pushes; validate against the global version.
-    _seenGlobalVersion = -1;
-  }
-
-  @override
   void dispose() {
     if (_disposed) return;
-    if (_subscribed) {
-      _subscribed = false;
+    if (_linked) {
       for (final dep in _deps) {
         _unsubscribeFrom(dep);
       }
+      _linked = false;
     }
+    // What read it recomputes on its next read (a container resolves the
+    // definition again then, ADR-0024).
+    _markAll(_observers, _State.dirty, graph._currentWriteId);
     _deps = _noDeps;
     _depVersions = _noVersions;
     _value = null;
@@ -1255,10 +1386,12 @@ final class EffectNode with _Computation {
   @override
   bool get _isSubscribed => !_disposed;
 
+  @override
+  bool get _isLive => !_disposed;
+
   /// The nodes read by the last run, in read order.
   List<Node<Object?>> get dependencies => List.unmodifiable(_deps);
 
-  @override
   void _mark(_State state) {
     if (_disposed) return;
     if (_state == _State.clean) {
@@ -1274,7 +1407,7 @@ final class EffectNode with _Computation {
     }
   }
 
-  @override
+  /// Called by the flush when this is queued.
   void _runIfNeeded() {
     _queued = false;
     _validateAndRun();
@@ -1322,37 +1455,55 @@ final class EffectNode with _Computation {
   /// the first run or a self-triggered rerun).
   void _execute(Node<Object?>? changedDependency) {
     runCount++;
-    _graph._effectRunsInFlush++;
+    final graph = _graph;
+    graph._effectRunsInFlush++;
     _state = _State.clean;
-    final observer = _graph.observer;
-    final stopwatch = observer == null ? null : (Stopwatch()..start());
-    final writesBefore = _graph._writeCounter;
-    final previousContext = _graph._writeContext;
-    if (observer != null) {
-      // A first run has no cause (its write id is still 0).
-      _graph._writeContext = WriteContext._(
-        _causeWriteId == 0 ? null : _causeWriteId,
-        this,
-      );
-    }
-    try {
-      _track(_run);
-    } on Object catch (error, stack) {
-      observer?.onEvent(ComputationFailed(ref, error, stack));
-      rethrow;
-    } finally {
-      _graph._writeContext = previousContext;
-      observer?.onEvent(
-        EffectRan(ref, _cause(changedDependency), stopwatch!.elapsed),
-      );
+    final writesBefore = graph._writeCounter;
+    final observer = graph.observer;
+    if (observer == null) {
+      // Without an observer (outside DevTools) there is no write context to
+      // set and no event to send: one try/finally and a direct call
+      // (reactivity suite profile, ADR-0024).
+      final previousActive = _startTracking();
+      try {
+        _run();
+      } finally {
+        _finishTracking(previousActive);
+      }
+    } else {
+      _executeObserved(observer, changedDependency);
     }
     // The run may have written a node it read (it was not subscribed yet on
     // the first run, so it was not notified). If so, it is already stale.
     // Without a write during the run, the versions it recorded are current.
     if (!_disposed &&
-        _graph._writeCounter != writesBefore &&
+        graph._writeCounter != writesBefore &&
         _changedDependency() != null) {
       _mark(_State.dirty);
+    }
+  }
+
+  void _executeObserved(
+    GraphObserver observer,
+    Node<Object?>? changedDependency,
+  ) {
+    final stopwatch = Stopwatch()..start();
+    final previousContext = _graph._writeContext;
+    // A first run has no cause (its write id is still 0).
+    _graph._writeContext = WriteContext._(
+      _causeWriteId == 0 ? null : _causeWriteId,
+      this,
+    );
+    try {
+      _track(_run);
+    } on Object catch (error, stack) {
+      observer.onEvent(ComputationFailed(ref, error, stack));
+      rethrow;
+    } finally {
+      _graph._writeContext = previousContext;
+      observer.onEvent(
+        EffectRan(ref, _cause(changedDependency), stopwatch.elapsed),
+      );
     }
   }
 
@@ -1420,6 +1571,9 @@ final class WatcherNode with _Computation {
   @override
   bool get _isSubscribed => !_disposed;
 
+  @override
+  bool get _isLive => !_disposed;
+
   /// The nodes read by the last [track], in read order.
   List<Node<Object?>> get dependencies => List.unmodifiable(_deps);
 
@@ -1454,7 +1608,6 @@ final class WatcherNode with _Computation {
     _extendWith(node);
   }
 
-  @override
   void _mark(_State state) {
     if (_disposed || _state != _State.clean) return;
     _state = state;
@@ -1462,7 +1615,7 @@ final class WatcherNode with _Computation {
     _graph._enqueue(this);
   }
 
-  @override
+  /// Called by the flush when this is queued.
   void _runIfNeeded() {
     if (_disposed || _state == _State.clean) return;
     // A write that was undone before the flush is not a change.

@@ -1,0 +1,8 @@
+name: _
+environment:
+  sdk: ^3.14.0
+dependencies:
+  orvo:
+    path: ../../../../orvo
+  reactivity_benchmark:
+    path: ../../

@@ -15,7 +15,7 @@ F0.3, INV-01..05, INV-20 ve INV-21'i karşılayan bir çekirdek istiyor. Propert
    - Yazma, gözlemcilere "kontrol et" işareti iter ve effect'leri kuyruğa alır.
    - Okuma, bağımlılıkları son okuma sırasına göre doğrular ve yalnızca bir bağımlılığın sürümü değiştiyse yeniden hesaplar (INV-01, INV-02).
 
-3. **Gözlemcisi olmayan türetilmiş node abone değildir.** Okunduğunda grafın global sürümüyle doğrulanır. Böylece tembel çalışır (INV-02) ve kaynaklar ona referans tutmaz, çöp toplanabilir (INV-21). İlk gözlemci geldiğinde bağımlılıklarına bir kez abone olur, son gözlemci gidince aboneliği bırakır.
+3. **Gözlemcisi olmayan türetilmiş node abone değildir.** *([ADR-0024](0024-cekirdek-v2-hassas-isaretleme.md) ile değişti: okunan her türetilmiş node bağlı kalır.)* Okunduğunda grafın global sürümüyle doğrulanır. Böylece tembel çalışır (INV-02) ve kaynaklar ona referans tutmaz, çöp toplanabilir (INV-21). İlk gözlemci geldiğinde bağımlılıklarına bir kez abone olur, son gözlemci gidince aboneliği bırakır.
 
 4. **Kaynak yazmaları "bekleyen değer" olarak tutulur.** Yazma değeri hemen işlemez. Değer, kaynak okunduğunda veya doğrulandığında işlenir, ve sürüm yalnızca işlenen değer öncekinden farklıysa artar.
    - *Neden:* property testi (tohum 141), batch içinde `37 → 53 → 37` yazmasının bir effect'i boşuna çalıştırdığını buldu. Bu yaklaşımla net değişikliği olmayan bir yazma dizisi değişiklik sayılmaz.

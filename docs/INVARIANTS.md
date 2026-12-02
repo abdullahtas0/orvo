@@ -28,7 +28,7 @@ Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişi
 | ID | Kural |
 |---|---|
 | INV-20 | **Dispose edilmiş hiçbir şey çalışmaz.** Dispose edilmiş bir scope veya node, callback, listener, timer ya da async devamı çalıştırmaz. |
-| INV-21 | **Sızıntı yok.** Dinleyicisi kalmayan ve keep-alive politikası olmayan node'lar serbest bırakılır. 10k node oluştur ve bırak testinden sonra heap başlangıç seviyesine döner. |
+| INV-21 | **Sızıntı yok.** Bir container'da bırakılan (dispose edilen) node'lar bağlantılarını koparır ve hiçbir şey tarafından tutulmaz. Dinleyicisi kalmayan anahtarlı node'lar bırakılır (INV-34). Çekirdek grafta okunan türetilmiş node'lar bağımlılıklarına bağlı kalır ([ADR-0024](adr/0024-cekirdek-v2-hassas-isaretleme.md)). Dispose edilmeden terk edilen bir node kaynaklarıyla birlikte çöp toplanır. |
 | INV-22 | **Async sonuç yarışı yok.** Eski bir isteğin sonucu, daha yeni bir isteğin sonucunu ezmez (generation counter, ADR-0010). |
 | INV-23 | **Uygulama yaşam döngüsü deterministik.** Arka plana alma, geri dönme ve kapanma olayları her node'a tanımlı bir sırayla iletilir ve testte simüle edilebilir (ADR-0012). |
 | INV-24 | **Kaydetme her platformda tetiklenir.** Kalıcılaştırma politikası olan node'lar, `hidden`'a geçişte yazılır. Android, iOS, web, macOS, Windows ve Linux olay sıralarının her biri için test vardır ([PLATFORMS.md](PLATFORMS.md)). |
