@@ -27,7 +27,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: Format
-        run: dart format --output=none --set-exit-if-changed packages
+        run: dart format --output=none --set-exit-if-changed packages apps
       - name: Analyze
         run: flutter analyze --fatal-infos
       - name: Analyze with lowest allowed dependency versions
@@ -50,6 +50,9 @@ jobs:
       - name: example snippets test
         run: flutter test
         working-directory: packages/orvo/example
+      - name: orvo news (dogfood app) tests
+        run: flutter test
+        working-directory: apps/orvo_news
       - name: DevTools extension tests
         run: flutter test
         working-directory: packages/orvo_devtools_extension
@@ -120,6 +123,9 @@ jobs:
       - run: flutter pub get
       - run: flutter build web --wasm
         working-directory: packages/orvo/example
+      - name: orvo news builds for the web (Wasm)
+        run: flutter build web --wasm
+        working-directory: apps/orvo_news
 
   benchmarks-correctness:
     # Adapter checks and the behavior comparison with riverpod and

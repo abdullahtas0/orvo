@@ -70,3 +70,5 @@ export 'src/core/observer.dart'
         ValueDescriber,
         describeTypeOnly,
         redactedValue;
+export 'src/core/scheduler.dart'
+    show FlushScheduler, MicrotaskScheduler, SyncScheduler;
