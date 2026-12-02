@@ -282,3 +282,36 @@ Still slower than signals:
 - a synchronous write storm with 100 listeners, up to 1.3x. With `MicrotaskScheduler` that workload makes 100 listener calls instead of 1,000,000 and takes ~0.17 ms.
 
 All invariant and property tests pass on the VM, dart2js, dart2wasm, ddc and Flutter Wasm.
+
+## Simplicity: one feature in three libraries (2026-12-02)
+
+**Code:** `packages/orvo_benchmarks/lib/simplicity/`. A debounced search box is written with orvo, riverpod 3.5.0 and bloc 9.2.1, each in the library's documented idiom:
+- **riverpod:** the debounce and cancel recipe from its docs (`riverpod@a16873f97a:website/docs/how_to/cancel/detail_screen_debounce/raw.dart`).
+- **bloc:** the `stream_transform` debounce from its search example (`bloc@85beeb3dc2:examples/github_search/common_github_search/lib/src/github_search_bloc/github_search_bloc.dart:7-8`).
+
+**Behavior contract:**
+- the query is applied once typing pauses;
+- a newer query aborts the request in flight;
+- results stay visible while the next query loads;
+- an error is shown with the earlier results kept;
+- an empty query sends no request.
+
+`test/simplicity_test.dart` runs the same four tests against all three. They pass for each, and removing orvo's abort hook makes the abort test fail.
+
+**Size of the feature code** (non-blank, non-comment lines between the `#region feature` markers; printed by the same test):
+
+| Library | Lines | Types written | Extra packages |
+|---|---|---|---|
+| orvo | 13 | 0 | 0 |
+| riverpod 3.5.0 | 22 | 1 | 0 |
+| bloc 9.2.1 | 41 | 3 | 1 (`stream_transform`) |
+
+**What the difference comes from:**
+- **orvo:** debouncing is a policy of the action (`Concurrency.debounce`), and the cancel signal is passed straight to the request.
+- **riverpod:** waits and checks a dispose flag inside the provider, and turns `onDispose` into an abort.
+- **bloc:** needs an event class, a state class, a stream transformer from another package, and an abort completer kept by hand. bloc has no hook to abort I/O when a handler is superseded.
+
+**Limits:**
+- One feature, written by the orvo author. Line counts measure the code, not how long the API takes to learn, so no learning-time claim is made.
+- The two other implementations follow their own documentation. Improvements to them are welcome as pull requests.
+
