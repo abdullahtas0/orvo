@@ -63,6 +63,21 @@ final completeTodo = action((ref, int id) async {
 }, name: 'completeTodo');
 // #endregion query_invalidate
 
+// #region query_optimistic
+final markDone = action(
+  (ref, int id) => ref.optimistic(
+    todos,
+    // Shown at once. Applying it twice gives the same list: a reload can
+    // bring the server's copy while the change is still shown.
+    (list) => [
+      for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+    ],
+    () => ref.read(todoApi).complete(id),
+  ),
+  name: 'markDone',
+);
+// #endregion query_optimistic
+
 // #region query_polling
 final serverStatus = query(
   (ref) => ref.watch(todoApi).todos(cancel: ref.cancelSignal),

@@ -93,6 +93,32 @@ final completeTodo = action((ref, int id) async {
 
 `ref.invalidate(query)` marks a query stale. If it is on screen it reloads now; otherwise on its next watch. `ref.invalidate(todo)`, with the family itself, does that for every key, and keys reloaded together recompute what depends on all of them once.
 
+## Showing a write before the server confirms it: `optimistic`
+
+```dart
+final markDone = action(
+  (ref, int id) => ref.optimistic(
+    todos,
+    // Shown at once. Applying it twice gives the same list: a reload can
+    // bring the server's copy while the change is still shown.
+    (list) => [
+      for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+    ],
+    () => ref.read(todoApi).complete(id),
+  ),
+  name: 'markDone',
+);
+```
+
+`ref.optimistic(target, update, request)` shows `update` applied to the query's data at once and runs `request` ([ADR-0027](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0027-iyimser-guncelleme.md)).
+
+- **A layer, not a snapshot.** The change sits on top of the server's data. Data that arrives while the request runs is shown with the change on top, and other optimistic changes keep theirs. Restoring a snapshot on failure, the usual recipe, would erase them ([INV-44](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+- **Failure:** only this change is undone, and the error is rethrown, so in an action it lands in the action's state.
+- **Success:** the query is invalidated and reloads if it is watched. The change stays until that reload's data arrives, so the old value never flashes back.
+- **Write the change so that applying it twice is harmless** ("mark done", "add if missing"). The server may already have the change when a reload arrives, while the change is still shown on top.
+
+It takes async definitions only. A plain `state` has no server copy to reconcile with; the [recipe](08-recipes.md#optimistic-updates) covers it.
+
 ## Online and offline
 
 orvo does not depend on a connectivity plugin. It has a definition, `online`, that starts as true; feed it from the plugin you use:
