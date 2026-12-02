@@ -16,7 +16,10 @@ Amaç: üzerine her şeyin kurulacağı çekirdeği doğru ve ölçülmüş hâl
 
 Çıkış kriterleri:
 - [x] [INVARIANTS.md](INVARIANTS.md) içindeki her kural için en az bir property-based test ve bir senaryo testi var, hepsi yeşil. *(02.12.2026: kapsama tablosu [TESTING.md](TESTING.md)'de. INV-40..42 yapısal, INV-43 süreç kuralı. Bu kurallar için property testi anlamlı değil; architecture testi ve CI matrisi tarafından korunuyorlar.)*
-- [ ] 5 benchmark (diamond, 10k node heap/GC, rebuild frame timing, cycle, action thrashing) CI'da tekrarlanabilir koşuyor. *Durum: beşi de var (kare süresi 0.x P2'de). Davranış tablosu CI'da; süre ölçümleri yerelde. Davranış tablosu CI'da; süre ölçümleri CI runner'larında gürültülü olduğu için yerelde.*
+- [x] 5 benchmark (diamond, 10k node heap/GC, rebuild frame timing, cycle, action thrashing) CI'da tekrarlanabilir koşuyor. *(02.12.2026: `benchmarks (timing, memory, frames)` işi her PR'da koşuyor.
+  - Diamond, zincir, yazma fırtınası ve 10k oluşturma için AOT karşılaştırma; tepe bellek; Linux'ta profile modda kare süresi. Döngü ve #4808 için davranış tablosu ayrı işte.
+  - Sonuçlar iş özetine yazılıyor ve artifact olarak saklanıyor.
+  - Runner'lar gürültülü olduğu için mutlak sayılar kapıda kullanılmıyor. Kapı, aynı runner'da aynı anda ölçülen preact_signals'a oran: zaman en fazla 1.6×, bellek en fazla 2×. Yerelde oranlar zamanda yaklaşık 1.0–1.2, bellekte 1.2. Betik `packages/orvo_benchmarks/tool/ci_bench.dart`.)*
 - [x] Aynı benchmark'lar riverpod ve signals ile de yazılmış, sonuçlar `benchmark/RESULTS.md`'de yayınlanmış (mevcut iş yükleri için)
 - [x] `lib/src/core/` Flutter import etmiyor ve bu CI'da kontrol ediliyor
 - [x] CI matrisi kurulu: VM, Chrome (JS), Chrome (Wasm) testleri ve Wasm derlemesi her PR'da koşuyor ([PLATFORMS.md §7](PLATFORMS.md))
