@@ -16,6 +16,23 @@ void main() {
   // pumpBenchmark) and breaks pumpAndSettle (flutter_test binding.dart).
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
+  // Not measured: the first frames of a process also pay for the raster
+  // pipeline and shader warm-up, which made whichever library ran first look
+  // slower (CI, 2026-12-02: raster 40.6 ms for the first, ~28 ms for the
+  // others). Every library is warmed up once before any is measured.
+  testWidgets('warm up every library', (tester) async {
+    for (final lib in Lib.values) {
+      late UpdateAll update;
+      await tester.pumpWidget(buildBenchApp(lib, (u) => update = u));
+      await tester.pumpAndSettle();
+      for (var round = 1; round <= frames; round++) {
+        update(round);
+        await tester.pump();
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   for (final lib in Lib.values) {
     testWidgets('update $cellCount cells per frame: ${lib.name}', (
       tester,
