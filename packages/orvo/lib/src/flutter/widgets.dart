@@ -37,6 +37,7 @@ class OrvoScope extends StatefulWidget {
     this.observer,
     this.describeValue = describeTypeOnly,
     this.name,
+    this.retry,
     super.key,
   }) : container = null;
 
@@ -49,7 +50,8 @@ class OrvoScope extends StatefulWidget {
   }) : overrides = const [],
        observer = null,
        describeValue = describeTypeOnly,
-       name = null;
+       name = null,
+       retry = null;
 
   /// The widget below this scope.
   final Widget child;
@@ -68,6 +70,10 @@ class OrvoScope extends StatefulWidget {
 
   /// The name DevTools shows for this scope's container.
   final String? name;
+
+  /// The retry policy of queries that do not set their own (ADR-0023);
+  /// `RetryPolicy.none` turns retries off, for example in widget tests.
+  final RetryPolicy? retry;
 
   /// An externally owned container, or null to create one.
   final OrvoContainer? container;
@@ -114,6 +120,7 @@ class _OrvoScopeState extends State<OrvoScope> {
           scheduler: FrameAwareScheduler(),
           observer: devTools ?? widget.observer,
           describeValue: widget.describeValue,
+          retry: widget.retry,
         );
     if (devTools != null) {
       DevToolsBridge.instance.attach(devTools, _container, name: widget.name);

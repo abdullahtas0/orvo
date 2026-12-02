@@ -107,7 +107,7 @@ Her modül opsiyonel bir import yolunda gelir. Her biri için rakip paketle kar�
 | Sürüm adayı | Modül | Kapsam |
 |---|---|---|
 | 1.1 | `orvo_lint` | 2–3 kritik kural (ör. callback içinde `watch`), analyzer plugin |
-| 1.1 | `query.dart` | staleTime/cacheTime, stale-while-revalidate, istek birleştirme, dönüşte ve bağlantı gelince tazeleme, retry/backoff, isteğe bağlı decode offload |
+| 1.1 | `query.dart` | staleTime/cacheTime, stale-while-revalidate, istek birleştirme, dönüşte ve bağlantı gelince tazeleme, retry/backoff, polling, invalidation ([ADR-0023](adr/0023-query.md); uygulandı 02.12.2026, decode offload ertelendi) |
 | 1.2 | `collection.dart` | Sayfalama, sonsuz liste, optimistic update |
 | 1.2 | `persist.dart` | `Codec` + `PersistKey` ([ADR-0011](adr/0011-persistence-codec.md)), offline kuyruk |
 | 1.3 | Restoration | Android ve iOS'ta process death sonrası durum geri yükleme (`RestorationBucket`). Web ve masaüstünde Flutter desteklemiyor; orada persist devrede |

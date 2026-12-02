@@ -1,3 +1,26 @@
+## 1.1.0
+
+- `query` (`package:orvo/query.dart`): an async definition with a stale
+  time, a cache time for keyed queries, refetch when watched again, when
+  the app becomes visible and when the device comes back online
+  (`online`), polling that pauses while the app is hidden, retry with
+  backoff (`RetryPolicy`) and `ref.invalidate`. A query is an
+  `AsyncDerivedDef`: `ref.watch`, `.future`, `family`, overrides and
+  DevTools work unchanged
+  ([ADR-0023](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0023-query.md)).
+- `AsyncLoading` carries `lastError` and `retryCount` while a query retries.
+- `OrvoContainer(retry:)`, `OrvoScope(retry:)` and `testContainer(retry:)`:
+  the retry policy of queries that do not set their own
+  (`RetryPolicy.none` in tests).
+- Fix: an async value that re-ran let go of what it had watched after an
+  `await` until its new run reached the same point, so keyed nodes read
+  that way were released and loaded again. They are now kept until the
+  new run settles. In the dogfood app, a pull-to-refresh made 41 requests
+  (20 of them cancelled); it now makes 21.
+- Fix: a definition that read itself while its node was being created got
+  a second node, orphaned but still running. It is now a `CycleError`
+  (OV001), like any other cycle.
+
 ## 1.0.1
 
 - Performance: releasing many keyed nodes, or stopping many listeners, at

@@ -181,6 +181,35 @@ class StoryTitle extends OrvoWidget {
 
 Each key is its own node. The page for story 2 never shows story 1 while it loads. When nothing watches a key any more, it is released after the current event and its request is cancelled.
 
+### `query`: a fact from a server
+
+```dart
+final todo = family(
+  (int id) => query(
+    (ref) => ref.watch(todoApi).todo(id, cancel: ref.cancelSignal),
+    staleTime: const Duration(minutes: 1),
+    cacheTime: const Duration(minutes: 10),
+    name: 'todo($id)',
+  ),
+);
+
+class TodoTitle extends OrvoWidget {
+  const TodoTitle(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) => switch (ref.watch(todo(id))) {
+    AsyncData(:final value) => Text(value.title),
+    AsyncLoading(retryCount: > 0) => const Text('Reconnecting…'),
+    AsyncError(:final error) => Text('Could not load: $error'),
+    _ => const Text('…'),
+  };
+}
+```
+
+A `query` is an async definition that knows how old its data may be. Fresh data is never fetched again; stale data stays on screen and reloads when the screen comes back, when the app becomes visible, and when the device comes back online. Failures retry with backoff, and `ref.invalidate(todo)` after a write reloads what is on screen. It comes from `package:orvo/query.dart` ([guide](packages/orvo/doc/guide/09-query.md)).
+
 ### `action`: a thing that happens
 
 ```dart
@@ -292,9 +321,9 @@ Every number comes from a benchmark in this repository, run with the same code a
   <img alt="Benchmark overview: orvo next to preact_signals, MobX and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-light.png" width="100%">
 </picture>
 
-- **Write + read**: level with preact_signals (diamond 1.00×, chain 0.99× its time), 2.8–3.2× faster than MobX, 23–25× faster than riverpod.
-- **Keyed data**: releasing 10k watched keys takes 5.83 ms, 27× less than riverpod; a chain of three async values that wait for each other updates 2.0× faster.
-- **Where orvo is behind**: creating nodes (1.35× preact_signals' time) and memory (370 against 308 bytes per node).
+- **Write + read**: level with preact_signals (diamond 1.02×, chain 0.97× its time), 2.7–3.3× faster than MobX, 22–26× faster than riverpod.
+- **Keyed data**: releasing 10k watched keys takes 6.38 ms, 26× less than riverpod; a chain of three async values that wait for each other updates 2.0× faster.
+- **Where orvo is behind**: creating nodes (1.36× preact_signals' time) and memory (366 against 307 bytes per node).
 
 <sub>Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-02. All tables, the method and how to reproduce them: [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark).</sub>
 
@@ -344,12 +373,13 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 6. [Testing](packages/orvo/doc/guide/06-testing.md)
 7. [DevTools and debugging](packages/orvo/doc/guide/07-devtools.md)
 8. [Recipes](packages/orvo/doc/guide/08-recipes.md): search, pagination, persistence, optimistic updates
+9. [Server data with `query`](packages/orvo/doc/guide/09-query.md): freshness, cache time, refetch on return and reconnect, retry, invalidation
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time. For AI coding agents, `dart run skills@ get` installs orvo's skills in your project.
 
-## What 1.0 is, and is not
+## What 1.x is, and is not
 
-1.0 is the core: everything above, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). Not in 1.0: query caching, persistence, state restoration, and scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`. Not yet in orvo: persistence, state restoration, and scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
 
 ## This repository
 

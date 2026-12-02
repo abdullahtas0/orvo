@@ -26,6 +26,9 @@ jobs:
           channel: ${{ env.FLUTTER_CHANNEL }}
           cache: true
       - run: flutter pub get
+      # Outside the workspace (see its pubspec); resolved for analysis.
+      - run: dart pub get
+        working-directory: packages/orvo_benchmarks/query_compare
       - name: Format
         run: dart format --output=none --set-exit-if-changed packages apps
       - name: Analyze
@@ -147,6 +150,9 @@ jobs:
       - name: Adapter and comparative scenario tests
         working-directory: packages/orvo_benchmarks
         run: dart test
+      - name: Query behavior against riverpod, cached_query and fquery (ADR-0023)
+        working-directory: packages/orvo_benchmarks/query_compare
+        run: dart pub get && dart test
       - name: Behavior table (debug, JIT)
         working-directory: packages/orvo_benchmarks
         run: dart run bin/correctness.dart
@@ -180,6 +186,12 @@ jobs:
       - name: Timing and memory (AOT), guarded against preact_signals
         working-directory: packages/orvo_benchmarks
         run: dart run tool/ci_bench.dart --out="$RUNNER_TEMP/bench"
+      - name: Query workloads (AOT), guarded against riverpod (ADR-0023)
+        working-directory: packages/orvo_benchmarks/query_compare
+        run: |
+          dart pub get
+          dart compile exe bin/query_bench.dart -o "$RUNNER_TEMP/query_bench"
+          "$RUNNER_TEMP/query_bench" --guard --json="$RUNNER_TEMP/bench/query.json"
       - name: Frame times (Linux desktop, profile)
         working-directory: packages/orvo_flutter_benchmarks
         run: |

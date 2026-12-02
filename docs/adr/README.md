@@ -49,3 +49,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0020](0020-async-node-beklemek.md) | Bir async node'un sonucunu beklemek: `def.future` | Kabul |
 | [0021](0021-anahtarli-tanimlar.md) | Anahtarlı tanımlar (`family`) ve izlenmeyen anahtarlı node'ların bırakılması | Kabul |
 | [0022](0022-1.0-api-dondurma.md) | 1.0 öncesi API dondurma kararları | Kabul |
+| [0023](0023-query.md) | `query`: tazelik, cache süresi, tazeleme tetikleyicileri, retry, invalidation | Kabul |

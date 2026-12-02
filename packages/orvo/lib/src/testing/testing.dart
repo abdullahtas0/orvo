@@ -29,17 +29,20 @@ final class FakeClock {
 }
 
 /// Creates a container for tests: synchronous effects (results are visible
-/// right after a write), an optional [clock], [overrides] and [observer].
+/// right after a write), an optional [clock], [overrides], [observer] and
+/// [retry] policy for queries (`RetryPolicy.none` to fail at once).
 OrvoContainer testContainer({
   List<Override> overrides = const [],
   FakeClock? clock,
   GraphObserver? observer,
   FlushScheduler scheduler = const SyncScheduler(),
+  RetryPolicy? retry,
 }) => OrvoContainer(
   overrides: overrides,
   clock: clock?.now,
   observer: observer,
   scheduler: scheduler,
+  retry: retry,
 );
 
 /// Lets pending microtasks and zero-delay timers run, [rounds] times. Use it
