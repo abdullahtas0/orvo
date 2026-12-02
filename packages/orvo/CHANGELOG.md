@@ -17,6 +17,17 @@
   that way were released and loaded again. They are now kept until the
   new run settles. In the dogfood app, a pull-to-refresh made 41 requests
   (20 of them cancelled); it now makes 21.
+- Performance (core v2,
+  [ADR-0024](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0024-cekirdek-v2-hassas-isaretleme.md)):
+  every derived node stays linked to what it read, so a write marks only
+  what it affects; liveness is counted separately. In the community Dart
+  reactivity benchmark (35 tests, now in `orvo_benchmarks/reactivity_suite`),
+  the core is 2.47× faster and the public API 2.71× faster than before.
+  Re-watching 1000 query keys is 2.3× faster. Costs, measured: a chain of
+  1000 is 25% slower and memory per node is 481 bytes instead of 366
+  (benchmark/RESULTS.md, round 6).
+- `Family.call` returns the definition it built for a recent key (up to
+  1024 per family) instead of running the builder on every call.
 - Fix: a definition that read itself while its node was being created got
   a second node, orphaned but still running. It is now a `CycleError`
   (OV001), like any other cycle.

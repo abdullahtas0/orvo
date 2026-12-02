@@ -39,7 +39,11 @@ const staleTime = Duration(minutes: 1);
 const double guardLimit = 5;
 
 /// Backend calls orvo must make in each workload.
-const expectedCalls = [0, 1, invalidated];
+const expectedCalls = [0, repeats, invalidated];
+
+/// Passes of the short workloads (cache hit, concurrent watchers) per
+/// round.
+const int repeats = 20;
 
 int calls = 0;
 Future<String> fetch(int key) {
@@ -155,12 +159,17 @@ Future<Duration> cacheHit(Lib lib) async {
     stop();
   }
   calls = 0;
-  final sw = Stopwatch()..start();
-  final again = [for (var k = 0; k < keys; k++) lib.watch(k)];
-  await until(() => lib.data(keys - 1) != null);
-  final time = sw.elapsed;
-  for (final stop in again) {
-    stop();
+  // Repeated: one pass is under a millisecond, too short to time on a
+  // shared CI runner (a guard failed on noise, riverpod at ±353%).
+  var time = Duration.zero;
+  for (var r = 0; r < repeats; r++) {
+    final sw = Stopwatch()..start();
+    final again = [for (var k = 0; k < keys; k++) lib.watch(k)];
+    await until(() => lib.data(keys - 1) != null);
+    time += sw.elapsed;
+    for (final stop in again) {
+      stop();
+    }
   }
   return time;
 }
@@ -168,12 +177,16 @@ Future<Duration> cacheHit(Lib lib) async {
 /// 1000 watchers of one key start at once: the time until it has data.
 Future<Duration> concurrent(Lib lib) async {
   calls = 0;
-  final sw = Stopwatch()..start();
-  final stops = [for (var i = 0; i < watchers; i++) lib.watch(0)];
-  await until(() => lib.data(0) != null);
-  final time = sw.elapsed;
-  for (final stop in stops) {
-    stop();
+  // Repeated with a new key each time (see cacheHit): one call per key.
+  var time = Duration.zero;
+  for (var r = 0; r < repeats; r++) {
+    final sw = Stopwatch()..start();
+    final stops = [for (var i = 0; i < watchers; i++) lib.watch(r)];
+    await until(() => lib.data(r) != null);
+    time += sw.elapsed;
+    for (final stop in stops) {
+      stop();
+    }
   }
   return time;
 }
@@ -227,8 +240,8 @@ Future<Cell> measure(
 
 Future<void> main(List<String> args) async {
   final workloads = <String, Future<Duration> Function(Lib)>{
-    'Watch 1000 fresh keys again (cache hit)': cacheHit,
-    '1000 watchers of one key start at once': concurrent,
+    'Watch 1000 fresh keys again (cache hit), 20 times': cacheHit,
+    '1000 watchers of one key start at once, 20 keys': concurrent,
     'Invalidate 1000 watched keys, until all reloaded': invalidate,
   };
   final json = <String, Object>{};

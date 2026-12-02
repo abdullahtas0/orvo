@@ -185,9 +185,12 @@ void main() {
       final a = graph.source(1, label: 'a');
       final b = graph.derived(() => a.value, label: 'b');
       final c = graph.source(0, label: 'c');
+      // c is read first: a run that throws keeps what it read before the
+      // throw. Disposing b marks the effect dirty (ADR-0024), so the next
+      // flush runs it and the read of b throws.
       graph.effect(() {
-        b.value;
         c.value;
+        b.value;
       });
       b.dispose();
 

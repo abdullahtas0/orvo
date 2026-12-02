@@ -17,7 +17,9 @@ void main() {
       for (final e in effects) {
         e.dispose();
       }
-      expect(base.observerCount, 50, reason: 'deferred until the end');
+      // Liveness is counted at once (ADR-0024); the list removals and the
+      // onUnobserved reports wait for the end (next test).
+      expect(base.observerCount, 0);
     });
     expect(base.observerCount, 0, reason: 'cascaded through each derived');
     for (final d in derived) {

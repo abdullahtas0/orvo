@@ -402,3 +402,79 @@ Three runs gave the same picture. orvo and riverpod are level on the first two r
 **Cost of the change on the hot paths.** The release adds a guard against a definition re-entering its own creation and the query hooks. HEAD and the change, alternating, AOT, same machine: diamond 57.7 → 57.3 ms, chain 105.8 → 104.3 ms, creation 1323 → 1379 µs (±33–145% spread), keyed watch, write, release and the async chain within 0–4%. Every difference is inside the spread.
 
 **CI guard:** the benchmark job runs `query_bench --guard`. It fails if orvo makes a different number of backend calls than 0, 1 and 1000, or if an orvo time is more than 5× riverpod's in the same run.
+
+## Round 6 (2026-12-02): core v2 (ADR-0024), the community reactivity suite, alien_signals
+
+**What changed in the method**
+- **A benchmark we did not write.** The Dart port of the JS reactivity benchmark (`medz/dart-reactivity-benchmark`, MIT, commit 03663d6) is in `packages/orvo_benchmarks/reactivity_suite`:
+  - 35 tests (kairo, mol, S, cellx, dynamic graphs);
+  - every library at its current version;
+  - orvo added twice: its core graph, and its public API (`state`/`derived` read with `container.watch`, which is `ref.watch` inside a computation).
+  - `python3 run.py` compiles each library, runs every library once per round in turn (so slow periods fall on all of them alike), and keeps the median of the rounds.
+  - The suite's own README calls it a casual reference, not a rigorous comparison; we use it next to our own benchmarks, not instead of them.
+- **alien_signals 2.5.0** joins compare.dart and memory.dart. It is the fastest Dart signals library in that suite, and is now the reference to beat (plan-1x, 1.2).
+- **A quiet machine.** The first run of this round was distorted by an Android emulator left running in the background (load average 17; every library but the first in each round slowed by 1.5–2.4×). It was stopped, and everything below was measured again with nothing else running (load average 3).
+- **Before and after in the same rounds.** The pre-change core (`main`) ran as a separate library next to the new one.
+
+**Environment:** Apple M1 (8 cores), macOS 27.0.1, Dart 3.14.0, AOT.
+
+**Community suite**, 3 rounds, total of the 35 medians:
+
+| Rank | Library | Total | vs fastest |
+|---|---|---|---|
+| 1 | alien_signals 2.5.0 | 2.47 s | 1.00× |
+| 2 | **orvo, core graph** | **2.89 s** | 1.17× |
+| 3 | state_beacon_core 3.1.5 | 3.07 s | 1.24× |
+| 4 | solidart 2.8.6 | 3.74 s | 1.51× |
+| 5 | **orvo, public API** | **4.31 s** | 1.74× |
+| 6 | orvo before this change, core graph | 7.13 s | 2.88× |
+| 7 | mobx 2.7.0 | 7.94 s | 3.21× |
+| 8 | preact_signals 7.0.0 | 9.22 s | 3.73× |
+| 9 | signals_core 7.0.0 | 9.50 s | 3.84× |
+| 10 | orvo before this change, public API | 11.69 s | 4.73× |
+
+All 35 tests pass for every library. Every cell: `reactivity_suite/results/report.md`; every round: `results.json`.
+
+- **The change:** the core is 2.47× faster, the public API 2.71×.
+- **Where orvo is still behind alien_signals (core):** 29 of the 35 tests. The largest gaps:
+  - cellx5000 2.51×, unstable 1.97×, avoidablePropagation 1.51×;
+  - the large dynamic graph 1.38×, broadPropagation 1.31×, deepPropagation 1.28×;
+  - mux 1.26×, diamond 1.25×.
+- **Where orvo is ahead (core):** six tests:
+  - computed fan-in and fan-out: comp_2to1, comp_4to1, comp_1to2, comp_1to4;
+  - two dynamic graphs: 10x10 and 100x15.
+
+**Our own benchmarks** (compare.dart, 7 rounds):
+
+| Workload | orvo (sync) | preact_signals 7.0.0 | alien_signals 2.5.0 | riverpod 3.5.0 | mobx 2.7.0 |
+|---|---|---|---|---|---|
+| Diamond (10 middles), 100k write+read | **45.4 ms** ±2% | 58.5 ms ±7% | 52.6 ms ±11% | 1592.3 ms ±20% | 176.7 ms ±73% |
+| Chain of 1000, 2k write+read | 130.8 ms ±16% | 108.1 ms ±3% | **83.0 ms** ±5% | 3040.6 ms ±12% | 371.8 ms ±20% |
+| Create + read 10k sources and 10k derived | 1534 µs ±158% | 963 µs ±75% | **848 µs** ±78% | 55.7 ms ±11% | 6421 µs ±153% |
+| 10k writes in one turn, 100 listeners | 33.9 ms ±8% | 35.6 ms ±9% | **23.5 ms** ±10% | 6165 µs ±17% (100 calls) | 650.0 ms ±13% |
+| 10k writes in a batch, 100 listeners | 128 µs ±3% | 210 µs ±1% | **108 µs** ±4% | n/a | 1304 µs ±41% |
+
+Peak memory per node (20k nodes): orvo 481 bytes, preact_signals 309, alien_signals 256, mobx 751, riverpod 3746.
+
+**What the change cost** (round 4 to now):
+- the diamond went from 57 to 45 ms;
+- the chain from 105 to 131 ms;
+- creating 20k nodes from 1.36 to 1.53 ms;
+- memory from 366 to 481 bytes per node.
+
+The last three are the price of keeping read nodes linked: a write in a chain both marks and validates, and every linked node carries a list of observers (ADR-0024, "Sonuç"). They are targets of the 1.2 rewrite.
+
+**Query workloads** (`query_compare/bin/query_bench.dart`; the two short workloads now run 20 times per round):
+
+| Workload | orvo | riverpod 3.5.0 | cached_query 3.7.1 | fquery_core 3.1.0 |
+|---|---|---|---|---|
+| Watch 1000 fresh keys again (cache hit), 20 times | 3.87 ms ±30% | 3.93 ms ±17% | 27.98 ms ±18% | 35.08 ms ±8% |
+| 1000 watchers of one key start at once, 20 keys | 4.26 ms ±8% | **3.54 ms** ±5% | 10.12 ms ±8% | 203.97 ms ±4% |
+| Invalidate 1000 watched keys, until all reloaded | **0.93 ms** ±9% | 1.26 ms ±47% | 1.39 ms ±55% | 1054.61 ms ±4% |
+
+Before the query-path work, re-watching was 2.5× slower than riverpod (8.9 ms). Three changes fixed it:
+- **Bookkeeping in the node:** the container keeps its per-node bookkeeping in the node, not in maps.
+- **Fewer timers:** keys released together share one cache-time timer.
+- **No rebuilds:** `Family.call` reuses the definition built for a recent key instead of running the builder again.
+
+**What the README shows.** The README and pub.dev summary compare orvo with preact_signals, MobX and riverpod, as before. alien_signals is measured and reported here and in the suite's results, but is not in the README summary until orvo is ahead of it (decision of 2026-12-02, plan-1x 1.2). No README text claims orvo is the fastest.

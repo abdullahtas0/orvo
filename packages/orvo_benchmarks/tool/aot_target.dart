@@ -2,9 +2,21 @@
 //
 // It prints a DWARF stack trace header first: the symbolizer needs the
 // address the snapshot's instructions were loaded at.
+import 'package:orvo/core.dart' as api;
+import 'package:orvo/query.dart' as q;
 import 'package:orvo/src/core/graph.dart' as o;
 
-const _modes = ['wr', 'observed', 'diamond', 'chain', 'listeners'];
+const _modes = [
+  'wr',
+  'observed',
+  'diamond',
+  'chain',
+  'listeners',
+  'broad',
+  'repeated',
+  'broad_public',
+  'rewatch',
+];
 
 void main(List<String> args) {
   final mode = args.isEmpty ? 'wr' : args.first;
@@ -46,6 +58,69 @@ void main(List<String> args) {
       }
       final end = tail;
       afterWrite = () => sink += end.peek();
+    case 'broad': // the reactivity suite's kairo broadPropagation
+      for (var i = 0; i < 50; i++) {
+        final current = g.derived(() => a.value + i);
+        final current2 = g.derived(() => current.value + 1);
+        g.effect(() => sink += current2.value);
+      }
+      afterWrite = () {};
+    case 'repeated': // kairo repeatedObservers
+      final current = g.derived(() {
+        var result = 0;
+        for (var i = 0; i < 30; i++) {
+          result += a.value;
+        }
+        return result;
+      });
+      g.effect(() => sink += current.value);
+      afterWrite = () {};
+    case 'broad_public': // broad through the public API, as the suite's
+      // orvo_public adapter writes it (an effect is a derived plus listen).
+      final c = api.OrvoContainer();
+      final head = api.state((ref) => 0);
+      for (var i = 0; i < 50; i++) {
+        final current = api.derived((ref) => ref.watch(head) + i);
+        final current2 = api.derived((ref) => ref.watch(current) + 1);
+        var runs = 0;
+        final effect = api.derived((ref) {
+          sink += ref.watch(current2);
+          return runs++;
+        });
+        c.listen(effect, (_, _) {});
+      }
+      var n = 0;
+      final sw = Stopwatch()..start();
+      while (sw.elapsedMilliseconds < 8000) {
+        for (var k = 0; k < 1000; k++) {
+          c.set(head.to(++n));
+        }
+      }
+      print(sink);
+      return;
+    case 'rewatch': // query_bench's cache hit: watch 1000 fresh keys again
+      final c = api.OrvoContainer();
+      final item = api.family(
+        (int k) => q.query(
+          (ref) => Future.value(k),
+          staleTime: const Duration(minutes: 1),
+        ),
+      );
+      for (var k = 0; k < 1000; k++) {
+        c.listen(item(k), (_, _) {})();
+      }
+      final sw = Stopwatch()..start();
+      while (sw.elapsedMilliseconds < 8000) {
+        final stops = [
+          for (var k = 0; k < 1000; k++) c.listen(item(k), (_, _) {}),
+        ];
+        for (final stop in stops) {
+          stop();
+        }
+        sink += stops.length;
+      }
+      print(sink);
+      return;
     default: // listeners
       for (var i = 0; i < 100; i++) {
         g.effect(() => sink += a.value);

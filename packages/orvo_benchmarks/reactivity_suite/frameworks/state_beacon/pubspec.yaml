@@ -1,0 +1,7 @@
+name: _
+environment:
+  sdk: ^3.14.0
+dependencies:
+  state_beacon_core: 3.1.5
+  reactivity_benchmark:
+    path: ../../

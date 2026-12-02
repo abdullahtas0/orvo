@@ -10,3 +10,4 @@ coverage/
 
 # Local identity notes, never committed
 CLAUDE.local.md
+packages/orvo_benchmarks/reactivity_suite/results/bench_*

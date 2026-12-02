@@ -256,6 +256,27 @@ void main() {
       expect(computes, 1);
     });
   });
+
+  test('recent keys return the same definition; the cache is bounded', () {
+    var builds = 0;
+    final item = family((int id) {
+      builds++;
+      return state((ref) => id);
+    });
+    expect(identical(item(1), item(1)), isTrue);
+    expect(builds, 1);
+    // Past the bound the cache starts over, and a key is built again.
+    for (var k = 2; k <= 1100; k++) {
+      item(k);
+    }
+    item(1);
+    expect(builds, 1101);
+    // Behaviour is the same with a rebuilt definition: one node per key.
+    final container = OrvoContainer();
+    addTearDown(container.dispose);
+    container.set(item(1).to(5));
+    expect(container.read(item(1)), 5);
+  });
 }
 
 final class _Events implements GraphObserver {

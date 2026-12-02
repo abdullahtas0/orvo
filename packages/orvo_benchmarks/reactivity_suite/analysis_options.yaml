@@ -1,0 +1,4 @@
+# Standalone (outside the workspace): the root lints are not available.
+analyzer:
+  exclude:
+    - results/**
