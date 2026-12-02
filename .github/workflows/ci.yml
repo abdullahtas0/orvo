@@ -29,6 +29,9 @@ jobs:
       # Outside the workspace (see its pubspec); resolved for analysis.
       - run: dart pub get
         working-directory: packages/orvo_benchmarks/query_compare
+      - name: Resolve the reactivity suite (outside the workspace, one package per library)
+        working-directory: packages/orvo_benchmarks/reactivity_suite
+        run: for d in frameworks/*/; do (cd "$d" && dart pub get); done
       - name: Format
         run: dart format --output=none --set-exit-if-changed packages apps
       - name: Analyze
