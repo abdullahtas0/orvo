@@ -26,14 +26,14 @@ final api = state<HnApi>((ref) => HttpHnApi(http.Client()), name: 'api');
 /// Settings and bookmarks storage. `main` overrides it with [PrefsStore].
 final store = state<KeyValueStore>((ref) => MemoryStore(), name: 'store');
 
-/// Shares item requests between the feed, the story page and bookmarks, so
-/// an item is fetched once. Cleared on pull to refresh.
+/// Shares item requests between the feed and the story page, so an item is
+/// fetched once. Cleared on pull to refresh. (Per-item nodes would replace
+/// this: docs/dogfood.md D3.)
 final class HnCache {
   HnCache(this._api);
 
   final HnApi _api;
   final Map<int, Future<Item?>> _items = {};
-  final Map<Feed, Future<List<int>>> _feeds = {};
 
   /// Requests are shared by every caller, so they are not cancelled when one
   /// caller goes away; a failed request is forgotten so a retry sends it
@@ -41,15 +41,7 @@ final class HnCache {
   Future<Item?> item(int id) =>
       _items[id] ??= _forgetOnError(_api.item(id), () => _items.remove(id));
 
-  Future<List<int>> feedIds(Feed feed) => _feeds[feed] ??= _forgetOnError(
-    _api.feedIds(feed),
-    () => _feeds.remove(feed),
-  );
-
-  void clear() {
-    _items.clear();
-    _feeds.clear();
-  }
+  void clear() => _items.clear();
 
   static Future<T> _forgetOnError<T>(
     Future<T> future,
@@ -70,13 +62,19 @@ final selectedFeed = state((ref) => Feed.top, name: 'selectedFeed');
 /// scrolls.
 final shownCount = state((ref) => pageSize, name: 'shownCount');
 
+/// The ids of the selected feed. A new feed cancels the running request.
+final feedIds = asyncDerived(
+  (ref) =>
+      ref.watch(api).feedIds(ref.watch(selectedFeed), cancel: ref.cancelSignal),
+  name: 'feedIds',
+);
+
 /// The shown part of the selected feed. Loading more keeps the stories
 /// already shown (the previous data stays in AsyncLoading).
 final feedStories = asyncDerived((ref) async {
-  final feed = ref.watch(selectedFeed);
   final shown = ref.watch(shownCount);
   final cache = ref.watch(hnCache);
-  final ids = await cache.feedIds(feed);
+  final ids = await ref.watch(feedIds.future);
   final items = await Future.wait([
     for (final id in ids.take(shown)) cache.item(id),
   ]);
@@ -108,7 +106,7 @@ void loadMore(Ref ref) {
 /// Reloads the feed and the shown stories from the network.
 void refreshFeed(Ref ref) {
   ref.read(hnCache).clear();
-  ref.container.refresh(feedStories);
+  ref.container.refresh(feedIds);
 }
 
 // --- Story page ------------------------------------------------------------

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orvo/orvo.dart';
@@ -175,7 +173,8 @@ class FeedList extends OrvoWidget {
     return RefreshIndicator(
       onRefresh: () async {
         refreshFeed(ref);
-        await _settled(ref);
+        // Errors are shown in the list; the indicator only needs the end.
+        await ref.read(feedStories.future).then<void>((_) {}, onError: (_) {});
       },
       child: NotificationListener<ScrollNotification>(
         onNotification: (n) {
@@ -200,17 +199,6 @@ class FeedList extends OrvoWidget {
         ),
       ),
     );
-  }
-
-  /// Completes when the feed is no longer loading.
-  static Future<void> _settled(Ref ref) async {
-    final done = Completer<void>();
-    late final void Function() stop;
-    stop = ref.container.listen(feedStories, (_, next) {
-      if (!next.isLoading && !done.isCompleted) done.complete();
-    }, fireImmediately: true);
-    await done.future;
-    stop();
   }
 }
 

@@ -46,6 +46,9 @@ abstract interface class DefVisitor<R> {
   /// Visits an async definition.
   R visitAsync<X>(AsyncDerivedDef<X> def);
 
+  /// Visits the future of an async definition.
+  R visitAsyncFuture<X>(AsyncFutureDef<X> def);
+
   /// Visits an action definition.
   R visitAction<A, X>(ActionDef<A, X> def);
 }
@@ -126,8 +129,41 @@ final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>> {
   Override overrideWith(FutureOr<T> Function(AsyncRef ref) compute) =>
       Override._(this, (ref) => compute(ref as AsyncRef));
 
+  /// The result of the current loading period as a [Future], to await
+  /// this node from other asynchronous work or from a callback (ADR-0020):
+  ///
+  /// ```dart
+  /// final stories = asyncDerived((ref) async {
+  ///   final ids = await ref.watch(storyIds.future);
+  ///   return api.fetchStories(ids.take(20));
+  /// });
+  /// ```
+  ///
+  /// Watching it re-runs the watcher when this node starts loading again.
+  /// The future completes with the first data or error after loading
+  /// started, even if runs in between were superseded (INV-32). Reading it
+  /// does not start a second run.
+  late final AsyncFutureDef<T> future = AsyncFutureDef<T>._(this);
+
   @override
   R accept<R>(DefVisitor<R> visitor) => visitor.visitAsync<T>(this);
+}
+
+/// The result of an [AsyncDerivedDef] as a [Future]; see
+/// [AsyncDerivedDef.future].
+final class AsyncFutureDef<T> extends NodeDef<Future<T>> {
+  AsyncFutureDef._(this.source)
+    : super._(
+        source.name == null ? null : '${source.name}.future',
+        null,
+        source.sensitive,
+      );
+
+  /// The asynchronous definition whose result this is.
+  final AsyncDerivedDef<T> source;
+
+  @override
+  R accept<R>(DefVisitor<R> visitor) => visitor.visitAsyncFuture<T>(this);
 }
 
 /// The [Ref] given to asynchronous work.

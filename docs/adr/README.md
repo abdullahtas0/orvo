@@ -45,3 +45,5 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0016](0016-offload-native-ve-web.md) | Offload: native'de isolate, web'de ana thread | Önerildi |
 | [0017](0017-platform-sozlesmesi.md) | Bütün Flutter platformları birinci sınıf | Kabul |
 | [0018](0018-reaktif-graf-algoritmasi.md) | Reaktif graf algoritması: push-pull, bekleyen yazmalar | Kabul |
+| [0019](0019-tip-guvenli-yazma.md) | Yazmalar tanımın tipine göre derleme zamanında denetlenir | Kabul |
+| [0020](0020-async-node-beklemek.md) | Bir async node'un sonucunu beklemek: `def.future` | Kabul |

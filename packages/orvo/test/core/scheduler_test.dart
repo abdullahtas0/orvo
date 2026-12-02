@@ -11,6 +11,70 @@ import 'package:test/test.dart';
 Future<void> settle() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  group('EffectNode.runIfStale', () {
+    test('runs a scheduled effect now; the flush then skips it', () async {
+      final graph = Graph(scheduler: const MicrotaskScheduler());
+      final a = graph.source(0);
+      final seen = <int>[];
+      final effect = graph.effect(() => seen.add(a.value));
+      a.value = 1;
+      effect.runIfStale();
+      expect(seen, [0, 1]);
+      await settle();
+      expect(seen, [0, 1], reason: 'already up to date');
+    });
+
+    test('an effect run early and marked again before the flush runs once '
+        'more, and no other queued effect is lost (it is never linked '
+        'twice)', () async {
+      final graph = Graph(scheduler: const MicrotaskScheduler());
+      final a = graph.source(0);
+      final b = graph.source(0);
+      final c = graph.source(0);
+      final seen = <String>[];
+      final effectA = graph.effect(() => seen.add('a${a.value}'));
+      graph
+        ..effect(() => seen.add('b${b.value}'))
+        ..effect(() => seen.add('c${c.value}'));
+      seen.clear();
+      a.value = 1; // queue: A
+      b.value = 1; // queue: A, B
+      effectA.runIfStale();
+      a.value = 2; // A is marked again while still linked
+      c.value = 1; // queue gains C
+      await settle();
+      expect(seen, unorderedEquals(['a1', 'a2', 'b1', 'c1']));
+      // Everything is still schedulable afterwards.
+      seen.clear();
+      a.value = 3;
+      b.value = 2;
+      c.value = 2;
+      await settle();
+      expect(seen, unorderedEquals(['a3', 'b2', 'c2']));
+    });
+
+    test('does nothing when the effect is clean or inside a derived '
+        'computation', () {
+      final graph = Graph(scheduler: const MicrotaskScheduler());
+      final a = graph.source(0);
+      var runs = 0;
+      late final EffectNode effect;
+      effect = graph.effect(() {
+        a.value;
+        runs++;
+      });
+      effect.runIfStale();
+      expect(runs, 1);
+      a.value = 1;
+      final derived = graph.derived(() {
+        effect.runIfStale();
+        return a.value;
+      });
+      expect(derived.value, 1);
+      expect(runs, 1, reason: 'not run inside a computation');
+    });
+  });
+
   group('MicrotaskScheduler', () {
     test('INV-11: writes in one turn are flushed together, once', () async {
       final graph = Graph(scheduler: const MicrotaskScheduler());
