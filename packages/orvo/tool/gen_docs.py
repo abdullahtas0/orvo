@@ -29,6 +29,12 @@ for path in glob.glob(f'{root}/../orvo_benchmarks/lib/simplicity/*_search.dart')
 
 
 def fill(text):
+    # {{include:path}} inserts a generated file (relative to the package),
+    # such as the benchmark summary written by
+    # ../orvo_benchmarks/tool/bench_page.py.
+    text = re.sub(r'\{\{include:([\w/.\-]+)\}\}',
+                  lambda m: open(f'{root}/{m.group(1)}').read().rstrip('\n'), text)
+
     def code(m):
         name = m.group(1)
         if name not in regions:

@@ -9,6 +9,7 @@
 // alongside, with generous limits; it catches a large regression (an
 // accidental O(n^2), a lost fast path), not a few percent. Exit code 1 if a
 // ratio is over its limit.
+import 'dart:convert';
 import 'dart:io';
 
 /// orvo (sync) time / preact_signals time must stay under this.
@@ -108,6 +109,15 @@ Future<void> main(List<String> args) async {
     final peak = await _peakRss(memory, '$index');
     perNode[name] = (peak - baseline) / 20000;
   }
+  await File('${out.path}/memory.json').writeAsString(
+    const JsonEncoder.withIndent('  ').convert({
+      'nodes': 20000,
+      'bytes_per_node': {
+        for (final MapEntry(:key, :value) in perNode.entries)
+          key: value.round(),
+      },
+    }),
+  );
   final memoryRatio = perNode['orvo']! / perNode['preact_signals']!;
   final memoryOk = memoryRatio <= memoryLimit;
   if (!memoryOk) {

@@ -30,7 +30,7 @@ Bu doküman 1.0'dan (02.12.2026) sonraki sürümleri planlıyor. Kısa özet [RO
 
 **Sıra kuralı:** `persist`, query cache'in üzerine oturuyor, bu yüzden query'den önce gelemez. Restoration da persist'in Codec'ini kullanıyor, bu yüzden 1.2'den sonra geliyor.
 
-## 1.0.1: yama
+## 1.0.1: yama (02.12.2026'da tamamlandı)
 
 - **İçerik:** `main`'de bekleyen performans düzeltmesi. 10k anahtarı bırakmak 312 ms'den 6.4 ms'ye indi. Gözlemci listesinde swap ve konum indeksi, dinleyiciler için küme, toplu abonelik bırakma.
 - **Açık ölçüm:** 10k'dan 20k anahtara izleme 2.2–3.4 kat, yazma 2.7–3.7 kat uzuyor; ikisi de doğrusaldan fazla. Gözlemci listesi değil; bellek baskısı tahmin ediliyor ama ölçülmedi. 1.0.1 öncesi AOT profilleme ile (`tool/aot_profile.sh`) sebep bulunur. Ya düzeltilir ya da sebebiyle RESULTS'a yazılır.

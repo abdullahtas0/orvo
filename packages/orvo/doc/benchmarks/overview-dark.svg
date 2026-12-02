@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="624" viewBox="0 0 1200 624" role="img" aria-label="orvo benchmark overview">
+<title>orvo benchmarks: Median of 7 rounds · AOT · Apple M1 (8 cores) · Dart 3.14.0 · 2026-12-02</title>
+<rect width="100%" height="100%" fill="#0D1117"/>
+<text x="32" y="50" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#E6EDF3">orvo next to the alternatives</text>
+<text x="32" y="80" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#8B949E">Median of 7 rounds · AOT · Apple M1 (8 cores) · Dart 3.14.0 · 2026-12-02</text>
+<rect x="32.0" y="104" width="365.3" height="224" rx="12" fill="#161B22" stroke="#30363D"/>
+<text x="52.0" y="138" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#E6EDF3">Diamond</text>
+<text x="52.0" y="160" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">100k write + read</text>
+<text x="146.0" y="199" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">orvo</text>
+<path d="M156.0,184 h3.1 a3.1191005004172223,3.1191005004172223 0 0 1 3.1191005004172223,3.1191005004172223 v13.761798999165556 a3.1191005004172223,3.1191005004172223 0 0 1 -3.1191005004172223,3.1191005004172223 h-3.1 z" fill="#E8590C"/>
+<text x="170.2" y="199" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">58.0 ms</text>
+<text x="146.0" y="233" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">preact_signals</text>
+<path d="M156.0,218 h3.1 a3.117539981569108,3.117539981569108 0 0 1 3.117539981569108,3.117539981569108 v13.764920036861785 a3.117539981569108,3.117539981569108 0 0 1 -3.117539981569108,3.117539981569108 h-3.1 z" fill="#7C8794"/>
+<text x="170.2" y="233" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">57.9 ms</text>
+<text x="146.0" y="267" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">MobX</text>
+<path d="M156.0,252 h13.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-13.3 z" fill="#7C8794"/>
+<text x="181.3" y="267" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">160.9 ms</text>
+<text x="146.0" y="301" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">riverpod</text>
+<path d="M156.0,286 h139.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-139.3 z" fill="#7C8794"/>
+<text x="307.3" y="301" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">1331.8 ms</text>
+<rect x="417.3" y="104" width="365.3" height="224" rx="12" fill="#161B22" stroke="#30363D"/>
+<text x="437.3" y="138" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#E6EDF3">Chain of 1000</text>
+<text x="437.3" y="160" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">2k write + read</text>
+<text x="531.3" y="199" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">orvo</text>
+<path d="M541.3,184 h2.8 a2.8371659338260513,2.8371659338260513 0 0 1 2.8371659338260513,2.8371659338260513 v14.325668132347896 a2.8371659338260513,2.8371659338260513 0 0 1 -2.8371659338260513,2.8371659338260513 h-2.8 z" fill="#E8590C"/>
+<text x="555.0" y="199" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">105.8 ms</text>
+<text x="531.3" y="233" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">preact_signals</text>
+<path d="M541.3,218 h2.9 a2.8666130289705927,2.8666130289705927 0 0 1 2.8666130289705927,2.8666130289705927 v14.266773942058816 a2.8666130289705927,2.8666130289705927 0 0 1 -2.8666130289705927,2.8666130289705927 h-2.9 z" fill="#7C8794"/>
+<text x="555.1" y="233" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">106.9 ms</text>
+<text x="531.3" y="267" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">MobX</text>
+<path d="M541.3,252 h14.4 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-14.4 z" fill="#7C8794"/>
+<text x="567.8" y="267" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">343.7 ms</text>
+<text x="531.3" y="301" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">riverpod</text>
+<path d="M541.3,286 h139.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-139.3 z" fill="#7C8794"/>
+<text x="692.7" y="301" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">2672.2 ms</text>
+<rect x="802.7" y="104" width="365.3" height="224" rx="12" fill="#161B22" stroke="#30363D"/>
+<text x="822.7" y="138" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#E6EDF3">Create 20k nodes</text>
+<text x="822.7" y="160" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">10k sources + 10k derived</text>
+<text x="916.7" y="199" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">orvo</text>
+<path d="M926.7,184 h1.8 a1.761786444804176,1.761786444804176 0 0 1 1.761786444804176,1.761786444804176 v16.476427110391647 a1.761786444804176,1.761786444804176 0 0 1 -1.761786444804176,1.761786444804176 h-1.8 z" fill="#E8590C"/>
+<text x="938.2" y="199" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">1.31 ms</text>
+<text x="916.7" y="233" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">preact_signals</text>
+<path d="M926.7,218 h1.5 a1.5,1.5 0 0 1 1.5,1.5 v17.0 a1.5,1.5 0 0 1 -1.5,1.5 h-1.5 z" fill="#7C8794"/>
+<text x="937.7" y="233" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">971 µs</text>
+<text x="916.7" y="267" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">MobX</text>
+<path d="M926.7,252 h12.8 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-12.8 z" fill="#7C8794"/>
+<text x="951.5" y="267" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">6.24 ms</text>
+<text x="916.7" y="301" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">riverpod</text>
+<path d="M926.7,286 h139.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-139.3 z" fill="#7C8794"/>
+<text x="1078.0" y="301" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">53.1 ms</text>
+<rect x="32.0" y="348" width="365.3" height="224" rx="12" fill="#161B22" stroke="#30363D"/>
+<text x="52.0" y="382" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#E6EDF3">Memory per node</text>
+<text x="52.0" y="404" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">peak RSS, 20k nodes</text>
+<text x="146.0" y="443" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">orvo</text>
+<path d="M156.0,428 h10.1 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-10.1 z" fill="#E8590C"/>
+<text x="178.1" y="443" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">370 B</text>
+<text x="146.0" y="477" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">preact_signals</text>
+<path d="M156.0,462 h7.7 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-7.7 z" fill="#7C8794"/>
+<text x="175.7" y="477" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">308 B</text>
+<text x="146.0" y="511" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">MobX</text>
+<path d="M156.0,496 h24.8 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-24.8 z" fill="#7C8794"/>
+<text x="192.8" y="511" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">757 B</text>
+<text x="146.0" y="545" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">riverpod</text>
+<path d="M156.0,530 h139.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-139.3 z" fill="#7C8794"/>
+<text x="307.3" y="545" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">3774 B</text>
+<rect x="417.3" y="348" width="365.3" height="224" rx="12" fill="#161B22" stroke="#30363D"/>
+<text x="437.3" y="382" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#E6EDF3">Release 10k keys</text>
+<text x="437.3" y="404" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">family vs Provider.family</text>
+<text x="531.3" y="443" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">orvo</text>
+<path d="M541.3,428 h2.7 a2.692692918598378,2.692692918598378 0 0 1 2.692692918598378,2.692692918598378 v14.614614162803244 a2.692692918598378,2.692692918598378 0 0 1 -2.692692918598378,2.692692918598378 h-2.7 z" fill="#E8590C"/>
+<text x="554.7" y="443" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">5.83 ms</text>
+<text x="531.3" y="477" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">riverpod</text>
+<path d="M541.3,462 h139.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-139.3 z" fill="#7C8794"/>
+<text x="692.7" y="477" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">155.1 ms</text>
+<rect x="802.7" y="348" width="365.3" height="224" rx="12" fill="#161B22" stroke="#30363D"/>
+<text x="822.7" y="382" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#E6EDF3">Async chain of 3</text>
+<text x="822.7" y="404" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">2000 updates awaited</text>
+<text x="916.7" y="443" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">orvo</text>
+<path d="M926.7,428 h67.0 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-67.0 z" fill="#E8590C"/>
+<text x="1005.6" y="443" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">5.72 ms</text>
+<text x="916.7" y="477" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">riverpod</text>
+<path d="M926.7,462 h139.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-139.3 z" fill="#7C8794"/>
+<text x="1078.0" y="477" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">11.5 ms</text>
+<text x="32" y="604" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">Lower is better. MobX runs with keepAlive computed values. Method and every number: packages/orvo/benchmark.</text>
+</svg>

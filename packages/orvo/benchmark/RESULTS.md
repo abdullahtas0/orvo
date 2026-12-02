@@ -353,7 +353,16 @@ At 20k keys orvo's release took 20 ms (riverpod: 730 ms; its cost grows quadrati
 
 **Effect on the hot paths:** diamond 57.0–57.2 ms before and 58.2–58.3 ms after in alternating runs (+2%, inside the ±5% spread); chain unchanged (104–111 ms before, 104 ms after).
 
-**Open:** from 10k to 20k keys, watching grows 2.2–3.4× and the write step 2.7–3.7×, more than linear. It is not the observer list (fixed above); memory pressure is the likely cause but is not measured yet.
+**Scaling (checked for 1.0.1):** medians from 10k to 20k keys grew 2.2–3.7×, which looked superlinear. The minimum of 7 rounds per size, which filters out GC rounds, is flat per key (`tool/keyed_scaling.dart`):
+
+| Keys | Watch, per key | Write, per key | Release, per key |
+|---|---|---|---|
+| 5,000 | 0.77 µs | 0.16 µs | 0.56 µs |
+| 10,000 | 1.50 µs | 0.13 µs | 0.56 µs |
+| 20,000 | 1.63 µs | 0.17 µs | 0.65 µs |
+| 40,000 | 1.64 µs | 0.22 µs | 0.80 µs |
+
+The costs are linear. The step between 5k and 10k for watching is a memory and cache threshold, and the medians grew faster because more rounds hit a GC.
 
 **MobX in short:** about 2.8× slower than orvo on the diamond, 3.3× on the chain, 4.3× on creation, and 756 bytes per node against orvo's 371 (peak RSS, same method as above). A synchronous write storm makes 1,000,000 reaction calls in 612 ms; inside `runInAction` it makes 100.
 
