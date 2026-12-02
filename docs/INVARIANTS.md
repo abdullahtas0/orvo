@@ -11,7 +11,7 @@ Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişi
 | INV-01 | **Glitch yok.** Bir okuyucu hiçbir zaman tutarsız bir ara durum görmez. Diamond bağımlılıkta (A→B, A→C, B+C→D) D, A'nın tek bir değişikliği için en fazla bir kez yeniden hesaplanır ve B ile C'nin aynı sürümünü görür. |
 | INV-02 | **Tembel ve gereksiz hesaplama yok.** Dinleyicisi olmayan bir türetilmiş node, okunmadıkça hesaplanmaz. Değeri değişmeyen bir bağımlılık, bağımlılarını yeniden hesaplatmaz. |
 | INV-03 | **Bağımlılıklar dinamiktir.** Bir hesaplama artık okumadığı node'a bağlı kalmaz. Koşullu dallar değiştiğinde eski bağımlılıklar bırakılır. |
-| INV-04 | **Döngü tespit edilir.** Döngüsel bağımlılık sonsuz döngüye ya da kilitlenmeye yol açmaz. Kodlu bir hata (`OV0xx`) fırlatılır ve döngüdeki node'lar hata mesajında listelenir. |
+| INV-04 | **Döngü tespit edilir.** Döngüsel bağımlılık sonsuz döngüye ya da kilitlenmeye yol açmaz. Kodlu bir hata (`OV0xx`) fırlatılır ve döngüdeki node'lar hata mesajında listelenir. Node'u oluşturulurken (ilk değerinde ya da ilk çalışmasının senkron kısmında) kendini okuyan bir tanım da döngüdür; ikinci bir node oluşmaz. |
 | INV-05 | **Eşitlik sözleşmesi açıktır.** Değişiklik algılama `==` ile yapılır. `List`/`Map`/`Set` referans eşitliği kullanır; bu durum dokümanda ve hata mesajlarında açıkça belirtilir. |
 
 ## Zamanlama (scheduler)
@@ -41,7 +41,11 @@ Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişi
 | INV-31 | **Hata kaybolmaz.** Async bir hata ya `AsyncValue.error` olarak görünür ya da gözlemci API'sine iletilir. Sessizce yutulmaz. |
 | INV-32 | **`def.future` her zaman sonuçlanır.** Bir yükleme dönemine ait Future, dönemin sonundaki ilk veri ya da hatayla tamamlanır, aradaki çalışmalar iptal edilse bile. Container dispose edilince `DisposedNodeError` ile tamamlanır ([ADR-0020](adr/0020-async-node-beklemek.md)). |
 | INV-33 | **Aynı aile ve eşit anahtar tek node'dur.** Bir container'da `story(1)` her çağrıda aynı node'a çözülür ([ADR-0021](adr/0021-anahtarli-tanimlar.md)). |
-| INV-34 | **İzlenmeyen anahtarlı node bırakılır.** Hiçbir şeyin izlemediği anahtarlı bir node, o olayın sonunda bırakılır ve async işi iptal edilir. Yükleme dönemi sürerken `future`'ı izlenmeden okunmuşsa dönem bitince bırakılır ([ADR-0021](adr/0021-anahtarli-tanimlar.md)). |
+| INV-34 | **İzlenmeyen anahtarlı node bırakılır.** Hiçbir şeyin izlemediği anahtarlı bir node, o olayın sonunda bırakılır ve async işi iptal edilir. Yükleme dönemi sürerken `future`'ı izlenmeden okunmuşsa dönem bitince bırakılır. Yeniden çalışan bir async değerin önceki çalışmada await'ten sonra izlediği node'lar, yeni çalışma bitene kadar izlenmiş sayılır. Sorgularda bırakma `cacheTime` sonra olur ([ADR-0021](adr/0021-anahtarli-tanimlar.md), [ADR-0023](adr/0023-query.md)). |
+| INV-35 | **Bir sorgu anahtarı için tek istek.** Aynı sorgu ve anahtar için aynı anda en fazla bir çalışma uçuştadır ([ADR-0023](adr/0023-query.md)). |
+| INV-36 | **Taze veri ağa çıkmaz.** Son başarıdan bu yana `staleTime` geçmemiş ve invalidate edilmemiş bir sorgu hiçbir tetikleyicide (yeniden izleme, görünür olma, bağlantı, polling) yeniden yüklenmez. Bir retry, bayatken başlamış yüklemenin devamıdır ([ADR-0023](adr/0023-query.md)). |
+| INV-37 | **İzlenmeyen ya da görünmeyen sorgu tetiklenmez.** İzlenmeyen bir sorgu hiçbir tetikleyicide ve retry'da ağa çıkmaz; zamanı gelen retry bir sonraki izlemeyi bekler. Uygulama görünmezken polling ve tetikleyici yüklemesi başlamaz ([ADR-0023](adr/0023-query.md)). |
+| INV-38 | **Retry sınırlıdır.** İptal edilmiş bir çalışmadan sonra retry yapılmaz, retry sayısı politikanın verdiğini aşmaz, son hata `AsyncError` olarak görünür ([ADR-0023](adr/0023-query.md)). |
 
 ## Platform ve paket
 

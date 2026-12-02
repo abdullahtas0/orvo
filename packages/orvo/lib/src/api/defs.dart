@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 
@@ -123,8 +124,17 @@ final class DerivedDef<T> extends NodeDef<T> {
 /// watched changes, or on `refresh`. Only the latest run's result is applied
 /// (INV-22); earlier runs get their [AsyncRef.cancelSignal] triggered.
 final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>> {
-  AsyncDerivedDef._(this.compute, String? name, bool sensitive)
-    : super._(name, null, sensitive);
+  AsyncDerivedDef._(
+    this.compute,
+    String? name,
+    bool sensitive, [
+    this.queryOptions,
+  ]) : super._(name, null, sensitive);
+
+  /// The query behavior of a definition made with `query` (ADR-0023), or
+  /// null for a plain `asyncDerived`.
+  @internal
+  final QueryOptions? queryOptions;
 
   /// Does the work. [AsyncRef.watch] tracks dependencies before and after
   /// `await`, as long as this run is still the latest.
@@ -472,3 +482,132 @@ Family<K, D> family<K, D extends NodeDef<Object?>>(
   D Function(K key) build, {
   String? name,
 }) => Family<K, D>._(build, name);
+
+/// How a failed `query` is retried (ADR-0023).
+final class RetryPolicy {
+  /// Retries up to [maxRetries] times, waiting [minDelay], then twice as long
+  /// each time, up to [maxDelay]. [Error]s (programming errors) are not
+  /// retried.
+  const RetryPolicy.exponential({
+    this.maxRetries = 3,
+    this.minDelay = const Duration(milliseconds: 200),
+    this.maxDelay = const Duration(milliseconds: 6400),
+  }) : _delay = null;
+
+  /// Retries as [delay] decides: the wait before retry number
+  /// `retryCount + 1`, or null to stop.
+  RetryPolicy(Duration? Function(int retryCount, Object error) delay)
+    : _delay = delay,
+      maxRetries = 0,
+      minDelay = Duration.zero,
+      maxDelay = Duration.zero;
+
+  /// Never retries.
+  static const RetryPolicy none = RetryPolicy.exponential(maxRetries: 0);
+
+  /// Retries at most this many times ([RetryPolicy.exponential]).
+  final int maxRetries;
+
+  /// The first wait ([RetryPolicy.exponential]).
+  final Duration minDelay;
+
+  /// The longest wait ([RetryPolicy.exponential]).
+  final Duration maxDelay;
+
+  final Duration? Function(int retryCount, Object error)? _delay;
+
+  /// The wait before retrying after [retryCount] retries failed with
+  /// [error], or null to give up.
+  Duration? delayFor(int retryCount, Object error) {
+    final custom = _delay;
+    if (custom != null) return custom(retryCount, error);
+    if (retryCount >= maxRetries || error is Error) return null;
+    final delay = minDelay * math.pow(2, retryCount).toInt();
+    return delay > maxDelay ? maxDelay : delay;
+  }
+}
+
+/// The options of a `query`.
+@internal
+final class QueryOptions {
+  const QueryOptions({
+    required this.staleTime,
+    required this.cacheTime,
+    required this.retry,
+    required this.refetchInterval,
+    required this.refetchOnVisible,
+    required this.refetchOnReconnect,
+  });
+
+  final Duration staleTime;
+  final Duration cacheTime;
+
+  /// Null: the container's policy (`OrvoContainer(retry:)`), else
+  /// [RetryPolicy.exponential].
+  final RetryPolicy? retry;
+  final Duration? refetchInterval;
+  final bool refetchOnVisible;
+  final bool refetchOnReconnect;
+}
+
+/// Whether the app is online. Feed it from a connectivity plugin; queries
+/// with `refetchOnReconnect` reload stale data when it turns true
+/// (ADR-0023). orvo does not depend on a plugin, so it starts as true.
+///
+/// ```dart
+/// connectivity.onConnectivityChanged.listen(
+///   (results) => container.set(online.to(!results.contains(ConnectivityResult.none))),
+/// );
+/// ```
+final StateDef<bool> online = state((ref) => true, name: 'online');
+
+/// Defines data loaded from a server, with freshness, cache time, refetch
+/// triggers, retry and invalidation (ADR-0023).
+///
+/// ```dart
+/// final todos = query(
+///   (ref) => api.todos(cancel: ref.cancelSignal),
+///   staleTime: const Duration(minutes: 1),
+/// );
+/// ```
+///
+/// - Data older than [staleTime] is stale. Stale data stays on screen and is
+///   reloaded in the background when the query is watched again, when the
+///   app becomes visible ([refetchOnVisible]) and when [online] turns true
+///   ([refetchOnReconnect]). Unwatched queries never load on a trigger.
+/// - [refetchInterval] polls while the query is watched and the app is
+///   visible.
+/// - A failed load is retried with [retry]; while retrying the value is
+///   `AsyncLoading` with `lastError` and `retryCount`. Without [retry], the
+///   container's policy applies (`OrvoContainer(retry:)`, for example
+///   [RetryPolicy.none] in tests), and without that
+///   [RetryPolicy.exponential].
+/// - A keyed query (in a `family`) that nothing watches is kept for
+///   [cacheTime] before it is released.
+/// - `ref.invalidate(query)` makes it stale and reloads it if it is watched.
+///
+/// The result is an ordinary async definition: watch it, await `.future`,
+/// refresh it, put it in a `family`, override it.
+AsyncDerivedDef<T> query<T>(
+  FutureOr<T> Function(AsyncRef ref) fetch, {
+  String? name,
+  bool sensitive = false,
+  Duration staleTime = Duration.zero,
+  Duration cacheTime = const Duration(minutes: 5),
+  RetryPolicy? retry,
+  Duration? refetchInterval,
+  bool refetchOnVisible = true,
+  bool refetchOnReconnect = true,
+}) => AsyncDerivedDef<T>._(
+  fetch,
+  name,
+  sensitive,
+  QueryOptions(
+    staleTime: staleTime,
+    cacheTime: cacheTime,
+    retry: retry,
+    refetchInterval: refetchInterval,
+    refetchOnVisible: refetchOnVisible,
+    refetchOnReconnect: refetchOnReconnect,
+  ),
+);

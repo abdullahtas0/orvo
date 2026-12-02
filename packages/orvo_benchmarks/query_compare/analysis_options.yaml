@@ -1,0 +1,4 @@
+# Standalone: not part of the workspace, so the root lints are not available.
+analyzer:
+  language:
+    strict-casts: true

@@ -22,7 +22,8 @@ A keyed node lives while something watches it: a widget, a derived value, an eff
 
 Three details make this safe:
 
-- **"After the current event", not immediately.** An async value that re-runs drops its dependencies and watches them again after an `await`. Releasing at the end of the event, not in a microtask, lets those keys survive the re-run instead of being fetched again.
+- **A re-run does not let go of its keys.** An async value that re-runs watches its keys again only after its own `await`s, which can take a request's time. Until the new run settles, it keeps what the previous run watched after an `await`, so those keys survive the re-run instead of being fetched again. (1.0 let them go during that time; 1.1 fixes it.)
+- **"After the current event", not immediately.** A key nothing watches is released at the end of the event, not in a microtask.
 - **A key that is only read is released too.** `ref.read(product(1))` in a callback creates the node and lets it go after the event. If you need a key to stay, watch it.
 - **An awaited future is honored.** If `ref.read(product(1).future)` is being awaited, the key is kept until that load completes, so the awaiting code gets its result instead of an error.
 

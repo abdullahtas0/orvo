@@ -59,10 +59,16 @@ final class AsyncIdle<T> extends AsyncValue<T> {
 /// Work in progress; [previous] is the last data, if any.
 final class AsyncLoading<T> extends AsyncValue<T> {
   /// Creates a loading state.
-  const AsyncLoading({this.previous});
+  const AsyncLoading({this.previous, this.lastError, this.retryCount = 0});
 
   /// The last data, kept while loading (INV-30).
   final AsyncData<T>? previous;
+
+  /// While a `query` is retrying: the error of the last failed attempt.
+  final Object? lastError;
+
+  /// While a `query` is retrying: how many retries have been scheduled.
+  final int retryCount;
 
   @override
   T? get valueOrNull => previous?.value;
@@ -72,13 +78,20 @@ final class AsyncLoading<T> extends AsyncValue<T> {
 
   @override
   bool operator ==(Object other) =>
-      other is AsyncLoading<T> && other.previous == previous;
+      other is AsyncLoading<T> &&
+      other.previous == previous &&
+      other.lastError == lastError &&
+      other.retryCount == retryCount;
 
   @override
-  int get hashCode => Object.hash(AsyncLoading<T>, previous);
+  int get hashCode =>
+      Object.hash(AsyncLoading<T>, previous, lastError, retryCount);
 
   @override
-  String toString() => 'AsyncLoading<$T>(previous: $previous)';
+  String toString() => retryCount == 0
+      ? 'AsyncLoading<$T>(previous: $previous)'
+      : 'AsyncLoading<$T>(previous: $previous, retry $retryCount after '
+            '$lastError)';
 }
 
 /// Data is available.

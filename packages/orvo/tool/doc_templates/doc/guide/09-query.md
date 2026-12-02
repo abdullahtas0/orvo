@@ -1,0 +1,77 @@
+# Server data with `query`
+
+Most of what an app shows comes from a server. `asyncDerived` already loads it, cancels it, shares it and keeps the old data on screen while it reloads. A server adds questions `asyncDerived` does not answer: how old may the data be before it is fetched again, what happens when the user comes back to the app, or comes back online, how often to try again after a failure, and what to reload after a write. `query` answers them.
+
+{{query_import}}
+
+{{query_basic}}
+
+A query is an ordinary async definition (`AsyncDerivedDef`). Watch it, await `todos.future`, refresh it, put it in a `family`, override it in tests, see it in DevTools. Nothing else in your code changes ([ADR-0023](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0023-query.md)).
+
+## Fresh and stale
+
+Data is **fresh** for `staleTime` after it loaded (the container's clock, so tests can move it), then **stale**. Stale data stays on screen; it is reloaded in the background when one of these happens while the query is on screen:
+
+| Trigger | Option | Default |
+|---|---|---|
+| it is watched again after nothing watched it | always | |
+| the app becomes visible | `refetchOnVisible` | on |
+| the device comes back online | `refetchOnReconnect` | on |
+| a timer, while the app is visible | `refetchInterval` | off |
+
+Fresh data never goes to the network on any trigger ([INV-36](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A query that nothing watches never goes to the network on any trigger, and polling stops while the app is hidden ([INV-37](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+The default `staleTime` is zero: data is stale at once, but it is still only reloaded on a trigger. Set it to how long your data stays true.
+
+A change in what the query watches is not a trigger, it is a different query: if `todo` watches the signed-in user and the user changes, it loads again at once, watched or not, because showing the old user's data would be wrong.
+
+## Data per key, kept for a while
+
+{{query_keyed}}
+
+A keyed query works like any `family` member, with one difference: when nothing watches a key, it is kept for `cacheTime` (default 5 minutes) instead of being released at once. Open todo 3, go back, open it again within a minute: no spinner, no request. After `cacheTime` with no watcher, it is released.
+
+If the last watcher leaves while the key is loading, the load is cancelled and the next watcher starts it again, unless someone awaits its `future`. Leaving a page stops its requests.
+
+## Trying again
+
+A failed load is retried, by default up to 3 times, 200 ms, 400 ms, then 800 ms apart (`RetryPolicy.exponential`). While retrying, the value is `AsyncLoading` with the previous data, the last error (`lastError`) and the attempt (`retryCount`), so the screen can say "reconnecting" instead of showing an error that may go away. When the last attempt fails, the value is `AsyncError` ([INV-38](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+Programming errors (subclasses of `Error`, such as a `TypeError` in your parsing) are not retried: trying again would fail the same way. A cancelled load is not retried either.
+
+{{query_polling}}
+
+`RetryPolicy((retryCount, error) => ...)` decides per error: return the wait before the next attempt, or null to stop. `RetryPolicy.none` turns retries off.
+
+## After a write: `invalidate`
+
+{{query_invalidate}}
+
+`ref.invalidate(query)` marks a query stale. If it is on screen it reloads now; otherwise on its next watch. `ref.invalidate(todo)`, with the family itself, does that for every key, and keys reloaded together recompute what depends on all of them once.
+
+## Online and offline
+
+orvo does not depend on a connectivity plugin. It has a definition, `online`, that starts as true; feed it from the plugin you use:
+
+{{query_online}}
+
+When `online` turns from false to true, stale queries that are on screen reload.
+
+## Testing
+
+Tests usually want a failure to show at once. Turn retries off for the whole container; queries that set their own `retry` keep it:
+
+{{query_test}}
+
+`OrvoScope(retry: RetryPolicy.none, ...)` does the same in widget tests. Freshness follows the container's `clock`, so a `FakeClock` (or `fake_async` with `clock: () => start.add(async.elapsed)`) moves it without waiting.
+
+## Compared with the alternatives
+
+The same six scenarios run against riverpod 3.5.0, cached_query 3.7.1 and fquery_core 3.1.0 ([results, with sources](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/benchmark/RESULTS.md)):
+
+- riverpod has no stale time ([#1664](https://github.com/rrousselGit/riverpod/issues/1664)) and no reconnect trigger ([#1038](https://github.com/rrousselGit/riverpod/issues/1038)).
+- fquery has no visible or reconnect trigger.
+- cached_query has both, and keeps retrying after the last listener left.
+- cached_query and fquery compute freshness with `DateTime.now()`, so tests cannot move it with a fake clock.
+
+Next: [Recipes](08-recipes.md).

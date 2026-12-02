@@ -58,12 +58,17 @@ final class OrvoContainer implements Ref {
   /// [overrides] replace definitions in this container only. [scheduler]
   /// decides when effects and widget invalidations run; Flutter apps use
   /// the frame-aware scheduler that `OrvoScope` installs.
+  ///
+  /// `retry` is the retry policy of queries that do not set their own
+  /// (ADR-0023); `RetryPolicy.none` turns retries off, for example in
+  /// tests.
   OrvoContainer({
     List<Override> overrides = const [],
     FlushScheduler scheduler = const SyncScheduler(),
     GraphObserver? observer,
     ValueDescriber describeValue = describeTypeOnly,
     DateTime Function()? clock,
+    this._retry,
   }) : clock = clock ?? DateTime.now,
        graph = Graph(
          scheduler: scheduler,
@@ -74,7 +79,9 @@ final class OrvoContainer implements Ref {
        _familyOverrides = {
          for (final o in overrides) ?o.family: o.familyReplacement!,
        } {
-    graph.onUnobserved = _onUnobserved;
+    graph
+      ..onUnobserved = _onUnobserved
+      ..onObserved = _onObserved;
   }
 
   /// The graph holding this container's nodes. Internal: the graph is not
@@ -84,6 +91,9 @@ final class OrvoContainer implements Ref {
 
   /// The time source for [AsyncData.updatedAt]; replaceable in tests.
   final DateTime Function() clock;
+
+  /// The retry policy of queries that do not set their own (ADR-0023).
+  final RetryPolicy? _retry;
 
   final Map<NodeDef<Object?>, _AsyncRunner<Object?>> _asyncRunners =
       Map.identity();
@@ -105,6 +115,19 @@ final class OrvoContainer implements Ref {
   final Map<Node<Object?>, _Key> _memberNodes = Map.identity();
   final Set<_Key> _releaseCandidates = {};
   Timer? _releaseTimer;
+
+  /// Queries that lost their last watcher, checked on [_unwatchedTimer].
+  final Set<_AsyncRunner<Object?>> _unwatchedCandidates = Set.identity();
+  Timer? _unwatchedTimer;
+
+  // Queries (ADR-0023).
+  final Set<_AsyncRunner<Object?>> _queries = Set.identity();
+  final Map<Node<Object?>, _AsyncRunner<Object?>> _queryOfNode = Map.identity();
+  LifecycleHook? _queriesVisible;
+  LifecycleHook? _queriesHidden;
+  void Function()? _stopOnline;
+  final Map<_Key, Timer> _cacheTimers = {};
+  final Set<_Key> _cacheExpired = {};
   final Map<NodeDef<Object?>, Node<Object?>> _nodes = Map.identity();
   // A set: stopping a listener removes it in O(1) (a list made stopping
   // 10k listeners quadratic; keyed_async benchmark).
@@ -143,7 +166,19 @@ final class OrvoContainer implements Ref {
     if (_disposed) throw StateError('OrvoContainer used after dispose');
     // Created with the definition's own value type (not the call site's T,
     // which may be a supertype such as num for an int state).
-    final node = _create(def);
+    // A definition read while its own node is being created (its initial
+    // value, or the synchronous part of its first run, reads itself) would
+    // otherwise get a second node, orphaned but still running.
+    if (!_creating.add(def)) {
+      final label = def.name ?? def.runtimeType.toString();
+      throw CycleError([label, label]);
+    }
+    final Node<Object?> node;
+    try {
+      node = _create(def);
+    } finally {
+      _creating.remove(def);
+    }
     _nodes[def] = node;
     if (member != null) {
       _memberNodes[node] = member;
@@ -176,8 +211,101 @@ final class OrvoContainer implements Ref {
   }
 
   void _onUnobserved(Node<Object?> node) {
+    final query = _queryOfNode[node];
+    if (query != null && !query.watched) _scheduleUnwatched(query);
     final key = _memberNodes[node];
     if (key != null) _scheduleRelease(key);
+  }
+
+  void _onObserved(Node<Object?> node) {
+    final key = _memberNodes[node];
+    if (key != null) {
+      // Watched again within its cache time: keep it.
+      _cacheTimers.remove(key)?.cancel();
+      _cacheExpired.remove(key);
+    }
+    _queryOfNode[node]?.onWatched();
+  }
+
+  void _registerQuery(_AsyncRunner<Object?> query) {
+    _queries.add(query);
+    _queryOfNode[query.state] = query;
+    _queryOfNode[query.future] = query;
+    _queriesVisible ??= lifecycle.on(
+      LifecycleTransition.visible,
+      () => batch(() {
+        for (final q in List.of(_queries)) {
+          if (q.options!.refetchOnVisible && q.watched && q.shouldRefetch) {
+            q.refresh();
+          } else {
+            q.schedulePoll();
+          }
+        }
+      }),
+    );
+    _queriesHidden ??= lifecycle.on(LifecycleTransition.hidden, () {
+      for (final q in _queries) {
+        q.stopPolling();
+      }
+    });
+    if (query.options!.refetchOnReconnect && _stopOnline == null) {
+      _stopOnline = listen<bool>(online, (previous, next) {
+        if (previous != false || !next) return;
+        // Listeners run inside the write's flush: the reloads already
+        // land together.
+        for (final q in List.of(_queries)) {
+          if (q.options!.refetchOnReconnect) q.refetchIfStale();
+        }
+      });
+    }
+  }
+
+  void _unregisterQuery(_AsyncRunner<Object?> query) {
+    _queries.remove(query);
+    _queryOfNode
+      ..remove(query.state)
+      ..remove(query.future);
+  }
+
+  /// Makes [target] stale: a query (async definition), a key of a family,
+  /// or a whole family (ADR-0023).
+  void _invalidate(Object target) {
+    switch (target) {
+      case AsyncDerivedDef<Object?>():
+        final def = _canonical(target) as AsyncDerivedDef<Object?>;
+        _asyncRunners[def]?.invalidate();
+      case Family<Object?, NodeDef<Object?>>():
+        // Together: what depends on several keys runs once.
+        batch(() {
+          for (final entry in List.of(_members.entries)) {
+            if (identical(entry.key.family, target)) {
+              _asyncRunners[entry.value]?.invalidate();
+            }
+          }
+        });
+      default:
+        throw ArgumentError.value(
+          target,
+          'target',
+          'invalidate takes an async definition (query) or a family',
+        );
+    }
+  }
+
+  /// Checks [query] after the current event, like a keyed release: an async
+  /// dependent that re-runs drops its dependencies and watches them again
+  /// after its awaits, which are microtasks.
+  void _scheduleUnwatched(_AsyncRunner<Object?> query) {
+    if (_disposed) return;
+    _unwatchedCandidates.add(query);
+    _unwatchedTimer ??= Timer(Duration.zero, () {
+      _unwatchedTimer = null;
+      final candidates = List.of(_unwatchedCandidates);
+      _unwatchedCandidates.clear();
+      for (final q in candidates) {
+        if (!q.watched) q.onUnwatched();
+      }
+    });
   }
 
   void _scheduleRelease(_Key key) {
@@ -208,6 +336,17 @@ final class OrvoContainer implements Ref {
         if (_disposed) return;
         final def = _members[key];
         if (def == null || _isWatched(def)) continue;
+        // A keyed query is kept for its cache time first (ADR-0023).
+        if (def case AsyncDerivedDef(queryOptions: final options?)
+            when options.cacheTime > Duration.zero &&
+                !_cacheExpired.remove(key)) {
+          _cacheTimers[key] ??= Timer(options.cacheTime, () {
+            _cacheTimers.remove(key);
+            _cacheExpired.add(key);
+            _scheduleRelease(key);
+          });
+          continue;
+        }
         final runner = _asyncRunners[def];
         if (runner != null && runner.awaited) {
           // Someone awaits this load's future: release after it (INV-32).
@@ -238,6 +377,9 @@ final class OrvoContainer implements Ref {
     }
   }
 
+  /// Definitions whose node is being created right now.
+  final Set<NodeDef<Object?>> _creating = Set.identity();
+
   Node<Object?> _create(NodeDef<Object?> def) =>
       def.accept(_NodeFactory(this, _overrides[def]));
 
@@ -247,10 +389,11 @@ final class OrvoContainer implements Ref {
   @override
   T read<T>(NodeDef<T> def) {
     final node = nodeOf(def);
-    // Reading (not watching) a keyed future: the caller may await it, and a
-    // read leaves no trace to tell when it stops, so the key is kept until
-    // this load ends (INV-34). A watcher is followed instead.
-    if (def is AsyncFutureDef && memberOf(def) != null) {
+    // Reading (not watching) a future: the caller may await it, and a read
+    // leaves no trace to tell when it stops, so a keyed node is kept, and a
+    // query's load is not cancelled, until this load ends (INV-34,
+    // ADR-0023). A watcher is followed instead.
+    if (def is AsyncFutureDef) {
       _asyncRunners[_canonical((def as AsyncFutureDef<Object?>).source)]
           ?.markFutureRead();
     }
@@ -339,6 +482,15 @@ final class OrvoContainer implements Ref {
     // timers when the tree is disposed).
     _releaseTimer?.cancel();
     _releaseTimer = null;
+    _unwatchedTimer?.cancel();
+    _unwatchedTimer = null;
+    _unwatchedCandidates.clear();
+    for (final timer in _cacheTimers.values) {
+      timer.cancel();
+    }
+    _cacheTimers.clear();
+    _queriesVisible?.cancel();
+    _queriesHidden?.cancel();
     for (final listener in _listeners) {
       listener.dispose();
     }
@@ -381,7 +533,8 @@ final class _AsyncRunner<T> {
         0,
         label: 'refresh(${def.name ?? 'node'})',
       ),
-      _label = def.name ?? 'node' {
+      _label = def.name ?? 'node',
+      options = def.queryOptions {
     final period = _period = _newPeriod();
     future = container.graph.source<Future<T>>(
       period.future,
@@ -396,6 +549,120 @@ final class _AsyncRunner<T> {
     container.graph
       ..maintain(state, _effect)
       ..maintain(future, _effect);
+    if (options != null) container._registerQuery(this);
+  }
+
+  /// The query behavior (ADR-0023), or null for a plain async definition.
+  final QueryOptions? options;
+  int _retryCount = 0;
+  Object? _lastError;
+  bool _isRetry = false;
+
+  /// A load was cancelled because nothing watched it any more: the next
+  /// watcher starts it again.
+  bool _interrupted = false;
+
+  /// What the current run watched after an await. A new run drops these
+  /// dependencies and usually watches them again only after its own
+  /// awaits, so [_retainer] keeps them watched until a run settles:
+  /// otherwise a query or a keyed node read that way would look unwatched
+  /// in between and be cancelled or released (found by the dogfood app:
+  /// refreshing the feed restarted every item).
+  Set<Node<Object?>> _lateDeps = Set.identity();
+  WatcherNode? _retainer;
+
+  void _retainLateDeps() {
+    if (_lateDeps.isEmpty) return;
+    final retainer = _retainer ??= container.graph.watcher(
+      _noop,
+      label: '$_label (previous run)',
+    );
+    for (final node in _lateDeps) {
+      retainer.extend(node);
+    }
+    _lateDeps = Set.identity();
+  }
+
+  void _releaseRetained() {
+    final retainer = _retainer;
+    if (retainer == null) return;
+    _retainer = null;
+    retainer.dispose();
+  }
+
+  static void _noop() {}
+  bool _invalidated = false;
+  Timer? _retryTimer;
+  Timer? _pollTimer;
+
+  /// Whether anything watches this value or its future.
+  bool get watched => state.observerCount > 0 || future.observerCount > 0;
+
+  /// Whether a trigger should reload it: not loading, and invalidated,
+  /// failed, or older than its stale time.
+  bool get shouldRefetch {
+    final value = state.peek();
+    if (value is AsyncLoading<T>) return false;
+    if (_invalidated || _interrupted) return true;
+    if (value case AsyncData<T>(:final updatedAt)) {
+      return container.clock().difference(updatedAt) >= options!.staleTime;
+    }
+    return true;
+  }
+
+  /// Watched again after nothing watched it.
+  void onWatched() {
+    if (shouldRefetch) {
+      refresh();
+    } else {
+      schedulePoll();
+    }
+  }
+
+  /// A trigger (visible, online): reload if watched and stale.
+  void refetchIfStale() {
+    if (watched && shouldRefetch) refresh();
+  }
+
+  void invalidate() {
+    _invalidated = true;
+    if (watched) refresh();
+  }
+
+  void schedulePoll() {
+    stopPolling();
+    final interval = options?.refetchInterval;
+    if (interval == null || _disposed || !watched) return;
+    if (!container.lifecycle.state.peek().visible) return;
+    _pollTimer = Timer(interval, () {
+      _pollTimer = null;
+      if (watched && container.lifecycle.state.peek().visible) refresh();
+    });
+  }
+
+  /// Nothing watches it any more. A load in progress, or a retry waiting,
+  /// is cancelled unless someone awaits its future, and the previous value
+  /// comes back; the next watcher starts the load again (INV-37). Found by
+  /// the property test: a retry used to call the backend after the last
+  /// watcher had left.
+  void onUnwatched() {
+    if (_disposed) return;
+    stopPolling();
+    final value = state.peek();
+    if (value is! AsyncLoading<T> || awaited) return;
+    _generation++; // the cancelled run's result is ignored
+    _signal?.cancel();
+    _signal = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _interrupted = true;
+    _releaseRetained();
+    state.value = value.previous ?? AsyncIdle<T>();
+  }
+
+  void stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
   }
 
   final OrvoContainer container;
@@ -446,7 +713,22 @@ final class _AsyncRunner<T> {
       AsyncError<T>(:final previous) => previous,
       AsyncIdle<T>() => null,
     };
-    state.value = AsyncLoading<T>(previous: previous);
+    final isRetry = _isRetry;
+    _isRetry = false;
+    _interrupted = false;
+    if (!isRetry) {
+      _retryCount = 0;
+      _lastError = null;
+    }
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    stopPolling();
+    _retainLateDeps();
+    state.value = AsyncLoading<T>(
+      previous: previous,
+      lastError: isRetry ? _lastError : null,
+      retryCount: isRetry ? _retryCount : 0,
+    );
     if (_period == null) {
       final period = _period = _newPeriod();
       future.value = period.future;
@@ -465,13 +747,46 @@ final class _AsyncRunner<T> {
     result.then(
       (value) {
         if (!ref.isCurrent) return;
+        _invalidated = false;
         _write(context, AsyncData<T>(value, updatedAt: container.clock()));
         _settle()?.complete(value);
+        _releaseRetained();
+        if (options != null) schedulePoll();
       },
       onError: (Object error, StackTrace stackTrace) {
         if (!ref.isCurrent) return;
+        final delay = options == null
+            ? null
+            : (options!.retry ??
+                      container._retry ??
+                      const RetryPolicy.exponential())
+                  .delayFor(_retryCount, error);
+        if (delay != null) {
+          // Retry (ADR-0023): stay loading, keep the period's future open.
+          final next = _retryCount + 1;
+          _lastError = error;
+          _write(
+            context,
+            AsyncLoading<T>(
+              previous: previous,
+              lastError: error,
+              retryCount: next,
+            ),
+          );
+          _releaseRetained();
+          _retryTimer = Timer(delay, () {
+            _retryTimer = null;
+            if (_disposed) return;
+            _retryCount = next;
+            _isRetry = true;
+            refresh();
+          });
+          return;
+        }
         _write(context, AsyncError<T>(error, stackTrace, previous: previous));
         _settle()?.completeError(error, stackTrace);
+        _releaseRetained();
+        if (options != null) schedulePoll();
       },
     );
   }
@@ -509,6 +824,10 @@ final class _AsyncRunner<T> {
     _disposed = true;
     _generation++;
     _signal?.cancel();
+    _retryTimer?.cancel();
+    stopPolling();
+    _releaseRetained();
+    if (options != null) container._unregisterQuery(this);
     _settle()?.completeError(DisposedNodeError(_label));
     _effect.dispose();
     _refreshToken.dispose();
@@ -537,7 +856,10 @@ final class _AsyncRefImpl implements AsyncRef {
     // Before the first await: the effect is running and tracks this read.
     if (_runner._inRun) return node.value;
     // After an await: still a dependency of this run, if it is current.
-    if (isCurrent) _runner._effect.extend(node);
+    if (isCurrent) {
+      _runner._effect.extend(node);
+      _runner._lateDeps.add(node);
+    }
     return node.peek();
   }
 
@@ -848,4 +1170,12 @@ final class _ActionRefImpl implements ActionRef {
   @override
   Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument) =>
       container.runOrThrow(action, argument);
+}
+
+/// Invalidation for queries (ADR-0023); exported from `package:orvo/query.dart`.
+extension QueryInvalidation on Ref {
+  /// Makes [target] stale: an async definition (usually a `query`), one key
+  /// of a family (`item(42)`), or a whole family (`item`). A watched query
+  /// reloads at once; an unwatched one reloads when it is watched again.
+  void invalidate(Object target) => container._invalidate(target);
 }

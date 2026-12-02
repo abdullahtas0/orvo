@@ -8,140 +8,140 @@
   "results": {
     "Diamond (10 middles), 100k write+read": {
       "orvo (sync)": {
-        "median_us": 57964,
-        "min_us": 56610,
-        "max_us": 59023
+        "median_us": 59292,
+        "min_us": 57218,
+        "max_us": 59795
       },
       "orvo (microtask)": {
-        "median_us": 58099,
-        "min_us": 56478,
-        "max_us": 61487
+        "median_us": 57231,
+        "min_us": 56742,
+        "max_us": 57442
       },
       "preact_signals 7.0.0": {
-        "median_us": 57935,
-        "min_us": 57779,
-        "max_us": 58173
+        "median_us": 58303,
+        "min_us": 57852,
+        "max_us": 62879
       },
       "riverpod 3.5.0": {
-        "median_us": 1331822,
-        "min_us": 1295141,
-        "max_us": 1387048
+        "median_us": 1325354,
+        "min_us": 1290587,
+        "max_us": 1348995
       },
       "mobx 2.7.0": {
-        "median_us": 160943,
-        "min_us": 160533,
-        "max_us": 162790
+        "median_us": 160814,
+        "min_us": 160345,
+        "max_us": 161287
       }
     },
     "Chain of 1000, 2k write+read": {
       "orvo (sync)": {
-        "median_us": 105790,
-        "min_us": 103795,
-        "max_us": 107431
+        "median_us": 104370,
+        "min_us": 100622,
+        "max_us": 113454
       },
       "orvo (microtask)": {
-        "median_us": 110781,
-        "min_us": 101793,
-        "max_us": 114040
+        "median_us": 105741,
+        "min_us": 103035,
+        "max_us": 107168
       },
       "preact_signals 7.0.0": {
-        "median_us": 106888,
-        "min_us": 105509,
-        "max_us": 110490
+        "median_us": 107389,
+        "min_us": 105868,
+        "max_us": 111075
       },
       "riverpod 3.5.0": {
-        "median_us": 2672250,
-        "min_us": 2570350,
-        "max_us": 2688680
+        "median_us": 2696240,
+        "min_us": 2634695,
+        "max_us": 2732721
       },
       "mobx 2.7.0": {
-        "median_us": 343728,
-        "min_us": 343084,
-        "max_us": 346123
+        "median_us": 344880,
+        "min_us": 344091,
+        "max_us": 357872
       }
     },
     "Create + read 10k sources and 10k derived": {
       "orvo (sync)": {
-        "median_us": 1306,
-        "min_us": 1295,
-        "max_us": 2318
+        "median_us": 1312,
+        "min_us": 1303,
+        "max_us": 2479
       },
       "orvo (microtask)": {
-        "median_us": 1330,
-        "min_us": 1301,
-        "max_us": 2325
+        "median_us": 1320,
+        "min_us": 1306,
+        "max_us": 2364
       },
       "preact_signals 7.0.0": {
-        "median_us": 971,
-        "min_us": 961,
-        "max_us": 1748
+        "median_us": 966,
+        "min_us": 964,
+        "max_us": 1654
       },
       "riverpod 3.5.0": {
-        "median_us": 53126,
-        "min_us": 51322,
-        "max_us": 56270
+        "median_us": 55402,
+        "min_us": 48839,
+        "max_us": 59029
       },
       "mobx 2.7.0": {
-        "median_us": 6244,
-        "min_us": 4759,
-        "max_us": 13892
+        "median_us": 6303,
+        "min_us": 4670,
+        "max_us": 14446
       }
     },
     "10k writes in one turn, 100 listeners": {
       "orvo (sync)": {
-        "median_us": 45404,
-        "min_us": 43400,
-        "max_us": 46095,
+        "median_us": 43729,
+        "min_us": 43302,
+        "max_us": 49695,
         "listener_calls": 1000000
       },
       "orvo (microtask)": {
-        "median_us": 171,
-        "min_us": 169,
-        "max_us": 180,
+        "median_us": 169,
+        "min_us": 168,
+        "max_us": 171,
         "listener_calls": 100
       },
       "preact_signals 7.0.0": {
-        "median_us": 33032,
-        "min_us": 32894,
-        "max_us": 33327,
+        "median_us": 33089,
+        "min_us": 32922,
+        "max_us": 33202,
         "listener_calls": 1000000
       },
       "riverpod 3.5.0": {
-        "median_us": 5832,
-        "min_us": 5764,
-        "max_us": 6084,
+        "median_us": 6355,
+        "min_us": 5982,
+        "max_us": 6824,
         "listener_calls": 100
       },
       "mobx 2.7.0": {
-        "median_us": 587724,
-        "min_us": 586469,
-        "max_us": 591847,
+        "median_us": 593913,
+        "min_us": 589757,
+        "max_us": 601002,
         "listener_calls": 1000000
       }
     },
     "10k writes in a batch, 100 listeners": {
       "orvo (sync)": {
-        "median_us": 180,
-        "min_us": 175,
-        "max_us": 1317,
+        "median_us": 198,
+        "min_us": 198,
+        "max_us": 204,
         "listener_calls": 100
       },
       "orvo (microtask)": {
-        "median_us": 178,
-        "min_us": 175,
-        "max_us": 190,
+        "median_us": 199,
+        "min_us": 198,
+        "max_us": 206,
         "listener_calls": 100
       },
       "preact_signals 7.0.0": {
-        "median_us": 205,
-        "min_us": 199,
-        "max_us": 207,
+        "median_us": 228,
+        "min_us": 226,
+        "max_us": 229,
         "listener_calls": 100
       },
       "mobx 2.7.0": {
-        "median_us": 1212,
-        "min_us": 1199,
-        "max_us": 1351,
+        "median_us": 1362,
+        "min_us": 1261,
+        "max_us": 1620,
         "listener_calls": 100
       }
     }
