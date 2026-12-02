@@ -38,6 +38,34 @@ Web'de üç derleyici var. Hiçbir tek komut üçünü birden kapsamıyor:
   `--dart-define` `flutter test` altında VM, DDC ve dart2wasm'da çalışır (`Platform.environment` ise `dart:io` ister).
 - **Sınırlama:** `dart test` `--dart-define` desteklemiyor (`package:test`'te derleyiciye argüman geçirme yolu yok). dart2js ve dart2wasm koşuları bu yüzden varsayılan tohum sayısını kullanır. Derin tarama VM'de yapılır: `flutter test test/core --dart-define=ORVO_RUNS=5000`.
 
+### Değişmez başına property testleri (02.12.2026)
+
+| Değişmez | Property testi | Ne üretiliyor |
+|---|---|---|
+| INV-01, 02, 03, 21 | `test/core/graph_property_test.dart`, `test/api/api_property_test.dart` | Rastgele graf ve yazma betiği, kâhinle karşılaştırma |
+| INV-04 | `test/core/invariant_property_test.dart` | Çalışma anında kapanan, rastgele uzunlukta döngü |
+| INV-05 | aynı dosya | Rastgele eşitlik (mod n) ve yazma dizisi |
+| INV-10..13 (çekirdek) | aynı dosya | Rastgele effect'ler, rastgele hata fırlatanlar, elle çalıştırılan flush'lar |
+| INV-10, 11 (widget) | `test/flutter/build_property_test.dart` | Build sırasında yazan rastgele widget ağaçları (40 tohum) |
+| INV-20 | `test/core/invariant_property_test.dart` | Dispose sonrası rastgele işlemler |
+| INV-22, 30, 31, 32 | `test/api/async_property_test.dart` | Rastgele sırada biten çalışmalar, veri ya da hata, Future okumaları |
+| INV-23, 24 | `test/core/invariant_property_test.dart` | Rastgele ham yaşam döngüsü dizileri (atlamalı, sırasız) |
+| INV-33, 34 | `test/api/async_property_test.dart` | Rastgele anahtarlarla izleme, bırakma, okuma |
+| INV-50, 51 | `test/core/invariant_property_test.dart` | Rastgele hassas node'lar; olaylarda ve snapshot'ta sızıntı yok |
+
+- **Property'si olmayanlar:** INV-40, 41 ve 42 yapısal kurallar. `test/architecture_test.dart` her dosyayı eksiksiz tarıyor, rastgele girdiye gerek yok. INV-43 bir süreç kuralı: aynı test seti CI'da VM, dart2js ve dart2wasm'da koşuyor.
+- **Mutasyonlar:** her yeni property testi, ilgili kural bozulunca başarısız oluyor. Denenen mutasyonlar:
+  - flush ilk hatada duruyor;
+  - türetilmiş node eşitliğe bakmıyor;
+  - `suspended`, `hidden`'dan önce geliyor;
+  - eski async sonuçlar uygulanıyor;
+  - hata önceki veriyi atıyor;
+  - anahtarlı node bırakılmıyor;
+  - zamanlayıcı build sırasında flush ediyor;
+  - hassas değer gizlenmiyor.
+- **Bulunan hata:** INV-20 property testi, dispose edilmiş bir container'da `run`'ın, "asla fırlatmaz" sözleşmesine rağmen `StateError` fırlattığını buldu. Düzeltildi: `run` `null` ile, `runOrThrow` `ActionCancelled(disposed)` ile tamamlanıyor.
+- **Derin tarama:** `flutter test test/core test/api --dart-define=ORVO_RUNS=2000` 02.12.2026'da geçti; async testleri bu ayarla 1500 ve 500 tohum koşuyor.
+
 ## İsimlendirme
 
 Bir değişmezi doğrulayan testin adı değişmez kimliğiyle başlar: `INV-01: ...`. Böylece hangi kuralın hangi testle korunduğu aranabilir (`grep -rn "INV-01" packages/orvo/test`).

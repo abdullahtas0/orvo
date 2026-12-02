@@ -256,11 +256,20 @@ final class OrvoContainer implements Ref {
   }
 
   @override
-  Future<T?> run<A, T>(ActionDef<A, T> action, A argument) =>
-      _runnerOf(action).start(argument).then((outcome) => outcome.value);
+  Future<T?> run<A, T>(ActionDef<A, T> action, A argument) {
+    // Never throws (see Ref.run), also after dispose: a tap that lands while
+    // the scope is going away must not crash (INV-20).
+    if (_disposed) return Future<T?>.value();
+    return _runnerOf(action).start(argument).then((outcome) => outcome.value);
+  }
 
   @override
   Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument) {
+    if (_disposed) {
+      return Future<T>.error(
+        ActionCancelled(action.toString(), ActionCancelReason.disposed),
+      );
+    }
     final runner = _runnerOf(action);
     return runner
         .start(argument)
