@@ -478,3 +478,46 @@ Before the query-path work, re-watching was 2.5× slower than riverpod (8.9 ms).
 - **No rebuilds:** `Family.call` reuses the definition built for a recent key instead of running the builder again.
 
 **What the README shows.** The README and pub.dev summary compare orvo with preact_signals, MobX and riverpod, as before. alien_signals is measured and reported here and in the suite's results, but is not in the README summary until orvo is ahead of it (decision of 2026-12-02, plan-1x 1.2). No README text claims orvo is the fastest.
+
+## Round 7 (2026-12-03): core v3 (ADR-0025), dependency links
+
+**What changed:** each dependency is one link object in two doubly linked lists (the dependent's dependencies, the dependency's dependents), instead of parallel lists of nodes and versions. The goal was to undo what core v2 cost in memory, the chain and creation (round 6).
+
+**Rivals.** From this round on, the comparisons that matter are riverpod, bloc, mobx and provider (decision of 2026-12-03, plan-1x). alien_signals and the other signals libraries stay in the tables as measured, but orvo no longer aims to beat them. bloc and provider are not in the timing benchmarks yet: their update models (streams; the widget tree) need a Flutter benchmark, so no timing claim is made against them.
+
+**Environment:** Apple M1 (8 cores), macOS 27.0.1, Dart 3.14.0, AOT, load average 2.
+
+**Community suite**, 3 rounds, total of the 35 medians:
+
+| Rank | Library | Total | Round 6 |
+|---|---|---|---|
+| 1 | alien_signals 2.5.0 | 2.36 s | 2.47 s |
+| 2 | **orvo, core graph** | **2.67 s** | 2.89 s |
+| 3 | state_beacon_core 3.1.5 | 2.94 s | 3.07 s |
+| 4 | solidart 2.8.6 | 3.67 s | 3.74 s |
+| 5 | **orvo, public API** | **3.79 s** | 4.31 s |
+| 6 | mobx 2.7.0 | 7.81 s | 7.94 s |
+| 7 | signals_core 7.0.0 | 8.69 s | 9.50 s |
+| 8 | preact_signals 7.0.0 | 8.88 s | 9.22 s |
+
+All 35 tests pass for every library. The other libraries also moved by 1–9% between the two days, so compare orvo with them within one round, not across rounds: the core went from 1.17× to 1.14× alien_signals' time, the public API from 1.74× to 1.61×. Against mobx, the core is 2.9× faster and the public API 2.1×.
+
+**Our own benchmarks** (compare.dart, 7 rounds):
+
+| Workload | orvo (sync) | Round 6 | preact_signals 7.0.0 | alien_signals 2.5.0 | riverpod 3.5.0 | mobx 2.7.0 |
+|---|---|---|---|---|---|---|
+| Diamond (10 middles), 100k write+read | **43.6 ms** ±8% | 45.4 ms | 59.9 ms ±7% | 52.2 ms ±2% | 1328.7 ms ±3% | 163.0 ms ±9% |
+| Chain of 1000, 2k write+read | 118.9 ms ±38% | 130.8 ms | 131.4 ms ±15% | **86.1 ms** ±9% | 2624.2 ms ±9% | 337.5 ms ±0% |
+| Create + read 10k sources and 10k derived | 1096 µs ±200% | 1534 µs | 963 µs ±34% | **835 µs** ±140% | 55.5 ms ±24% | 5569 µs ±115% |
+| 10k writes in one turn, 100 listeners | 25.4 ms ±3% | 33.9 ms | 33.1 ms ±2% | **22.2 ms** ±0% | 6166 µs ±10% (100 calls) | 595.2 ms ±4% |
+| 10k writes in a batch, 100 listeners | 112 µs ±2% | 128 µs | 205 µs ±1% | **101 µs** ±1% | n/a | 1206 µs ±16% |
+
+The chain and creation rows have a wide spread (±38%, ±200%); their direction matches three earlier quick runs (chain 113–119 ms, creation 1.1–1.2 ms).
+
+Peak memory per node (20k nodes, 3 runs, baseline subtracted): orvo 376 bytes (round 6: 481), preact_signals 310, alien_signals 261, mobx 756, riverpod 3754.
+
+**Keyed and async workloads** (keyed_async.dart; round 4 values in brackets): watch 10k keys 9.8 ms (15.9), write their input 1.4 ms (1.7), stop watching until released 3.0 ms (6.4), async chain of 3 5.7 ms (5.8). riverpod: 21.3 ms, 329 ms, 157 ms, 12.4 ms.
+
+**Query workloads** (query_bench, `--guard` passes): cache hit 3.65 ms (riverpod 5.70), 1000 watchers of one key 4.63 ms (riverpod 3.25; both spreads ±27–72%), invalidate 1000 keys 1.16 ms (riverpod 4.37).
+
+**Against riverpod and mobx**, the libraries in the timing benchmarks that orvo competes with: orvo is ahead in every row of compare.dart except "10k writes in one turn", where riverpod notifies a listener once per turn (100 calls) and orvo's sync scheduler notifies on every write (1,000,000 calls); orvo's microtask scheduler does the same work as riverpod in 106 µs. In the community suite riverpod is not included (the suite has no adapter for it).

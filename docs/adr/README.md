@@ -51,3 +51,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0022](0022-1.0-api-dondurma.md) | 1.0 öncesi API dondurma kararları | Kabul |
 | [0023](0023-query.md) | `query`: tazelik, cache süresi, tazeleme tetikleyicileri, retry, invalidation | Kabul |
 | [0024](0024-cekirdek-v2-hassas-isaretleme.md) | Çekirdek v2: okunan her türetilmiş node bağlı kalır, canlılık ayrı sayılır | Kabul |
+| [0025](0025-cekirdek-v3-baglanti-nesneleri.md) | Çekirdek v3: bağımlılıklar liste yerine bağlantı nesneleriyle tutulur | Kabul |
