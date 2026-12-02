@@ -45,7 +45,7 @@ Etki ölçeği şöyle:
   - `orvo.dart` `FrameAwareScheduler`'ı dışa açıyor.
 - **Testler:** `test/api/public_schedulers_test.dart` ve `test/flutter/external_container_test.dart`. Export kaldırılınca derlenmiyor, bu mutasyonla doğrulandı.
 
-### D2: Bir async node başka bir async node'u bekleyemiyor (yüksek), AÇIK
+### D2: Bir async node başka bir async node'u bekleyemiyor (yüksek), ÇÖZÜLDÜ
 
 Akıştaki hikâyeler iki adımlı: önce id listesi, sonra o sayfadaki öğeler. Doğal tasarım `feedIds` ve `feedStories` adında iki `asyncDerived`. Ancak `AsyncRef.watch(feedIds)` bir `AsyncValue` döndürüyor ve onun verisini beklemenin yolu yok. Riverpod'da bunun karşılığı `ref.watch(provider.future)` (`riverpod@3.5.0:lib/src/core/modifiers/future.dart:108`).
 
@@ -53,7 +53,11 @@ Akıştaki hikâyeler iki adımlı: önce id listesi, sonra o sayfadaki öğeler
   - Tazelemede önbelleği elle temizlemek gerekiyor (`refreshFeed`).
   - Paylaşılan istekler iptal edilemiyor: istekleri birden çok tüketici kullandığı için `CancelSignal`'e bağlanamıyorlar.
   - Id listesi ayrı bir node olmadığından DevTools'ta id listesinin hikâyelere bağımlılığı görünmüyor.
-- **Karar:** 1.0'dan önce bir ADR ile çözülecek (ADR-0020). Gerekçe: iki aşamalı veri yükleme gerçek uygulamaların çoğunda var.
+- **Çözüm:** [ADR-0020](adr/0020-async-node-beklemek.md), `def.future`. Uygulamada artık `feedIds` ve `feedStories` iki ayrı node ve hikâyeler `await ref.watch(feedIds.future)` ile id'leri bekliyor. Uygulamadaki değişiklik şöyle:
+  - id önbelleği silindi;
+  - id isteği akış değişince iptal ediliyor;
+  - tazeleme `refresh(feedIds)` ile yapılıyor;
+  - `RefreshIndicator` elle `Completer` kurmak yerine `await ref.read(feedStories.future)` kullanıyor.
 
 ### D3: Anahtarlı node yok, yani family yok (yüksek), AÇIK
 
@@ -79,6 +83,13 @@ Saklama ve "geri dönüşte tazele" kancaları `bindAppServices(container)` ile 
 
 Bir `asyncDerived` ilk okunduğunda başlıyor. Okunmadan beklenen bir testte veri hiç gelmiyor (ilk durum testlerimiz bu yüzden kırıldı). Bu riverpod ile aynı davranış ve doğru bir varsayılan. Karar: değişiklik yok. Davranışı dartdoc'ta açıkça yazmak gerekiyor.
 
+### D7: Bir değişiklikten hemen sonra async okuma eski sonucu veriyordu (yüksek), ÇÖZÜLDÜ
+
+D2'nin çözümü sırasında bulundu. `refresh(x)` ya da bir bağımlılığın değişmesinden hemen sonra `read(x)` yükleme durumunu değil önceki veriyi döndürüyordu. Sebebi, Flutter'da async çalışmayı başlatan effect'in microtask'e ertelenmesi. Örneğin `set(query)` sonrası `read(results)` hâlâ eski sorgunun sonucunu gösteriyordu.
+
+- **Çözüm:** [ADR-0020](adr/0020-async-node-beklemek.md)'nin "async okumalar ertelenmez" bölümü.
+- **Testler:** `test/api/async_future_test.dart` (ertelenen zamanlayıcı) ve `test/core/scheduler_test.dart`.
+
 ## Sonraki adım
 
-D2 ve D3/D4 için önce ADR, sonra değişmez ve testler, sonra uygulama (CLAUDE.md'deki "spec ve test önce" kuralı). Ardından uygulama yeni API'ye geçirilip yukarıdaki ölçümler tekrarlanacak: rebuild sayısı ve önceki hikâyenin görünmesi.
+D3/D4 için önce ADR, sonra değişmez ve testler, sonra uygulama (CLAUDE.md'deki "spec ve test önce" kuralı). Ardından uygulama yeni API'ye geçirilip yukarıdaki ölçümler tekrarlanacak: rebuild sayısı ve önceki hikâyenin görünmesi.

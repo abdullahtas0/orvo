@@ -102,7 +102,19 @@ final class OrvoContainer implements Ref {
   /// The node backing [def] in this container, created on first use.
   Node<T> nodeOf<T>(NodeDef<T> def) {
     final existing = _nodes[def];
-    if (existing != null) return existing as Node<T>;
+    if (existing != null) {
+      // An async node's value is written by an effect. If a change has
+      // scheduled that effect but it has not run yet (Flutter runs effects in
+      // a microtask), run it now: reads are never deferred (ADR-0007).
+      switch (def) {
+        case AsyncDerivedDef():
+          _asyncRunners[def]?.catchUp();
+        case AsyncFutureDef(:final source):
+          _asyncRunners[source]?.catchUp();
+        default:
+      }
+      return existing as Node<T>;
+    }
     if (_disposed) throw StateError('OrvoContainer used after dispose');
     // Created with the definition's own value type (not the call site's T,
     // which may be a supertype such as num for an int state).
@@ -226,7 +238,15 @@ final class _AsyncRunner<T> {
       _refreshToken = container.graph.source(
         0,
         label: 'refresh(${def.name ?? 'node'})',
-      ) {
+      ),
+      _label = def.name ?? 'node' {
+    final period = _period = _newPeriod();
+    future = container.graph.source<Future<T>>(
+      period.future,
+      equals: identical,
+      label: def.future.name,
+      sensitive: def.sensitive,
+    );
     _effect = container.graph.effect(
       _run,
       label: 'async(${def.name ?? 'node'})',
@@ -237,6 +257,15 @@ final class _AsyncRunner<T> {
   final FutureOr<T> Function(AsyncRef ref) _compute;
   final SourceNode<AsyncValue<T>> state;
   final SourceNode<int> _refreshToken;
+  final String _label;
+
+  /// The result of the current loading period (ADR-0020). Changes only
+  /// when a new period starts.
+  late final SourceNode<Future<T>> future;
+
+  /// Completes the current loading period's future; null once settled.
+  Completer<T>? _period;
+
   late final EffectNode _effect;
   int _generation = 0;
   CancelSignal? _signal;
@@ -259,6 +288,10 @@ final class _AsyncRunner<T> {
       AsyncIdle<T>() => null,
     };
     state.value = AsyncLoading<T>(previous: previous);
+    if (_period == null) {
+      final period = _period = _newPeriod();
+      future.value = period.future;
+    }
     // Writes after the await are linked to the change that started this run
     // (ADR-0015). Null without an observer.
     final context = container.graph.currentWriteContext;
@@ -274,12 +307,25 @@ final class _AsyncRunner<T> {
       (value) {
         if (!ref.isCurrent) return;
         _write(context, AsyncData<T>(value, updatedAt: container.clock()));
+        _settle()?.complete(value);
       },
       onError: (Object error, StackTrace stackTrace) {
         if (!ref.isCurrent) return;
         _write(context, AsyncError<T>(error, stackTrace, previous: previous));
+        _settle()?.completeError(error, stackTrace);
       },
     );
+  }
+
+  /// A new loading period. Its failure is not reported to the zone when
+  /// nobody awaits it: the error is already in [state] (INV-31).
+  static Completer<T> _newPeriod<T>() => Completer<T>()..future.ignore();
+
+  /// Ends the loading period, returning its completer.
+  Completer<T>? _settle() {
+    final period = _period;
+    _period = null;
+    return period;
   }
 
   void _write(WriteContext? context, AsyncValue<T> value) {
@@ -288,6 +334,13 @@ final class _AsyncRunner<T> {
     } else {
       container.graph.runWithWriteContext(context, () => state.value = value);
     }
+  }
+
+  /// Starts the run a change has scheduled but the scheduler has not run
+  /// yet, so a read sees it (ADR-0007).
+  void catchUp() {
+    if (_inRun || _disposed) return;
+    _effect.runIfStale();
   }
 
   void refresh() {
@@ -300,6 +353,7 @@ final class _AsyncRunner<T> {
     _disposed = true;
     _generation++;
     _signal?.cancel();
+    _settle()?.completeError(DisposedNodeError(_label));
     _effect.dispose();
     _refreshToken.dispose();
   }
@@ -403,6 +457,12 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
     final runner = _AsyncRunner<X>(container, def, replacement);
     container._asyncRunners[def] = runner;
     return runner.state;
+  }
+
+  @override
+  Node<Object?> visitAsyncFuture<X>(AsyncFutureDef<X> def) {
+    container.nodeOf(def.source);
+    return (container._asyncRunners[def.source]! as _AsyncRunner<X>).future;
   }
 }
 

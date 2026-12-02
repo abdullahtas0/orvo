@@ -142,6 +142,7 @@ final class Graph {
   EffectNode effect(void Function() run, {String? label}) {
     final effect = EffectNode._(this, run, label);
     if (_batchDepth > 0) {
+      effect._queued = true;
       _enqueue(effect);
     } else {
       _batchDepth++;
@@ -241,6 +242,7 @@ final class Graph {
             next = effect._nextPending;
             effect._nextPending = null;
             effect._state = _State.clean;
+            if (effect is EffectNode) effect._queued = false;
           }
           (errors ??= []).add((
             EffectLoopError(maxFlushPasses),
@@ -1048,6 +1050,11 @@ final class EffectNode with _Computation {
   final void Function() _run;
   bool _disposed = false;
 
+  /// Whether this effect is linked in the graph's pending queue. Usually the
+  /// same as "not clean", except after [runIfStale] ran it early: it stays
+  /// linked until the flush reaches it, and must not be linked twice.
+  bool _queued = false;
+
   /// Number of times the effect body has run. For tests and diagnostics.
   int runCount = 0;
 
@@ -1066,7 +1073,10 @@ final class EffectNode with _Computation {
     if (_state == _State.clean) {
       _state = state;
       _causeWriteId = _graph._currentWriteId;
-      _graph._enqueue(this);
+      if (!_queued) {
+        _queued = true;
+        _graph._enqueue(this);
+      }
     } else if (state == _State.dirty) {
       _state = _State.dirty;
     }
@@ -1074,6 +1084,30 @@ final class EffectNode with _Computation {
 
   @override
   void _runIfNeeded() {
+    _queued = false;
+    _validateAndRun();
+  }
+
+  /// Runs the effect now if something it read changed since its last run,
+  /// instead of waiting for the scheduler. Used so that a read of a node an
+  /// effect maintains (an async node's state) is never stale (ADR-0007).
+  ///
+  /// Does nothing inside a derived computation, where writes are not
+  /// allowed (the scheduled run still happens), or while this effect runs.
+  void runIfStale() {
+    if (_disposed || _state == _State.clean) return;
+    final active = _graph._active;
+    if (active is DerivedNode || identical(active, this)) return;
+    _graph._batchDepth++;
+    try {
+      _validateAndRun();
+    } finally {
+      _graph._batchDepth--;
+    }
+    _graph._requestFlush();
+  }
+
+  void _validateAndRun() {
     if (_disposed) return;
     try {
       if (_state == _State.dirty) {
