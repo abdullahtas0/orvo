@@ -197,7 +197,13 @@ void main() {
     expect(find.byKey(const Key('story-1003')), findsOneWidget);
     await tester.tap(find.byKey(const Key('theme')));
     await settle(tester, container);
-    expect(kv.values['theme.v1'], 'orvo:v1\nlight');
+    // Saved after the debounce (ADR-0028).
+    await until(
+      tester,
+      container,
+      'the theme to be saved',
+      () => kv.values['theme.v1'] == 'orvo:v1\nlight',
+    );
     expect(kv.values['bookmarks.v1'], contains('Story 3 about Flutter'));
 
     // Offline: a refresh fails and the stories stay. (Pull to refresh is
