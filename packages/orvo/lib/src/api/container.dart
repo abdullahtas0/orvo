@@ -151,7 +151,23 @@ final class OrvoContainer implements Ref {
   /// Internal: nodes are not part of the public API (read values through
   /// [Ref]).
   @internal
-  Node<T> nodeOf<T>(NodeDef<T> def) {
+  Node<T> nodeOf<T>(NodeDef<T> def) => _node(def) as Node<T>;
+
+  /// [nodeOf] without the cast to the call site's type: casting to
+  /// `Node<T>` is a generic type test on every read.
+  @pragma('vm:prefer-inline')
+  Node<Object?> _node(NodeDef<Object?> def) {
+    final cached = def.cacheNode;
+    if (identical(def.cacheOwner, this) &&
+        !(cached as Node<Object?>).isDisposed) {
+      if (graph.hasStaleMaintainers) graph.catchUp();
+      return cached;
+    }
+    return _resolveNode(def);
+  }
+
+  Node<Object?> _resolveNode(NodeDef<Object?> original) {
+    var def = original;
     final member = memberOf(def);
     if (member != null) def = _resolve(def, member);
     final existing = _nodes[def];
@@ -161,7 +177,10 @@ final class OrvoContainer implements Ref {
       // and what it depends on, first: reads are never deferred (ADR-0007),
       // also for nodes that depend on async nodes (ADR-0020).
       if (graph.hasStaleMaintainers) graph.catchUp();
-      return existing as Node<T>;
+      original
+        ..cacheOwner = this
+        ..cacheNode = existing;
+      return existing;
     }
     if (_disposed) throw StateError('OrvoContainer used after dispose');
     // Created with the definition's own value type (not the call site's T,
@@ -185,7 +204,10 @@ final class OrvoContainer implements Ref {
       // Released at the end of the turn unless something watches it.
       _scheduleRelease(member);
     }
-    return node as Node<T>;
+    original
+      ..cacheOwner = this
+      ..cacheNode = node;
+    return node;
   }
 
   /// The definition [def]'s family key resolves to in this container.
@@ -384,11 +406,11 @@ final class OrvoContainer implements Ref {
       def.accept(_NodeFactory(this, _overrides[def]));
 
   @override
-  T watch<T>(NodeDef<T> def) => nodeOf(def).value;
+  T watch<T>(NodeDef<T> def) => _node(def).value as T;
 
   @override
   T read<T>(NodeDef<T> def) {
-    final node = nodeOf(def);
+    final node = _node(def);
     // Reading (not watching) a future: the caller may await it, and a read
     // leaves no trace to tell when it stops, so a keyed node is kept, and a
     // query's load is not cancelled, until this load ends (INV-34,
@@ -397,13 +419,13 @@ final class OrvoContainer implements Ref {
       _asyncRunners[_canonical((def as AsyncFutureDef<Object?>).source)]
           ?.markFutureRead();
     }
-    return node.peek();
+    return node.peek() as T;
   }
 
   @override
   void set(StateWrite<Object?> write) =>
       // The value matches the node's type: StateDef.to checked it.
-      (nodeOf(write.def) as SourceNode<Object?>).value = write.value;
+      (_node(write.def) as SourceNode<Object?>).value = write.value;
 
   @override
   void update<T>(StateDef<T> def, T Function(T current) update) =>
@@ -455,17 +477,22 @@ final class OrvoContainer implements Ref {
     void Function(T? previous, T next) listener, {
     bool fireImmediately = false,
   }) {
-    final node = nodeOf(def);
+    final node = _node(def);
     var first = true;
     T? previous;
-    final effect = graph.effect(() {
-      final next = node.value;
-      if (!first || fireImmediately) {
-        graph.untracked(() => listener(first ? null : previous, next));
-      }
-      first = false;
-      previous = next;
-    }, label: 'listen(${def.name ?? 'node'})');
+    final name = def.name;
+    final effect = graph.effect(
+      () {
+        final next = node.value as T;
+        if (!first || fireImmediately) {
+          graph.callUntracked(listener, first ? null : previous, next);
+        }
+        first = false;
+        previous = next;
+      },
+      // A constant without a name: no string built per listener.
+      label: name == null ? 'listen(node)' : 'listen($name)',
+    );
     _listeners.add(effect);
     return () {
       effect.dispose();
@@ -503,8 +530,14 @@ final class OrvoContainer implements Ref {
       runner.dispose();
     }
     _actionRunners.clear();
-    for (final node in _nodes.values) {
+    for (final MapEntry(key: def, value: node) in _nodes.entries) {
       node.dispose();
+      // Global definitions outlive containers: drop the reference.
+      if (identical(def.cacheOwner, this)) {
+        def
+          ..cacheOwner = null
+          ..cacheNode = null;
+      }
     }
     _nodes.clear();
   }

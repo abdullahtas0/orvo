@@ -1,0 +1,7 @@
+name: _
+environment:
+  sdk: ^3.14.0
+dependencies:
+  solidart: 2.8.6
+  reactivity_benchmark:
+    path: ../../

@@ -3,7 +3,7 @@
 # time goes, per source line. JIT profiles do not predict AOT behaviour
 # (F0.8), so performance work is guided by this instead.
 #
-#   tool/aot_profile.sh <wr|observed|diamond|chain|listeners> [top] [filter]
+#   tool/aot_profile.sh <wr|observed|diamond|chain|listeners|broad|repeated|broad_public> [top] [filter]
 #
 # Needs macOS (`sample`). Run from packages/orvo_benchmarks.
 set -eu

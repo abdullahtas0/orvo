@@ -133,9 +133,27 @@ final class CoreHarness {
         expectedObservers[nodes.indexOf(dep as Node<int>)]++;
       }
     }
+    // Live derived nodes, worked out from the effects (not from the graph's
+    // own counts, ADR-0024): reachable from a live effect through
+    // dependencies.
+    final live = <int>{};
+    final queue = [
+      for (final effect in effects.values)
+        if (!effect.isDisposed)
+          for (final dep in effect.dependencies)
+            nodes.indexOf(dep as Node<int>),
+    ];
+    while (queue.isNotEmpty) {
+      final id = queue.removeLast();
+      final node = nodes[id];
+      if (node is! DerivedNode<int> || !live.add(id)) continue;
+      for (final dep in node.dependencies) {
+        queue.add(nodes.indexOf(dep as Node<int>));
+      }
+    }
     for (var id = 0; id < nodes.length; id++) {
       final node = nodes[id];
-      if (node is DerivedNode<int> && node.observerCount > 0) {
+      if (node is DerivedNode<int> && live.contains(id)) {
         final actualDeps = {
           for (final dep in node.dependencies) nodes.indexOf(dep as Node<int>),
         };

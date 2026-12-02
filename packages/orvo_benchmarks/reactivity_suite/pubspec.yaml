@@ -1,0 +1,8 @@
+name: reactivity_benchmark
+description: >-
+  The Dart reactivity benchmark (github.com/medz/dart-reactivity-benchmark,
+  MIT, commit 03663d6), with orvo added and every library at its current
+  version. Outside the workspace: each library is its own package.
+publish_to: none
+environment:
+  sdk: ^3.14.0

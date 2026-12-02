@@ -30,6 +30,17 @@ sealed class NodeDef<T> {
   /// global definition (ADR-0021). Set by [Family.call].
   _Member? _member;
 
+  /// The container that last resolved this definition, and the node it
+  /// resolved it to: a one-entry cache that saves the container's map
+  /// lookup on every read (ADR-0024). Checked against the container and the
+  /// node's state on every use; a miss falls back to the map.
+  @internal
+  Object? cacheOwner;
+
+  /// See [cacheOwner].
+  @internal
+  Object? cacheNode;
+
   /// Calls the [visitor] method for this kind of definition with the
   /// definition's own value type. The container uses it to create nodes of
   /// the right type, whatever type a call site inferred.
