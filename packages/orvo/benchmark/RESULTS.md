@@ -9,7 +9,7 @@ Every number here is reproducible with the command next to it. Environment is re
 **Workload** (`graph_workload.dart`): 1000 sources, 1000 derived nodes (each sums two sources), 100 effects (each reads 10 derived nodes), 200,000 writes with synchronous flushing. Median of 7 rounds after a warm-up round.
 
 **Binaries** (AOT, `dart compile exe`):
-- F0.4: the same workload compiled against commit `5c98efa`, before the hooks existed.
+- F0.4: the same workload compiled against commit `8d62169`, before the hooks existed.
 - Current: `graph_workload_observer.dart`, which picks the observer at run time from a command-line argument. Otherwise the compiler could prove the observer is always null and remove the hooks entirely, which would not represent an app.
 
 **Environment:** Apple M1, macOS 27.0.1, Dart 3.14.0 (stable). The three binaries were run interleaved, three times.
@@ -29,7 +29,7 @@ cd packages/orvo
 dart compile exe benchmark/graph_workload_observer.dart -o /tmp/w
 /tmp/w none
 /tmp/w noop
-# Baseline: check out 5c98efa, copy graph_workload.dart into
+# Baseline: check out 8d62169, copy graph_workload.dart into
 # packages/orvo/benchmark/ there, then compile and run it.
 ```
 
