@@ -22,12 +22,12 @@ Faz 0.x'in çıkış kriteri orvo'nun gerçek bir uygulamada sınanması. Kullan
 | macOS 27 | ✅ | ✅ | ✅ sahte + canlı |
 | iOS simülatörü (iPhone 18 Pro, iOS 27) | ✅ | ✅ | simülatör yalnızca debug |
 | Android emülatörü (API 37) | ✅ | ✅ | ✅ sahte |
-| Chrome | durum testleri JS ve Wasm'da ✅ | — | — |
+| Chrome (chromedriver 158) | release JS ✅, profile JS ✅, release Wasm ✅ | release JS ✅, profile JS ✅, release Wasm ✅ | — |
 
 - **Testler:** `test/state_test.dart` 14 durum testi içeriyor, `test/widget_test.dart` 2 widget testi. `integration_test/app_test.dart`, sahte API ile uygulamanın tamamında dolaşan tek bir oturum. `integration_test/live_test.dart` canlı API'ye karşı bir duman testi.
 - **Ekran görüntüsü:** iOS simülatöründe canlı veriyle elle de bakıldı.
-- **Web E2E çalışmadı:** web'de entegrasyon testi için chromedriver gerekiyor (`flutter test -d chrome` "Web devices are not supported for integration tests yet" diyor). Yerelde chromedriver kurulu değil.
-- **Linux ve Windows çalışmadı:** bu iki hedef yalnızca CI'da koşuyor. GitHub Actions şu an hesabın faturalama limiti yüzünden çalışmıyor.
+- **Web:** chromedriver, Chrome for Testing'den Chrome 158 ile eşleşen sürüm olarak indirildi. Firefox ve Safari'de uygulama CI'da çalışıyor ([PLATFORMS.md](PLATFORMS.md) §7).
+- **Linux ve Windows:** CI'da, iki uygulamalık E2E matrisinde koşuyor (repo 02.12.2026'da public oldu).
 
 ## Bulgular
 
@@ -88,7 +88,15 @@ Bir `asyncDerived` ilk okunduğunda başlıyor. Okunmadan beklenen bir testte ve
 D2'nin çözümü sırasında bulundu. `refresh(x)` ya da bir bağımlılığın değişmesinden hemen sonra `read(x)` yükleme durumunu değil önceki veriyi döndürüyordu. Sebebi, Flutter'da async çalışmayı başlatan effect'in microtask'e ertelenmesi. Örneğin `set(query)` sonrası `read(results)` hâlâ eski sorgunun sonucunu gösteriyordu.
 
 - **Çözüm:** [ADR-0020](adr/0020-async-node-beklemek.md)'nin "async okumalar ertelenmez" bölümü.
+- **İkinci adım:** ilk düzeltme yalnızca okunan node'un kendi çalışmasını öne alıyordu. Chrome'daki release JS E2E testi bunun eksik olduğunu gösterdi: tazeleme, yukarıdaki `feedIds`'i yeniliyordu ama `RefreshIndicator` aşağıdaki node'un eski Future'ını alıp hemen bitiyordu. Native'de ve debug'da zamanlama tesadüfen tutuyordu. Okumalar artık zamanlanmış async çalışmaları bağımlılık sırasıyla öne alıyor.
 - **Testler:** `test/api/async_future_test.dart` (ertelenen zamanlayıcı) ve `test/core/scheduler_test.dart`.
+
+### D8: Pull to refresh fareyle çalışmıyor (orta, uygulama), ÇÖZÜLDÜ
+
+Bu bir orvo sorunu değil, gerçek uygulamanın bir eksiği. Flutter masaüstünde ve web'de fareyle kaydırılabilir alanları sürüklemiyor. Bu yüzden fareyle `RefreshIndicator` kullanılamıyor. Web E2E testinde gerçek zamanlı bir fling hareketi de zamanlamaya bağlıydı: optimize JS'te tetiklenmedi.
+
+- **Çözüm:** uygulama çubuğuna bir yenileme düğmesi eklendi. E2E testi düğmeyi kullanıyor.
+- **Hareket testi:** pull to refresh hareketi sahte zamanla, deterministik bir widget testinde ayrıca test ediliyor. Testin, yenileme çağrısı kaldırılınca başarısız olduğu mutasyonla doğrulandı.
 
 ## Sonraki adım
 

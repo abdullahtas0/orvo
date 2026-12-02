@@ -234,4 +234,79 @@ void deferredSchedulerTests() {
     expect(container.read(results), isA<AsyncLoading<String>>());
     expect(await container.read(results.future), 'results for b');
   });
+
+  test('reading a dependent right after its upstream was refreshed awaits '
+      'the new upstream run (transitive)', () async {
+    var n = 0;
+    final ids = asyncDerived((ref) async => ++n);
+    final stories = asyncDerived(
+      (ref) async => 'stories for ${await ref.watch(ids.future)}',
+    );
+    container.listen(stories, (_, _) {});
+    expect(await container.read(stories.future), 'stories for 1');
+    container.refresh(ids);
+    expect(container.read(stories), isA<AsyncLoading<String>>());
+    expect(await container.read(stories.future), 'stories for 2');
+  });
+
+  test('a chain of three async nodes catches up from the top', () async {
+    final input = state((ref) => 1);
+    final a = asyncDerived((ref) async => ref.watch(input));
+    final b = asyncDerived((ref) async => await ref.watch(a.future) * 10);
+    final c = asyncDerived((ref) async => await ref.watch(b.future) + 1);
+    container.listen(c, (_, _) {});
+    expect(await container.read(c.future), 11);
+    container.set(input.to(2));
+    expect(await container.read(c.future), 21);
+  });
+
+  test('catching up runs the upstream first even when the downstream was '
+      'created first (it reads the upstream only after an await)', () async {
+    final input = state((ref) => 1);
+    final a = asyncDerived((ref) async => ref.watch(input), name: 'a');
+    final b = asyncDerived((ref) async {
+      await null;
+      return await ref.watch(a.future) * 10;
+    }, name: 'b');
+    container.listen(b, (_, _) {});
+    expect(await container.read(b.future), 10);
+    container.set(input.to(2));
+    expect(await container.read(b.future), 20);
+  });
+
+  test('upstream reached only through a derived node is caught up '
+      'first', () async {
+    final input = state((ref) => 1);
+    final a = asyncDerived((ref) async => ref.watch(input), name: 'a');
+    // Only settled data counts; loading is -1.
+    final settled = derived(
+      (ref) => switch (ref.watch(a)) {
+        AsyncData(:final value) => value,
+        _ => -1,
+      },
+    );
+    final b = asyncDerived((ref) async {
+      await null; // b is created before a
+      return ref.watch(settled) * 10;
+    }, name: 'b');
+    container.listen(b, (_, _) {});
+    await settle();
+    await settle();
+    expect(container.read(b).valueOrNull, 10);
+    container.set(input.to(3));
+    // a started loading, so settled is -1 and b is running again.
+    expect(container.read(b), isA<AsyncLoading<int>>());
+  });
+
+  test('a derived value over an async node is current right after a '
+      'change', () async {
+    final query = state((ref) => 'a');
+    final results = asyncDerived((ref) async => ref.watch(query));
+    final loading = derived((ref) => ref.watch(results).isLoading);
+    container.listen(loading, (_, _) {});
+    await container.read(results.future);
+    expect(container.read(loading), isFalse);
+    container.set(query.to('b'));
+    expect(container.read(loading), isTrue);
+  });
 }

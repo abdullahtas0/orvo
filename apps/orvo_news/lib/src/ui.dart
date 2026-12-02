@@ -58,7 +58,7 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('orvo news'),
-        actions: const [ThemeButton()],
+        actions: const [RefreshButton(), ThemeButton()],
       ),
       body: IndexedStack(
         index: _tab,
@@ -85,6 +85,23 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Reloads the feed. Pull to refresh needs touch: with a mouse (desktop,
+/// web) Flutter does not drag scroll views by default.
+class RefreshButton extends OrvoWidget {
+  const RefreshButton({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final loading = ref.watch(feedStories).isLoading;
+    return IconButton(
+      key: const Key('refresh'),
+      tooltip: 'Refresh',
+      icon: const Icon(Icons.refresh),
+      onPressed: loading ? null : () => refreshFeed(ref),
     );
   }
 }

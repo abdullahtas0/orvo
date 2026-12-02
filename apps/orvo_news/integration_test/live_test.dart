@@ -4,12 +4,13 @@
 // It needs the network and the real services, so it is not part of CI; it
 // shows that the app works on a target against the real backend.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orvo/orvo.dart';
 import 'package:orvo_news/src/state.dart';
 import 'package:orvo_news/src/storage.dart';
 import 'package:orvo_news/src/ui.dart';
+
+import 'support.dart';
 
 Future<void> pumpUntil(WidgetTester tester, Finder finder) async {
   final end = DateTime.now().add(const Duration(seconds: 30));
@@ -20,8 +21,7 @@ Future<void> pumpUntil(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  binding.testTextInput.register();
+  initIntegrationTest();
 
   testWidgets('feed, story and search against the live API', (tester) async {
     await tester.pumpWidget(

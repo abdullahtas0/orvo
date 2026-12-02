@@ -114,6 +114,73 @@ final class Graph {
     }
   }
 
+  /// Effects that write sources other nodes read (an async node's runner),
+  /// registered with [maintain], and the source each one writes.
+  final List<EffectNode> _maintainers = [];
+  final Expando<EffectNode> _maintainerOf = Expando('maintainer');
+
+  /// How many maintainers are scheduled but have not run yet.
+  int _staleMaintainers = 0;
+  bool _catchingUp = false;
+
+  /// Declares that [effect] writes [source]. A read through [catchUp] then
+  /// runs [effect] first if a change has scheduled it, so the read never
+  /// sees a value the effect is about to replace (ADR-0007, ADR-0020).
+  void maintain(SourceNode<Object?> source, EffectNode effect) {
+    _maintainerOf[source] = effect;
+    if (effect._maintainer) return;
+    effect._maintainer = true;
+    _maintainers.add(effect);
+    if (effect._state != _State.clean) effect._countStale();
+  }
+
+  /// Whether a maintainer registered with [maintain] is scheduled but has
+  /// not run yet. Cheap; check it before calling [catchUp].
+  bool get hasStaleMaintainers => _staleMaintainers != 0;
+
+  /// Runs the scheduled maintainers now, each after the maintainers of what
+  /// it read, so that a read made next sees current values. Does nothing
+  /// inside a derived computation, where writes are not allowed; the
+  /// scheduled runs still happen.
+  void catchUp() {
+    if (_staleMaintainers == 0 || _catchingUp) return;
+    if (_active is DerivedNode) return;
+    _catchingUp = true;
+    _batchDepth++;
+    try {
+      final visited = Set<Object>.identity();
+      for (final effect in List.of(_maintainers)) {
+        _catchUpEffect(effect, visited);
+      }
+    } finally {
+      _batchDepth--;
+      _catchingUp = false;
+    }
+    _requestFlush();
+  }
+
+  void _catchUpEffect(EffectNode effect, Set<Object> visited) {
+    if (effect._disposed || !visited.add(effect)) return;
+    for (final dep in effect._deps) {
+      _catchUpNode(dep, visited);
+    }
+    if (effect._state != _State.clean && !identical(_active, effect)) {
+      effect._validateAndRun();
+    }
+  }
+
+  void _catchUpNode(Node<Object?> node, Set<Object> visited) {
+    if (!visited.add(node)) return;
+    if (node is SourceNode) {
+      final maintainer = _maintainerOf[node];
+      if (maintainer != null) _catchUpEffect(maintainer, visited);
+    } else if (node is DerivedNode) {
+      for (final dep in node._deps) {
+        _catchUpNode(dep, visited);
+      }
+    }
+  }
+
   /// Torn off once: a fresh tear-off on every flush request allocates.
   late final void Function() _scheduledFlush = _runScheduledFlush;
 
@@ -242,7 +309,11 @@ final class Graph {
             next = effect._nextPending;
             effect._nextPending = null;
             effect._state = _State.clean;
-            if (effect is EffectNode) effect._queued = false;
+            if (effect is EffectNode) {
+              effect
+                .._queued = false
+                .._uncountStale();
+            }
           }
           (errors ??= []).add((
             EffectLoopError(maxFlushPasses),
@@ -1055,6 +1126,23 @@ final class EffectNode with _Computation {
   /// linked until the flush reaches it, and must not be linked twice.
   bool _queued = false;
 
+  /// Registered with [Graph.maintain], and counted in
+  /// `Graph._staleMaintainers` while scheduled.
+  bool _maintainer = false;
+  bool _countedStale = false;
+
+  void _countStale() {
+    if (!_maintainer || _countedStale) return;
+    _countedStale = true;
+    _graph._staleMaintainers++;
+  }
+
+  void _uncountStale() {
+    if (!_countedStale) return;
+    _countedStale = false;
+    _graph._staleMaintainers--;
+  }
+
   /// Number of times the effect body has run. For tests and diagnostics.
   int runCount = 0;
 
@@ -1073,6 +1161,7 @@ final class EffectNode with _Computation {
     if (_state == _State.clean) {
       _state = state;
       _causeWriteId = _graph._currentWriteId;
+      if (_maintainer) _countStale();
       if (!_queued) {
         _queued = true;
         _graph._enqueue(this);
@@ -1119,7 +1208,10 @@ final class EffectNode with _Computation {
     } finally {
       // Even if validation or the run throws, the effect must be clean, or it
       // could never be scheduled again (INV-13).
-      if (_state != _State.dirty) _state = _State.clean;
+      if (_state != _State.dirty) {
+        _state = _State.clean;
+        _uncountStale();
+      }
     }
   }
 
@@ -1182,6 +1274,8 @@ final class EffectNode with _Computation {
     _deps = _noDeps;
     _depVersions = _noVersions;
     _disposed = true;
+    _uncountStale();
+    if (_maintainer) _graph._maintainers.remove(this);
     _graph.observer?.onEvent(NodeDisposed(ref));
   }
 }

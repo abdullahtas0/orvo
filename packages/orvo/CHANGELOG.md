@@ -6,7 +6,8 @@
   superseded; disposing the container completes it with `DisposedNodeError`.
 - Fix: reading an async node right after `refresh` or a dependency change
   returned the previous result while Flutter's scheduler had not yet run the
-  update. Reads of async nodes now start the scheduled run first.
+  update. Reads through a container now start the scheduled async runs
+  first, upstream before downstream, including through derived values.
 - The schedulers are public: `FlushScheduler`, `SyncScheduler` and
   `MicrotaskScheduler` from `package:orvo/core.dart`, and
   `FrameAwareScheduler` from `package:orvo/orvo.dart`, so a container

@@ -60,4 +60,18 @@ void main() {
     expect(StoryTile.builds, built + 1);
     expect(built, greaterThan(1));
   });
+
+  testWidgets('pull to refresh reloads the feed and waits for it', (
+    tester,
+  ) async {
+    final fake = await pumpApp(tester);
+    final before = fake.requests.where((r) => r == 'feed/top').length;
+    await tester.drag(find.byKey(const Key('feed-list')), const Offset(0, 400));
+    await tester.pump(); // the drag is released
+    await tester.pump(const Duration(seconds: 1)); // indicator arms
+    expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(fake.requests.where((r) => r == 'feed/top').length, before + 1);
+    expect(find.byType(RefreshProgressIndicator), findsNothing);
+  });
 }
