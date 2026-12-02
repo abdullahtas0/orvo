@@ -1,14 +1,11 @@
+import 'package:orvo/persist.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Small key-value storage for settings and bookmarks.
-abstract interface class KeyValueStore {
-  String? getString(String key);
-  Future<void> setString(String key, String value);
-}
-
-/// [KeyValueStore] backed by shared_preferences (every platform, including
-/// the web, where it uses localStorage).
-final class PrefsStore implements KeyValueStore {
+/// The store for persisted state, backed by shared_preferences (every
+/// platform, including the web, where it uses localStorage). Reads are
+/// synchronous (its cache), so saved values are there before the first
+/// frame.
+final class PrefsStore implements PersistStore {
   PrefsStore._(this._prefs);
 
   static Future<PrefsStore> open() async => PrefsStore._(
@@ -20,22 +17,21 @@ final class PrefsStore implements KeyValueStore {
   final SharedPreferencesWithCache _prefs;
 
   @override
-  String? getString(String key) => _prefs.getString(key);
+  String? read(String key) => _prefs.getString(key);
 
   @override
-  Future<void> setString(String key, String value) =>
-      _prefs.setString(key, value);
+  Future<void> write(String key, String value) => _prefs.setString(key, value);
 }
 
-/// [KeyValueStore] in memory, for tests.
-final class MemoryStore implements KeyValueStore {
+/// A store in memory, for tests.
+final class MemoryStore implements PersistStore {
   MemoryStore([Map<String, String>? values]) : values = values ?? {};
 
   final Map<String, String> values;
 
   @override
-  String? getString(String key) => values[key];
+  String? read(String key) => values[key];
 
   @override
-  Future<void> setString(String key, String value) async => values[key] = value;
+  Future<void> write(String key, String value) async => values[key] = value;
 }

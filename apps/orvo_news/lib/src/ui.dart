@@ -14,20 +14,6 @@ class NewsApp extends StatefulWidget {
 }
 
 class _NewsAppState extends State<NewsApp> {
-  void Function()? _unbind;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _unbind ??= bindAppServices(OrvoScope.containerOf(context));
-  }
-
-  @override
-  void dispose() {
-    _unbind?.call();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) => OrvoBuilder(
     builder: (context, ref) => MaterialApp(
