@@ -807,10 +807,13 @@ final class SourceNode<T> extends Node<T> {
     }
     _pending = next;
     _hasPending = true;
-    final writeId = _lastWriteId = ++graph._writeCounter;
-    graph._currentWriteId = writeId;
+    final writeId = ++graph._writeCounter;
     final observer = graph.observer;
     if (observer != null) {
+      // Write ids as causes are only read by observer events (the observer
+      // is fixed when the graph is created): not stored without one.
+      _lastWriteId = writeId;
+      graph._currentWriteId = writeId;
       final context = graph._writeContext;
       observer.onEvent(
         SourceWritten(
@@ -828,10 +831,9 @@ final class SourceNode<T> extends Node<T> {
     // Observers re-validate by version, so a write that is undone before
     // they look is not treated as a change.
     // Marking never subscribes or unsubscribes, so the list cannot change
-    // while it is iterated, and it does not throw: no try/finally needed.
-    graph._batchDepth++;
+    // while it is iterated; it only queues effects and never flushes, so it
+    // needs no batch around it.
     _markSubs(subs, _State.check, writeId);
-    graph._batchDepth--;
     graph._requestFlush();
   }
 
