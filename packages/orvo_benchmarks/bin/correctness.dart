@@ -1,8 +1,14 @@
 // Behavior comparison (not timing): runs the same scenarios on every
 // library and prints a markdown table.
 //
-//   dart run bin/correctness.dart
+//   dart run bin/correctness.dart                     # JIT (debug libraries)
+//   dart compile exe bin/correctness.dart -o /tmp/c   # AOT (release libraries)
+//
+// Each library and scenario runs in its own isolate with a time limit, so a
+// library that crashes or never settles is reported in its cell instead of
+// stopping the table: riverpod 3.5.0 does both, depending on the mode.
 import 'dart:async';
+import 'dart:isolate';
 
 import 'package:orvo_benchmarks/libs.dart';
 
@@ -167,40 +173,89 @@ Future<String> cycleDetectedAndRecovers(ReactiveLib lib) async {
   }
 }
 
+/// How long a scenario may take before it is reported as never settling.
+const scenarioTimeout = Duration(seconds: 10);
+
+final checks = <String, Check>{
+  'Glitch-free diamond': glitchFree,
+  'No notification for an unchanged result': noSpuriousNotification,
+  'A → B → A is not a change': abaNoChange,
+  'Throwing listener isolated (#4808)': listenerErrorIsolated,
+  'Cycle detected, recovers': cycleDetectedAndRecovers,
+  'Listener writes mid-update (#4808 scenario)': listenerWritesMidUpdate,
+};
+
 Future<void> main() async {
-  final checks = <String, Check>{
-    'Glitch-free diamond': glitchFree,
-    'No notification for an unchanged result': noSpuriousNotification,
-    'A → B → A is not a change': abaNoChange,
-    'Throwing listener isolated (#4808)': listenerErrorIsolated,
-    'Cycle detected, recovers': cycleDetectedAndRecovers,
-    'Listener writes mid-update (#4808 scenario)': listenerWritesMidUpdate,
-  };
   final libs = allLibs();
   final names = [for (final create in libs) (create()..dispose()).name];
+  final labels = checks.keys.toList();
   print('| Check | ${names.join(' | ')} |');
   print('|---|${'---|' * names.length}');
-  for (final MapEntry(key: label, value: check) in checks.entries) {
-    final cells = <String>[];
-    for (final create in libs) {
-      zoneErrors.clear();
-      final done = Completer<String>();
-      await runZonedGuarded(() async {
-        final lib = create();
-        try {
-          done.complete(await check(lib));
-        } on Object catch (e) {
-          done.complete('❌ threw ${e.runtimeType}');
-        } finally {
-          try {
-            lib.dispose();
-          } on Object {
-            // Some libraries throw on dispose after an error; not measured.
-          }
-        }
-      }, (error, _) => zoneErrors.add(error));
-      cells.add(await done.future);
-    }
-    print('| $label | ${cells.join(' | ')} |');
+  for (var c = 0; c < labels.length; c++) {
+    final cells = [
+      for (var l = 0; l < libs.length; l++) await _runIsolated(l, c),
+    ];
+    print('| ${labels[c]} | ${cells.join(' | ')} |');
   }
+}
+
+/// Runs scenario [check] on library [lib] in a new isolate. Reports a crash
+/// (an error that escaped the library, such as a stack overflow in a timer)
+/// or a scenario that does not finish within [scenarioTimeout]. The isolate
+/// is killed afterwards, also when it keeps running after reporting.
+Future<String> _runIsolated(int lib, int check) async {
+  final results = ReceivePort();
+  final errors = ReceivePort();
+  final outcome = Completer<String>();
+  results.listen((message) {
+    if (!outcome.isCompleted) outcome.complete(message as String);
+  });
+  errors.listen((message) {
+    final error = (message as List<Object?>).first;
+    if (!outcome.isCompleted) outcome.complete('❌ crashed: $error');
+  });
+  final isolate = await Isolate.spawn(_scenarioEntry, (
+    results.sendPort,
+    lib,
+    check,
+  ), onError: errors.sendPort);
+  final timer = Timer(scenarioTimeout, () {
+    if (!outcome.isCompleted) {
+      outcome.complete(
+        '❌ never settles (${scenarioTimeout.inSeconds} s; the isolate spins)',
+      );
+    }
+  });
+  final result = await outcome.future;
+  timer.cancel();
+  isolate.kill(priority: Isolate.immediate);
+  results.close();
+  errors.close();
+  return result;
+}
+
+Future<void> _scenarioEntry((SendPort, int, int) args) async {
+  final (port, libIndex, checkIndex) = args;
+  final check = checks.values.elementAt(checkIndex);
+  final done = Completer<String>();
+  // Some libraries (riverpod) report listener errors to the zone captured at
+  // construction, so the library is created inside a guarded zone.
+  // The guarded body's own future is not needed: `done` carries the result.
+  unawaited(
+    runZonedGuarded(() async {
+      final lib = allLibs()[libIndex]();
+      try {
+        done.complete(await check(lib));
+      } on Object catch (e) {
+        done.complete('❌ threw ${e.runtimeType}');
+      } finally {
+        try {
+          lib.dispose();
+        } on Object {
+          // Some libraries throw on dispose after an error; not measured.
+        }
+      }
+    }, (error, _) => zoneErrors.add(error)),
+  );
+  port.send(await done.future);
 }

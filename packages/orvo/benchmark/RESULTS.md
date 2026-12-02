@@ -56,33 +56,46 @@ dart compile exe benchmark/graph_workload_observer.dart -o /tmp/w
 - **The 10k creation row is noisy:** it varies about 2× between runs, and the two orvo configurations run identical code there. Do not draw conclusions from it.
 - **Optimization history:** an earlier orvo version allocated a set and lists on every computation and recompared subscriptions; it measured 195 ms (diamond) and 277 ms (chain). Matching dependencies position by position (ADR-0018 follow-up) brought that to 109 ms and 195 ms.
 
-### Behavior (`dart run bin/correctness.dart`)
+### Behavior (`bin/correctness.dart`), rechecked 2026-12-02
 
-| Check | orvo (sync) | orvo (microtask) | preact_signals 7.0.0 | riverpod 3.5.0 |
-|---|---|---|---|---|
-| Glitch-free diamond | ✅ 1 join per write | ✅ | ✅ | ✅ |
-| No notification for an unchanged result | ✅ | ✅ | ✅ | ✅ |
-| A → B → A is not a change | ✅ in a batch | ✅ | ✅ in a batch | ❌ 2 notifications (no batch API) |
-| Throwing listener isolated | ✅ | ✅ | ✅ | ✅ |
-| Cycle detected, recovers | ✅ `CycleError` (OV001) | ✅ | ✅ `SignalEffectException` | ✅ `ProviderException` |
-| Listener writes mid-update (riverpod #4808 scenario) | ✅ | ✅ | ✅ | ❌ later updates never delivered, reads throw |
+Each library and scenario runs in its own isolate with a 10-second limit. A library that crashes or never settles is reported in its cell, so the table always finishes. Libraries behave differently in debug and release builds, so the table is run twice:
+- **Debug:** `dart run`, JIT. riverpod's `kDebugMode` is true here, as in a Flutter debug build.
+- **Release:** `dart compile exe`, AOT, `kDebugMode` false.
+
+| Check | orvo (sync) | orvo (microtask) | preact_signals 7.0.0 | riverpod 3.5.0, debug | riverpod 3.5.0, release |
+|---|---|---|---|---|---|
+| Glitch-free diamond | ✅ 1 join per write | ✅ | ✅ | ✅ | ✅ |
+| No notification for an unchanged result | ✅ | ✅ | ✅ | ✅ | ✅ |
+| A → B → A is not a change | ✅ in a batch | ✅ | ✅ in a batch | ❌ 2 notifications (no batch API) | ❌ same |
+| Throwing listener isolated | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Cycle detected, recovers | ✅ `CycleError` (OV001) | ✅ | ✅ `SignalEffectException` | ✅ `ProviderException` | ❌ **crashes: stack overflow** |
+| Listener writes mid-update (riverpod #4808 scenario) | ✅ | ✅ | ✅ | ❌ later updates never delivered, reads throw; then spins at 100% CPU | ✅ |
+
+orvo and preact_signals give the same results in both builds.
 
 **About the #4808 scenario:** a listener of a derived node synchronously writes state that an already-updated node depends on.
-- **riverpod 3.5.0 still fails it,** with asserts off (release-like) and on. An unrelated listener is never notified again, and reads throw `ProviderException`.
-- **With asserts on (Flutter debug builds), it is worse:** the process spins at 100% CPU and timers never fire.
-- **Root cause, from source:**
+- **riverpod 3.5.0 fails it in debug builds only,** with or without `--enable-asserts`. An unrelated listener is never notified again, and reads throw `ProviderException`. Afterwards the process spins at 100% CPU and timers never fire.
+- **Release (AOT) builds are not affected.** The failure path is gated on `kDebugMode` (`!dart.vm.product && !profile`), not on assertions. That covers both the same-frame `StateError` in `ProviderScheduler` and `DevtoolObserver`.
+- An earlier version of this section said asserts were what mattered. That was wrong; it was corrected here and in the riverpod issue on 2026-12-02.
+- **Root cause of the spin, from source:**
   1. `ProviderScheduler._task` completes `_pendingTaskCompleter` before `_performRefresh()`.
   2. When `_performRefresh()` throws, the completer is never cleared.
-  3. `RiverpodDevtool.addEvent` (`devtool.dart`, debug only) loops `while (true) { await Future.wait(pending) }` over that permanently completed future, which turns into an endless microtask chain. It was captured with a zone `scheduleMicrotask` hook: 100,000 microtasks, all scheduled from `devtool.dart:203`.
+  3. `RiverpodDevtool.addEvent` (`devtool.dart`, debug only) loops `while (true) { await Future.wait(pending) }` over that permanently completed future. That turns into an endless microtask chain. It was captured with a zone `scheduleMicrotask` hook: 100,000 microtasks, all scheduled from `devtool.dart:203`.
+
+**About the cycle in release builds:** riverpod's cycle checks run only in debug builds. Issue #2336 calls them "circular dependencies asserts". Release builds have no check, so a cycle that appears at runtime is not reported:
+- the synchronous read returns a wrong value (`x = 25711` in the minimal repro);
+- then a stack overflow escapes from riverpod's scheduler as an unhandled error.
+
+Minimal repro: `packages/orvo_benchmarks/tool/riverpod_cycle.dart` (pure riverpod). orvo detects the cycle with `CycleError` in every build mode.
 
 **Reproduce:**
 
 ```
 cd packages/orvo_benchmarks
 dart test
-dart run bin/correctness.dart                   # asserts off
-dart run --enable-asserts bin/correctness.dart  # asserts on; the table prints,
-                                                # then the process does not exit
+dart run bin/correctness.dart                          # debug (JIT)
+dart compile exe bin/correctness.dart -o /tmp/c && /tmp/c   # release (AOT)
+dart compile exe tool/riverpod_cycle.dart -o /tmp/rc && /tmp/rc
 dart compile exe bin/compare.dart -o /tmp/compare && /tmp/compare
 ```
 

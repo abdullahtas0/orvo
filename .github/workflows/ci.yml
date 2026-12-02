@@ -127,6 +127,10 @@ jobs:
     # are not run in CI: hosted runners are too noisy for them.
     name: benchmarks (adapters, behavior table)
     runs-on: ubuntu-latest
+    # The behavior table used to hang here: riverpod 3.5.0 spins forever in
+    # debug builds after the #4808 scenario. Scenarios now run in isolates
+    # with a time limit; this is the backstop.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -137,9 +141,14 @@ jobs:
       - name: Adapter and comparative scenario tests
         working-directory: packages/orvo_benchmarks
         run: dart test
-      - name: Behavior table
+      - name: Behavior table (debug, JIT)
         working-directory: packages/orvo_benchmarks
         run: dart run bin/correctness.dart
+      - name: Behavior table (release, AOT)
+        working-directory: packages/orvo_benchmarks
+        run: |
+          dart compile exe bin/correctness.dart -o "$RUNNER_TEMP/correctness"
+          "$RUNNER_TEMP/correctness"
 
   pana:
     # pub.dev score (target 160/160) and Wasm readiness of packages/orvo.
