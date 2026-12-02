@@ -1,4 +1,5 @@
-// Frame timings for updating every cell, per library. Run in profile mode:
+// Frame timings per workload and library: every cell written per frame,
+// and one cell written per frame. Run in profile mode:
 //   flutter drive --profile -d macos \
 //     --driver=test_driver/perf_driver.dart \
 //     --target=integration_test/rebuild_test.dart
@@ -22,8 +23,10 @@ void main() {
   // others). Every library is warmed up once before any is measured.
   testWidgets('warm up every library', (tester) async {
     for (final lib in Lib.values) {
-      late UpdateAll update;
-      await tester.pumpWidget(buildBenchApp(lib, (u) => update = u));
+      late Update update;
+      await tester.pumpWidget(
+        buildBenchApp(lib, Workload.all, (u) => update = u),
+      );
       await tester.pumpAndSettle();
       for (var round = 1; round <= frames; round++) {
         update(round);
@@ -33,34 +36,66 @@ void main() {
     }
   });
 
-  for (final lib in Lib.values) {
-    testWidgets('update $cellCount cells per frame: ${lib.name}', (
-      tester,
-    ) async {
-      late UpdateAll update;
-      await tester.pumpWidget(buildBenchApp(lib, (u) => update = u));
-      await tester.pumpAndSettle();
-      // Warm up.
-      for (var round = 1; round <= 20; round++) {
-        update(round);
-        await tester.pump();
-      }
-      await binding.traceAction(
-        () async {
-          for (var round = 100; round < 100 + frames; round++) {
-            update(round);
-            await tester.pump();
-          }
-        },
-        // 'all' would include the VM API stream, whose events overflow the
-        // timeline buffer and push out the frame events.
-        streams: const ['Dart', 'Embedder', 'GC'],
-        reportKey: 'rebuild_${lib.name}',
-      );
-      // Every cell must show the last value.
-      final last = (100 + frames - 1).toString();
-      expect(find.text(last), findsNWidgets(cellCount));
-      await tester.pumpWidget(const SizedBox());
-    });
+  for (final workload in Workload.values) {
+    for (final lib in Lib.values) {
+      testWidgets('${workload.name} of $cellCount cells per frame: '
+          '${lib.name}', (tester) async {
+        late Update update;
+        await tester.pumpWidget(
+          buildBenchApp(lib, workload, (u) => update = u),
+        );
+        await tester.pumpAndSettle();
+        // Warm up.
+        for (var round = 1; round <= 20; round++) {
+          update(round);
+          await tester.pump();
+        }
+        // The writes run before each frame, outside the traced frame build,
+        // so they are timed separately: the update call and the microtasks
+        // it queued (bloc delivers state changes in a microtask).
+        final writes = <int>[];
+        final sw = Stopwatch();
+        await binding.traceAction(
+          () async {
+            for (var round = 100; round < 100 + frames; round++) {
+              sw
+                ..reset()
+                ..start();
+              update(round);
+              await Future<void>.microtask(() {});
+              sw.stop();
+              writes.add(sw.elapsedMicroseconds);
+              await tester.pump();
+            }
+          },
+          // 'all' would include the VM API stream, whose events overflow
+          // the timeline buffer and push out the frame events.
+          streams: const ['Dart', 'Embedder', 'GC'],
+          reportKey: 'rebuild_${workload.name}_${lib.name}',
+        );
+        binding.reportData!['writes_${workload.name}_${lib.name}'] = writes;
+        final last = (100 + frames - 1).toString();
+        switch (workload) {
+          case Workload.all:
+            // Every cell must show the last value.
+            expect(find.text(last), findsNWidgets(cellCount));
+          case Workload.one:
+            // Each traced frame wrote a different cell; each shows its round.
+            for (var round = 100; round < 100 + frames; round++) {
+              expect(find.text('$round'), findsOneWidget);
+            }
+            expect(find.text('0'), findsNWidgets(cellCount - frames - 20));
+          case Workload.burst:
+            // The last cellCount / burstSize rounds wrote every cell once.
+            for (var k = 0; k < cellCount ~/ burstSize; k++) {
+              expect(
+                find.text('${100 + frames - 1 - k}'),
+                findsNWidgets(burstSize),
+              );
+            }
+        }
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
   }
 }

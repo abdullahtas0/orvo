@@ -1,5 +1,5 @@
 name: orvo_flutter_benchmarks
-description: Widget rebuild benchmarks for orvo against flutter_riverpod and signals_flutter. Not published.
+description: Widget rebuild benchmarks for orvo against flutter_riverpod, signals_flutter, flutter_bloc and provider. Not published.
 publish_to: none
 version: 1.0.0+1
 
@@ -11,9 +11,11 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  flutter_bloc: ^9.1.2
   flutter_riverpod: ^3.5.0
   orvo:
     path: ../orvo
+  provider: ^6.1.5+1
   signals_flutter: ^7.1.0
 
 dev_dependencies:
