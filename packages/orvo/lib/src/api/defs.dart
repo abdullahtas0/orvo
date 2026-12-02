@@ -460,8 +460,26 @@ final class Family<K, D extends NodeDef<Object?>> {
   NodeDef<Object?> _build(Object? key) => _builder(key as K);
 
   /// The definition for [key]. Equal keys share one node in a container.
-  D call(K key) =>
-      buildMember(this as Family<Object?, NodeDef<Object?>>, key, null) as D;
+  ///
+  /// Recently used keys return the definition built before instead of
+  /// running the builder again: a widget calls `story(id)` on every build,
+  /// and building the definition cost as much as the rest of a watch
+  /// (ADR-0024). Definitions are immutable, so this changes nothing else.
+  D call(K key) {
+    final recent = _recent[key];
+    if (recent != null) return recent;
+    final def =
+        buildMember(this as Family<Object?, NodeDef<Object?>>, key, null) as D;
+    // Bounded: cleared when full (removing the oldest one by one walks the
+    // holes a LinkedHashMap leaves behind).
+    if (_recent.length >= _recentLimit) _recent.clear();
+    _recent[key] = def;
+    return def;
+  }
+
+  /// How many definitions [call] keeps.
+  static const int _recentLimit = 1024;
+  final Map<K, D> _recent = {};
 
   /// Replaces the definition of every key in one container (tests,
   /// scopes). [build] must return the same kind of definition.

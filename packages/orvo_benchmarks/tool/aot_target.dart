@@ -3,6 +3,7 @@
 // It prints a DWARF stack trace header first: the symbolizer needs the
 // address the snapshot's instructions were loaded at.
 import 'package:orvo/core.dart' as api;
+import 'package:orvo/query.dart' as q;
 import 'package:orvo/src/core/graph.dart' as o;
 
 const _modes = [
@@ -14,6 +15,7 @@ const _modes = [
   'broad',
   'repeated',
   'broad_public',
+  'rewatch',
 ];
 
 void main(List<String> args) {
@@ -93,6 +95,29 @@ void main(List<String> args) {
         for (var k = 0; k < 1000; k++) {
           c.set(head.to(++n));
         }
+      }
+      print(sink);
+      return;
+    case 'rewatch': // query_bench's cache hit: watch 1000 fresh keys again
+      final c = api.OrvoContainer();
+      final item = api.family(
+        (int k) => q.query(
+          (ref) => Future.value(k),
+          staleTime: const Duration(minutes: 1),
+        ),
+      );
+      for (var k = 0; k < 1000; k++) {
+        c.listen(item(k), (_, _) {})();
+      }
+      final sw = Stopwatch()..start();
+      while (sw.elapsedMilliseconds < 8000) {
+        final stops = [
+          for (var k = 0; k < 1000; k++) c.listen(item(k), (_, _) {}),
+        ];
+        for (final stop in stops) {
+          stop();
+        }
+        sink += stops.length;
       }
       print(sink);
       return;

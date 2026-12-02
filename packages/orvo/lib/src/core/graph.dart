@@ -680,6 +680,11 @@ sealed class Node<T> {
   /// How many of [_observers] are live (see [observerCount]).
   int _liveObservers = 0;
 
+  /// A slot for the code that created this node (the container keeps its
+  /// per-node bookkeeping here instead of in maps keyed by node: a watch
+  /// and an unwatch then cost field reads, not hash lookups).
+  Object? owner;
+
   /// Scratch mark for `_Computation._resubscribe`.
   int _epochMark = 0;
 
@@ -1019,6 +1024,13 @@ mixin _Computation {
   }
 
   void _resubscribe(List<Node<Object?>> oldDeps, List<Node<Object?>> newDeps) {
+    if (oldDeps.isEmpty) {
+      // A first run: everything is new.
+      for (final dep in newDeps) {
+        _subscribeTo(dep);
+      }
+      return;
+    }
     // Compared with marks on the nodes, not identity sets: nothing is
     // allocated when nothing changes membership (ADR-0024). Both lists are
     // worked out before any subscription, whose hooks may run other code.

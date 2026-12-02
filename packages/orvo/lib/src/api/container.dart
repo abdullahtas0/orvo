@@ -111,27 +111,24 @@ final class OrvoContainer implements Ref {
   /// (ADR-0021): the first one made for it, or the override's.
   final Map<_Key, NodeDef<Object?>> _members = {};
 
-  /// The key of each keyed node, to release it when it is unwatched.
-  final Map<Node<Object?>, _Key> _memberNodes = Map.identity();
   final Set<_Key> _releaseCandidates = {};
   Timer? _releaseTimer;
 
   /// Queries that lost their last watcher, checked on [_unwatchedTimer].
-  final Set<_AsyncRunner<Object?>> _unwatchedCandidates = Set.identity();
+  /// A list with a flag on each runner (`_AsyncRunner.unwatchedQueued`):
+  /// no hashing per unwatch.
+  final List<_AsyncRunner<Object?>> _unwatchedCandidates = [];
   Timer? _unwatchedTimer;
 
   // Queries (ADR-0023).
   final Set<_AsyncRunner<Object?>> _queries = Set.identity();
-  final Map<Node<Object?>, _AsyncRunner<Object?>> _queryOfNode = Map.identity();
   LifecycleHook? _queriesVisible;
   LifecycleHook? _queriesHidden;
   void Function()? _stopOnline;
-  final Map<_Key, Timer> _cacheTimers = {};
-  final Set<_Key> _cacheExpired = {};
   final Map<NodeDef<Object?>, Node<Object?>> _nodes = Map.identity();
   // A set: stopping a listener removes it in O(1) (a list made stopping
   // 10k listeners quadratic; keyed_async benchmark).
-  final Set<EffectNode> _listeners = Set.identity();
+  _Listener? _firstListener;
   bool _disposed = false;
 
   /// The app lifecycle, as a graph node with hooks (ADR-0012).
@@ -200,7 +197,7 @@ final class OrvoContainer implements Ref {
     }
     _nodes[def] = node;
     if (member != null) {
-      _memberNodes[node] = member;
+      _infoOf(node).member = member;
       // Released at the end of the turn unless something watches it.
       _scheduleRelease(member);
     }
@@ -232,27 +229,36 @@ final class OrvoContainer implements Ref {
     return member == null ? def : _resolve(def, member);
   }
 
+  /// The container's bookkeeping for [node], created on first use.
+  _NodeInfo _infoOf(Node<Object?> node) =>
+      (node.owner ??= _NodeInfo()) as _NodeInfo;
+
   void _onUnobserved(Node<Object?> node) {
-    final query = _queryOfNode[node];
+    final info = node.owner as _NodeInfo?;
+    if (info == null) return;
+    final query = info.query;
     if (query != null && !query.watched) _scheduleUnwatched(query);
-    final key = _memberNodes[node];
+    final key = info.member;
     if (key != null) _scheduleRelease(key);
   }
 
   void _onObserved(Node<Object?> node) {
-    final key = _memberNodes[node];
-    if (key != null) {
+    final info = node.owner as _NodeInfo?;
+    if (info == null) return;
+    if (info.member != null) {
       // Watched again within its cache time: keep it.
-      _cacheTimers.remove(key)?.cancel();
-      _cacheExpired.remove(key);
+      // Leaving its bucket is enough: the bucket's timer skips it.
+      info
+        ..cacheBucket = null
+        ..cacheExpired = false;
     }
-    _queryOfNode[node]?.onWatched();
+    info.query?.onWatched();
   }
 
   void _registerQuery(_AsyncRunner<Object?> query) {
     _queries.add(query);
-    _queryOfNode[query.state] = query;
-    _queryOfNode[query.future] = query;
+    _infoOf(query.state).query = query;
+    _infoOf(query.future).query = query;
     _queriesVisible ??= lifecycle.on(
       LifecycleTransition.visible,
       () => batch(() {
@@ -284,9 +290,8 @@ final class OrvoContainer implements Ref {
 
   void _unregisterQuery(_AsyncRunner<Object?> query) {
     _queries.remove(query);
-    _queryOfNode
-      ..remove(query.state)
-      ..remove(query.future);
+    (query.state.owner as _NodeInfo?)?.query = null;
+    (query.future.owner as _NodeInfo?)?.query = null;
   }
 
   /// Makes [target] stale: a query (async definition), a key of a family,
@@ -319,15 +324,41 @@ final class OrvoContainer implements Ref {
   /// after its awaits, which are microtasks.
   void _scheduleUnwatched(_AsyncRunner<Object?> query) {
     if (_disposed) return;
-    _unwatchedCandidates.add(query);
+    if (!query.unwatchedQueued) {
+      query.unwatchedQueued = true;
+      _unwatchedCandidates.add(query);
+    }
     _unwatchedTimer ??= Timer(Duration.zero, () {
       _unwatchedTimer = null;
       final candidates = List.of(_unwatchedCandidates);
       _unwatchedCandidates.clear();
       for (final q in candidates) {
+        q.unwatchedQueued = false;
         if (!q.watched) q.onUnwatched();
       }
     });
+  }
+
+  /// Cache-time timers running (see [_releaseCandidatesNow]).
+  final Set<_CacheBucket> _cacheBuckets = Set.identity();
+
+  _CacheBucket _newCacheBucket(Duration cacheTime) {
+    late final _CacheBucket bucket;
+    bucket = _CacheBucket(
+      Timer(cacheTime, () {
+        _cacheBuckets.remove(bucket);
+        for (final (info, key) in bucket.entries) {
+          // Watched again or released since: no longer in this bucket.
+          if (!identical(info.cacheBucket, bucket)) continue;
+          info
+            ..cacheBucket = null
+            ..cacheExpired = true;
+          _scheduleRelease(key);
+        }
+      }),
+    );
+    _cacheBuckets.add(bucket);
+    return bucket;
   }
 
   void _scheduleRelease(_Key key) {
@@ -351,6 +382,10 @@ final class OrvoContainer implements Ref {
     // Whole batches: taking `first` and removing it one at a time is
     // quadratic on a LinkedHashSet, whose removals leave holes that `first`
     // walks over (20k keys took 4x as long as 10k).
+    // Keys found unwatched in this pass share one timer per cache time,
+    // not one each (1000 timers made re-watching 1000 keys 2x slower than
+    // riverpod in query_bench).
+    Map<Duration, _CacheBucket>? buckets;
     while (_releaseCandidates.isNotEmpty && !_disposed) {
       final batch = _releaseCandidates.toList();
       _releaseCandidates.clear();
@@ -360,14 +395,19 @@ final class OrvoContainer implements Ref {
         if (def == null || _isWatched(def)) continue;
         // A keyed query is kept for its cache time first (ADR-0023).
         if (def case AsyncDerivedDef(queryOptions: final options?)
-            when options.cacheTime > Duration.zero &&
-                !_cacheExpired.remove(key)) {
-          _cacheTimers[key] ??= Timer(options.cacheTime, () {
-            _cacheTimers.remove(key);
-            _cacheExpired.add(key);
-            _scheduleRelease(key);
-          });
-          continue;
+            when options.cacheTime > Duration.zero) {
+          final info = _infoOf(_nodes[def]!);
+          if (info.cacheExpired) {
+            info.cacheExpired = false;
+          } else {
+            if (info.cacheBucket == null) {
+              final bucket = (buckets ??= {})[options.cacheTime] ??=
+                  _newCacheBucket(options.cacheTime);
+              info.cacheBucket = bucket;
+              bucket.entries.add((info, key));
+            }
+            continue;
+          }
         }
         final runner = _asyncRunners[def];
         if (runner != null && runner.awaited) {
@@ -392,7 +432,8 @@ final class OrvoContainer implements Ref {
     for (final d in [def, if (def is AsyncDerivedDef) def.future]) {
       final node = _nodes.remove(d);
       if (node == null) continue;
-      _memberNodes.remove(node);
+      (node.owner as _NodeInfo?)?.cacheBucket = null;
+      node.owner = null;
       // Disposing a derived node unsubscribes it from its dependencies,
       // which schedules the keyed ones among them.
       node.dispose();
@@ -493,10 +534,26 @@ final class OrvoContainer implements Ref {
       // A constant without a name: no string built per listener.
       label: name == null ? 'listen(node)' : 'listen($name)',
     );
-    _listeners.add(effect);
+    // Listeners are linked in a list (removal is O(1) without hashing: a
+    // set's hash lookups were most of a watch in the query benchmark).
+    final entry = _Listener(effect);
+    final head = _firstListener;
+    if (head != null) {
+      entry.next = head;
+      head.previous = entry;
+    }
+    _firstListener = entry;
     return () {
+      if (entry.removed) return;
+      entry.removed = true;
       effect.dispose();
-      _listeners.remove(effect);
+      final previous = entry.previous, next = entry.next;
+      if (previous == null) {
+        _firstListener = next;
+      } else {
+        previous.next = next;
+      }
+      next?.previous = previous;
     };
   }
 
@@ -512,16 +569,18 @@ final class OrvoContainer implements Ref {
     _unwatchedTimer?.cancel();
     _unwatchedTimer = null;
     _unwatchedCandidates.clear();
-    for (final timer in _cacheTimers.values) {
-      timer.cancel();
+    for (final bucket in _cacheBuckets) {
+      bucket.timer.cancel();
     }
-    _cacheTimers.clear();
+    _cacheBuckets.clear();
     _queriesVisible?.cancel();
     _queriesHidden?.cancel();
-    for (final listener in _listeners) {
-      listener.dispose();
+    for (var l = _firstListener; l != null; l = l.next) {
+      l
+        ..removed = true
+        ..effect.dispose();
     }
-    _listeners.clear();
+    _firstListener = null;
     for (final runner in _asyncRunners.values) {
       runner.dispose();
     }
@@ -547,6 +606,38 @@ final class OrvoContainer implements Ref {
 /// a dependency changes, and a source holds the resulting [AsyncValue].
 /// A family key: the family and the key.
 typedef _Key = ({Family<Object?, NodeDef<Object?>> family, Object? key});
+
+/// A listener started by [OrvoContainer.listen], linked in the container's
+/// list.
+final class _Listener {
+  _Listener(this.effect);
+  final EffectNode effect;
+  _Listener? previous;
+  _Listener? next;
+  bool removed = false;
+}
+
+/// What a container keeps per node (`Node.owner`).
+final class _NodeInfo {
+  /// The family key of a keyed node, to release it when it is unwatched.
+  _Key? member;
+
+  /// The query this node is the state or future of (ADR-0023).
+  _AsyncRunner<Object?>? query;
+
+  /// The cache-time bucket a keyed query waits in after its last watcher
+  /// left, and whether its cache time has run out (ADR-0023).
+  _CacheBucket? cacheBucket;
+  bool cacheExpired = false;
+}
+
+/// Keyed queries whose cache time started in the same release pass, with
+/// one timer for all of them.
+final class _CacheBucket {
+  _CacheBucket(this.timer);
+  final Timer timer;
+  final List<(_NodeInfo, _Key)> entries = [];
+}
 
 final class _AsyncRunner<T> {
   _AsyncRunner(this.container, AsyncDerivedDef<T> def, Override? override)
@@ -590,6 +681,9 @@ final class _AsyncRunner<T> {
   int _retryCount = 0;
   Object? _lastError;
   bool _isRetry = false;
+
+  /// In the container's unwatched queue.
+  bool unwatchedQueued = false;
 
   /// A load was cancelled because nothing watched it any more: the next
   /// watcher starts it again.
