@@ -128,20 +128,11 @@ The two other implementations follow riverpod's debounce recipe and bloc's searc
 
 ## Numbers, not adjectives
 
-Every number here comes from a benchmark you can run. Method, machine and raw output: [benchmark/RESULTS.md](benchmark/RESULTS.md).
+Every number comes from a benchmark in this repository, run with the same code against each library, and regenerated with this chart on every release.
 
-| Workload (AOT) | orvo | preact_signals 7.0.0 | MobX 2.7.0 | riverpod 3.5.0 |
-|---|---|---|---|---|
-| Diamond, 100k write+read | 58.2 ms | 60.6 ms | 160.8 ms | 1347 ms |
-| Chain of 1000, 2k write+read | 105.4 ms | 109.8 ms | 348.1 ms | 2831 ms |
-| Memory per node | ~370 B | ~310 B | ~760 B | ~3750 B |
-| 10k writes in one turn, 100 listeners | 100 listener calls* | 1,000,000 | 1,000,000 | 100 |
-| Release 10k watched keys (`family`) | 6.4 ms | – | – | 171 ms |
-| Async chain of 3, 2000 updates | 5.8 ms | – | – | 11.9 ms |
+{{include:benchmark/latest/summary.md}}
 
-\* with a deferring scheduler: `MicrotaskScheduler`, or the frame-aware scheduler `OrvoScope` installs in apps.
-
-Creating nodes is about 1.4× slower than preact_signals, and frame times with 1000 cells show no meaningful difference between the three. Every pull request runs these benchmarks again, and CI fails if orvo falls far behind preact_signals measured on the same machine.
+Every pull request runs the benchmarks again, and CI fails if orvo falls far behind preact_signals or riverpod measured on the same machine.
 
 ## Tested like it matters
 

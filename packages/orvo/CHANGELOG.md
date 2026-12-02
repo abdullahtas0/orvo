@@ -1,4 +1,4 @@
-## Unreleased
+## 1.0.1
 
 - Performance: releasing many keyed nodes, or stopping many listeners, at
   once is linear instead of quadratic. 10k keys that share a dependency
@@ -6,6 +6,9 @@
   Removing an observer swaps instead of shifting the list, nodes with many
   observers keep an index of positions, `container.listen` keeps its
   listeners in a set, and keys released together unsubscribe in one pass.
+- Benchmarks: a chart and a summary of the latest results in the README,
+  and a benchmark page with every table, the method and how to reproduce
+  it (`benchmark/README.md`); MobX 2.7.0 added to the comparison.
 
 ## 1.0.0
 

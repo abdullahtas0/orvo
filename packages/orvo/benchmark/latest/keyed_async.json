@@ -1,0 +1,53 @@
+{
+  "rounds": 7,
+  "results": {
+    "Watch 10k keys": {
+      "orvo": {
+        "median_us": 13914,
+        "min_us": 8396,
+        "max_us": 18543
+      },
+      "riverpod 3.5.0": {
+        "median_us": 20431,
+        "min_us": 15236,
+        "max_us": 26946
+      }
+    },
+    "Write their input, 10k keys update": {
+      "orvo": {
+        "median_us": 1623,
+        "min_us": 1540,
+        "max_us": 4313
+      },
+      "riverpod 3.5.0": {
+        "median_us": 312093,
+        "min_us": 301176,
+        "max_us": 338246
+      }
+    },
+    "Stop watching 10k keys, until released": {
+      "orvo": {
+        "median_us": 5827,
+        "min_us": 5766,
+        "max_us": 5906
+      },
+      "riverpod 3.5.0": {
+        "median_us": 155087,
+        "min_us": 150400,
+        "max_us": 160831
+      }
+    },
+    "Async chain of 3, 2000 updates awaited": {
+      "orvo": {
+        "median_us": 5718,
+        "min_us": 5627,
+        "max_us": 5915
+      },
+      "riverpod 3.5.0": {
+        "median_us": 11548,
+        "min_us": 11467,
+        "max_us": 11730
+      }
+    }
+  }
+}
