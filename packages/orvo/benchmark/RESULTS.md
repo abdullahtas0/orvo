@@ -639,6 +639,6 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 - **hydrated_bloc** serializes the state and writes it on every change (`hydrated_bloc@11.0.1:lib/src/hydrated_bloc.dart:216-227`), so 1000 changes are 1000 `toJson` calls and 1000 writes.
 - **orvo** debounces, so the burst is one write. The main-thread time above does not include that write's single encode, which runs once after the burst.
 - **Restoring 1 MB** takes 11.5 ms on an M1, about two-thirds of a 60 Hz frame at startup, and longer on a phone.
-  - For values that large, the guide shows an asynchronous codec that decodes in an isolate (`compute`).
+  - For values that large, the codec can be asynchronous and decode in an isolate (Flutter's `compute`); the guide says so, and the tests cover asynchronous codecs.
   - hydrated_bloc's storage keeps decoded maps in hive, so it has no text to decode at this point; its cost moves to opening the box, which this benchmark does not measure.
 - **Migration**, the other comparison plan-1x asked for: hydrated_bloc has no schema versions (#4639). Its `_migration` moves hive storage formats (`hydrated_storage.dart:115`). There is no behavior to compare it on, so the migration tests are orvo's own (`test/persist/persist_test.dart`).
