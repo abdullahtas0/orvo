@@ -24,6 +24,10 @@ sealed class NodeDef<T> {
   /// Whether observers must never see this node's value.
   final bool sensitive;
 
+  /// The family and key this definition was made for, or null for a
+  /// global definition (ADR-0021). Set by [Family.call].
+  _Member? _member;
+
   /// Calls the [visitor] method for this kind of definition with the
   /// definition's own value type. The container uses it to create nodes of
   /// the right type, whatever type a call site inferred.
@@ -162,6 +166,14 @@ final class AsyncFutureDef<T> extends NodeDef<Future<T>> {
   /// The asynchronous definition whose result this is.
   final AsyncDerivedDef<T> source;
 
+  // The future of a keyed definition is keyed too: created lazily, after
+  // Family.call has set the source's member.
+  @override
+  _Member? get _member => source._member;
+
+  @override
+  set _member(_Member? value) {}
+
   @override
   R accept<R>(DefVisitor<R> visitor) => visitor.visitAsyncFuture<T>(this);
 }
@@ -271,13 +283,31 @@ final class ActionDef<A, T> extends NodeDef<AsyncValue<T>> {
 
 /// Replaces a definition's initial value or computation in one container.
 final class Override {
-  Override._(this.def, this.create);
+  Override._(NodeDef<Object?> this.def, Object? Function(Ref ref) this.create)
+    : family = null,
+      familyReplacement = null;
 
-  /// The definition being replaced.
-  final NodeDef<Object?> def;
+  Override._family(
+    Family<Object?, NodeDef<Object?>> this.family,
+    Family<Object?, NodeDef<Object?>> this.familyReplacement,
+  ) : def = null,
+      create = null;
 
-  /// Creates the replacement value.
-  final Object? Function(Ref ref) create;
+  /// The definition being replaced, for a definition override.
+  @internal
+  final NodeDef<Object?>? def;
+
+  /// Creates the replacement value, for a definition override.
+  @internal
+  final Object? Function(Ref ref)? create;
+
+  /// The family being replaced, for a family override.
+  @internal
+  final Family<Object?, NodeDef<Object?>>? family;
+
+  /// Builds the replacement definitions, for a family override.
+  @internal
+  final Family<Object?, NodeDef<Object?>>? familyReplacement;
 }
 
 /// Defines a writable value.
@@ -336,3 +366,94 @@ ActionDef<A, T> action<A, T>(
   String? name,
   bool sensitive = false,
 }) => ActionDef<A, T>._(body, concurrency, name, sensitive);
+
+/// The family and key of a keyed definition.
+final class _Member {
+  _Member(this.family, this.key);
+
+  final Family<Object?, NodeDef<Object?>> family;
+  final Object? key;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Member && identical(other.family, family) && other.key == key;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(family), key);
+}
+
+/// The family and key of [def], or null for a global definition.
+@internal
+({Family<Object?, NodeDef<Object?>> family, Object? key})? memberOf(
+  NodeDef<Object?> def,
+) {
+  final member = def._member;
+  return member == null ? null : (family: member.family, key: member.key);
+}
+
+/// The definition [family] builds for [key] in a container with this
+/// override, or the family's own definition.
+@internal
+NodeDef<Object?> buildMember(
+  Family<Object?, NodeDef<Object?>> family,
+  Object? key,
+  Family<Object?, NodeDef<Object?>>? replacement,
+) {
+  final def = (replacement ?? family)._build(key);
+  if (def is ActionDef) {
+    throw ArgumentError(
+      'family() cannot build an action: an action already takes an '
+      'argument, so pass the key as the argument instead.',
+    );
+  }
+  def._member = _Member(family, key);
+  return def;
+}
+
+/// Definitions made from a key, one node per key in each container
+/// (ADR-0021).
+///
+/// ```dart
+/// final story = family(
+///   (int id) => asyncDerived((ref) => api.fetchStory(id), name: 'story($id)'),
+/// );
+///
+/// // In a widget:
+/// final value = ref.watch(story(42));
+/// ```
+///
+/// Keys must compare by value (`int`, `String`, enums, records, or classes
+/// with `==`). A keyed node that nothing watches is released at the end of
+/// the turn, and its asynchronous work is cancelled; reading the key again
+/// builds it again. A key that is only read, not watched, is released the
+/// same way. Global definitions are never released.
+final class Family<K, D extends NodeDef<Object?>> {
+  Family._(this._builder, this.name);
+
+  final D Function(K key) _builder;
+
+  /// Used in diagnostics.
+  final String? name;
+
+  NodeDef<Object?> _build(Object? key) => _builder(key as K);
+
+  /// The definition for [key]. Equal keys share one node in a container.
+  D call(K key) =>
+      buildMember(this as Family<Object?, NodeDef<Object?>>, key, null) as D;
+
+  /// Replaces the definition of every key in one container (tests,
+  /// scopes). [build] must return the same kind of definition.
+  Override overrideWith(D Function(K key) build) => Override._family(
+    this as Family<Object?, NodeDef<Object?>>,
+    Family<K, D>._(build, name) as Family<Object?, NodeDef<Object?>>,
+  );
+
+  @override
+  String toString() => name ?? 'family#${identityHashCode(this)}';
+}
+
+/// Defines a [Family]: one definition per key, built by [build].
+Family<K, D> family<K, D extends NodeDef<Object?>>(
+  D Function(K key) build, {
+  String? name,
+}) => Family<K, D>._(build, name);

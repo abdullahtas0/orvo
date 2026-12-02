@@ -14,6 +14,9 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **riverpod:** `StateProvider` / `NotifierProvider` (synchronous state) | `state((ref) => initial)`; write with `ref.set(def.to(value))` / `ref.update(def, (old) => new)` |
 | **riverpod:** `Provider((ref) => ...)` | `derived((ref) => ...)` |
 | **riverpod:** `FutureProvider` / `AsyncNotifier` build | `asyncDerived((ref) async => ...)`, same `AsyncValue` idea (`AsyncData`, `AsyncLoading`, `AsyncError`, plus `AsyncIdle`) |
+| **riverpod:** `.family` (`FutureProvider.family`, ...) | `family((K key) => definition)`; call it with the key: `ref.watch(story(id))` |
+| **riverpod:** `autoDispose` | automatic for keyed definitions: released when nothing watches them; global definitions live with the scope |
+| **riverpod:** `ref.watch(provider.future)` | `await ref.watch(def.future)` |
 | **riverpod:** `ref.invalidate` / `ref.refresh` on a future | `container.refresh(asyncDef)` (keeps the previous data while loading) |
 | **riverpod:** `ConsumerWidget` / `Consumer` | `OrvoWidget` / `OrvoBuilder` |
 | **riverpod:** `ProviderContainer` in tests | `testContainer()` from `package:orvo/testing.dart` |

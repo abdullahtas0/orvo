@@ -40,6 +40,8 @@ Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişi
 | INV-30 | **AsyncValue önceki veriyi korur.** Yükleme ve hata durumları, varsa önceki başarılı veriyi taşır. Yenileme sırasında UI boşa düşmez. |
 | INV-31 | **Hata kaybolmaz.** Async bir hata ya `AsyncValue.error` olarak görünür ya da gözlemci API'sine iletilir. Sessizce yutulmaz. |
 | INV-32 | **`def.future` her zaman sonuçlanır.** Bir yükleme dönemine ait Future, dönemin sonundaki ilk veri ya da hatayla tamamlanır, aradaki çalışmalar iptal edilse bile. Container dispose edilince `DisposedNodeError` ile tamamlanır ([ADR-0020](adr/0020-async-node-beklemek.md)). |
+| INV-33 | **Aynı aile ve eşit anahtar tek node'dur.** Bir container'da `story(1)` her çağrıda aynı node'a çözülür ([ADR-0021](adr/0021-anahtarli-tanimlar.md)). |
+| INV-34 | **İzlenmeyen anahtarlı node bırakılır.** Hiçbir şeyin izlemediği anahtarlı bir node, o olayın sonunda bırakılır ve async işi iptal edilir. Yükleme dönemi sürerken `future`'ı izlenmeden okunmuşsa dönem bitince bırakılır ([ADR-0021](adr/0021-anahtarli-tanimlar.md)). |
 
 ## Platform ve paket
 

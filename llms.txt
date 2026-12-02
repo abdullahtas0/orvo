@@ -1,6 +1,6 @@
 # orvo
 
-> orvo is a state management package for Flutter (Dart 3.14+, Flutter 3.50+). Definitions are top-level values: `state` for data you write, `derived` for computed values, `asyncDerived` for async data as an `AsyncValue`, and `action` for side effects with concurrency policies. Widgets extend `OrvoWidget` and read with `ref.watch` under one `OrvoScope`. No code generation. Works on Android, iOS, web (JS and Wasm), macOS, Windows and Linux.
+> orvo is a state management package for Flutter (Dart 3.14+, Flutter 3.50+). Definitions are top-level values: `state` for data you write, `derived` for computed values, `asyncDerived` for async data as an `AsyncValue`, `action` for side effects with concurrency policies, and `family` for one node per key. Widgets extend `OrvoWidget` and read with `ref.watch` under one `OrvoScope`. No code generation. Works on Android, iOS, web (JS and Wasm), macOS, Windows and Linux.
 
 ## Docs
 
@@ -11,7 +11,7 @@
 ## Agent skills
 
 - [orvo-core](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-core/SKILL.md): state, derived, widgets, overrides, equality
-- [orvo-async](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-async/SKILL.md): asyncDerived, AsyncValue, cancellation
+- [orvo-async](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-async/SKILL.md): asyncDerived, AsyncValue, cancellation, `.future`, family
 - [orvo-actions](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-actions/SKILL.md): actions and concurrency policies
 - [orvo-testing](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-testing/SKILL.md): testContainer, record, lifecycle simulation
 - [orvo-migrate](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-migrate/SKILL.md): moving from provider, riverpod or bloc

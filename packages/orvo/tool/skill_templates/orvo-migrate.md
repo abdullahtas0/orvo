@@ -14,6 +14,7 @@ description: >-
   - provider `ChangeNotifier` / riverpod `Notifier` / bloc `Cubit` state → one `state(...)` per field.
   - riverpod `Provider`, provider `Selector`, bloc `BlocSelector` → `derived(...)`.
   - riverpod `FutureProvider` / `AsyncNotifier.build` → `asyncDerived(...)`.
+  - riverpod `.family` → `family((K key) => definition)`, watched as `story(id)`; `autoDispose` is automatic for keyed definitions; `ref.watch(p.future)` → `await ref.watch(def.future)`.
   - Notifier/Cubit methods and bloc event handlers → one `action(...)` each.
   - bloc_concurrency `droppable()` / `restartable()` / `sequential()` → `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`.
   - `ConsumerWidget`, `Consumer`, `BlocBuilder`, `context.watch` → `OrvoWidget` / `OrvoBuilder` with `ref.watch`.

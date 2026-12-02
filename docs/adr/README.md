@@ -47,3 +47,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0018](0018-reaktif-graf-algoritmasi.md) | Reaktif graf algoritması: push-pull, bekleyen yazmalar | Kabul |
 | [0019](0019-tip-guvenli-yazma.md) | Yazmalar tanımın tipine göre derleme zamanında denetlenir | Kabul |
 | [0020](0020-async-node-beklemek.md) | Bir async node'un sonucunu beklemek: `def.future` | Kabul |
+| [0021](0021-anahtarli-tanimlar.md) | Anahtarlı tanımlar (`family`) ve izlenmeyen anahtarlı node'ların bırakılması | Kabul |

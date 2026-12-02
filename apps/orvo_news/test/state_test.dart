@@ -162,31 +162,52 @@ void main() {
         time: now,
         deleted: true,
       );
-      container.set(openStoryId.to(1003));
-      await load(container, openThread);
-      final thread = container.read(openThread).valueOrNull!;
-      expect(thread.story.id, 1003);
-      expect(thread.comments.map((c) => c.id), [5030, 5032]);
+      container.listen(thread(1003), (_, _) {});
+      await settle();
+      final loaded = container.read(thread(1003)).valueOrNull!;
+      expect(loaded.story.id, 1003);
+      expect(loaded.comments.map((c) => c.id), [5030, 5032]);
     });
 
-    test('replies load on demand, per comment', () async {
-      container.set(openStoryId.to(1003));
-      await load(container, openThread);
-      final comment = container.read(openThread).valueOrNull!.comments.first;
-      final run = container.run(loadReplies, comment);
+    test(
+      'each story has its own node: opening another story starts empty',
+      () async {
+        container.listen(thread(1003), (_, _) {});
+        await settle();
+        container.listen(thread(1002), (_, _) {});
+        final second = container.read(thread(1002));
+        expect(second, isA<AsyncLoading<Thread>>());
+        expect(second.valueOrNull, isNull);
+      },
+    );
+
+    test('replies load when shown, per comment', () async {
+      container.listen(thread(1003), (_, _) {});
+      await settle();
+      final comment = container.read(thread(1003)).valueOrNull!.comments.first;
+      container.listen(repliesOf(comment.id), (_, _) {});
       expect(
-        container.read(replies)[comment.id],
+        container.read(repliesOf(comment.id)),
         isA<AsyncLoading<List<Item>>>(),
       );
-      await run;
-      final loaded = container.read(replies)[comment.id]!.valueOrNull!;
+      await settle();
+      final loaded = container.read(repliesOf(comment.id)).valueOrNull!;
       expect(loaded.single.id, comment.kids.single);
     });
 
+    test('leaving a story page cancels its comment requests', () async {
+      fake.latency = const Duration(milliseconds: 200);
+      final stop = container.listen(thread(1003), (_, _) {});
+      await settle(const Duration(milliseconds: 250)); // story loaded
+      stop(); // comments are still loading
+      await settle(const Duration(milliseconds: 20));
+      expect(fake.cancelled, containsAll(['item/5030', 'item/5031']));
+    });
+
     test('a missing story is an error', () async {
-      container.set(openStoryId.to(42));
-      await load(container, openThread);
-      expect(container.read(openThread), isA<AsyncError<Thread?>>());
+      container.listen(thread(42), (_, _) {});
+      await settle();
+      expect(container.read(thread(42)), isA<AsyncError<Thread>>());
     });
   });
 

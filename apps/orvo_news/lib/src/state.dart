@@ -26,33 +26,22 @@ final api = state<HnApi>((ref) => HttpHnApi(http.Client()), name: 'api');
 /// Settings and bookmarks storage. `main` overrides it with [PrefsStore].
 final store = state<KeyValueStore>((ref) => MemoryStore(), name: 'store');
 
-/// Shares item requests between the feed and the story page, so an item is
-/// fetched once. Cleared on pull to refresh. (Per-item nodes would replace
-/// this: docs/dogfood.md D3.)
-final class HnCache {
-  HnCache(this._api);
+/// Bumped to reload every item that is in use (pull to refresh, retry).
+final itemsEpoch = state((ref) => 0, name: 'itemsEpoch');
 
-  final HnApi _api;
-  final Map<int, Future<Item?>> _items = {};
+/// One Hacker News item. Shared by the feed, the story page and the reply
+/// tree; released (and its request cancelled) when nothing shows it
+/// (ADR-0021).
+final item = family(
+  (int id) => asyncDerived((ref) {
+    ref.watch(itemsEpoch);
+    return ref.watch(api).item(id, cancel: ref.cancelSignal);
+  }, name: 'item($id)'),
+  name: 'item',
+);
 
-  /// Requests are shared by every caller, so they are not cancelled when one
-  /// caller goes away; a failed request is forgotten so a retry sends it
-  /// again.
-  Future<Item?> item(int id) =>
-      _items[id] ??= _forgetOnError(_api.item(id), () => _items.remove(id));
-
-  void clear() => _items.clear();
-
-  static Future<T> _forgetOnError<T>(
-    Future<T> future,
-    void Function() forget,
-  ) => future.catchError((Object error, StackTrace stack) {
-    forget();
-    Error.throwWithStackTrace(error, stack);
-  });
-}
-
-final hnCache = state((ref) => HnCache(ref.read(api)), name: 'hnCache');
+/// Reloads every item in use, and so whatever waits for them.
+void reloadItems(Ref ref) => ref.update(itemsEpoch, (n) => n + 1);
 
 // --- Feed ------------------------------------------------------------------
 
@@ -73,10 +62,9 @@ final feedIds = asyncDerived(
 /// already shown (the previous data stays in AsyncLoading).
 final feedStories = asyncDerived((ref) async {
   final shown = ref.watch(shownCount);
-  final cache = ref.watch(hnCache);
   final ids = await ref.watch(feedIds.future);
   final items = await Future.wait([
-    for (final id in ids.take(shown)) cache.item(id),
+    for (final id in ids.take(shown)) ref.watch(item(id).future),
   ]);
   return FeedPage([
     for (final item in items)
@@ -104,10 +92,10 @@ void loadMore(Ref ref) {
 }
 
 /// Reloads the feed and the shown stories from the network.
-void refreshFeed(Ref ref) {
-  ref.read(hnCache).clear();
+void refreshFeed(Ref ref) => ref.container.batch(() {
   ref.container.refresh(feedIds);
-}
+  reloadItems(ref);
+});
 
 // --- Story page ------------------------------------------------------------
 
@@ -119,47 +107,45 @@ final class Thread {
   final List<Item> comments;
 }
 
-/// The story shown on the story page.
-final openStoryId = state<int?>((ref) => null, name: 'openStoryId');
-
-final openThread = asyncDerived<Thread?>((ref) async {
-  final id = ref.watch(openStoryId);
-  if (id == null) return null;
-  final cache = ref.watch(hnCache);
-  final story = await cache.item(id);
-  if (story == null) throw const HnApiException('This story does not exist');
-  final comments = await Future.wait(story.kids.map(cache.item));
-  return Thread(story, [
-    for (final comment in comments)
-      if (comment != null && comment.visible) comment,
-  ]);
-}, name: 'openThread');
-
-/// Replies loaded so far, by parent comment id.
-final replies = state<Map<int, AsyncValue<List<Item>>>>(
-  (ref) => const {},
-  name: 'replies',
+/// A story with its top-level comments, one node per story (ADR-0021): a
+/// story page never shows another story's data while it loads.
+final thread = family(
+  (int id) => asyncDerived((ref) async {
+    final story = await ref.watch(item(id).future);
+    if (story == null) throw const HnApiException('This story does not exist');
+    final comments = await Future.wait([
+      for (final kid in story.kids) ref.watch(item(kid).future),
+    ]);
+    return Thread(story, [
+      for (final comment in comments)
+        if (comment != null && comment.visible) comment,
+    ]);
+  }, name: 'thread($id)'),
+  name: 'thread',
 );
 
-/// Loads the direct replies of a comment; runs for several comments at once.
-final loadReplies = action((ref, Item comment) async {
-  void put(AsyncValue<List<Item>> value) =>
-      ref.update(replies, (all) => {...all, comment.id: value});
+/// Whether a comment's replies are shown. Lives while its comment is on
+/// screen.
+final repliesShown = family(
+  (int id) => state((ref) => false, name: 'repliesShown($id)'),
+  name: 'repliesShown',
+);
 
-  put(const AsyncLoading());
-  try {
-    final cache = ref.read(hnCache);
-    final items = await Future.wait(comment.kids.map(cache.item));
-    put(
-      AsyncData([
-        for (final item in items)
-          if (item != null && item.visible) item,
-      ], updatedAt: ref.container.clock()),
-    );
-  } catch (error, stack) {
-    put(AsyncError(error, stack));
-  }
-}, name: 'loadReplies');
+/// The visible direct replies of a comment, loaded when they are shown.
+final repliesOf = family(
+  (int id) => asyncDerived((ref) async {
+    final comment = await ref.watch(item(id).future);
+    final replies = await Future.wait([
+      for (final kid in comment?.kids ?? const <int>[])
+        ref.watch(item(kid).future),
+    ]);
+    return [
+      for (final reply in replies)
+        if (reply != null && reply.visible) reply,
+    ];
+  }, name: 'repliesOf($id)'),
+  name: 'repliesOf',
+);
 
 // --- Search ----------------------------------------------------------------
 
@@ -201,6 +187,16 @@ final bookmarkedIds = derived(
   name: 'bookmarkedIds',
 );
 
+/// Whether one story is bookmarked. A row watches this, not the whole set,
+/// so a bookmark rebuilds only its own rows.
+final isBookmarked = family(
+  (int id) => derived(
+    (ref) => ref.watch(bookmarkedIds).contains(id),
+    name: 'isBookmarked($id)',
+  ),
+  name: 'isBookmarked',
+);
+
 void toggleBookmark(Ref ref, Item item) => ref.update(
   bookmarks,
   (list) => list.any((b) => b.id == item.id)
@@ -217,6 +213,13 @@ final readIds = state<Set<int>>((ref) {
   if (raw == null) return const {};
   return {...(jsonDecode(raw) as List<Object?>).cast<int>()};
 }, name: 'readIds');
+
+/// Whether one story has been opened.
+final isRead = family(
+  (int id) =>
+      derived((ref) => ref.watch(readIds).contains(id), name: 'isRead($id)'),
+  name: 'isRead',
+);
 
 void markRead(Ref ref, int id) {
   if (ref.read(readIds).contains(id)) return;

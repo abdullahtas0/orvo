@@ -18,10 +18,12 @@ export 'src/api/defs.dart'
         ActionDef,
         ActionRef,
         AsyncDerivedDef,
+        AsyncFutureDef,
         AsyncRef,
         Concurrency,
         Debounce,
         DerivedDef,
+        Family,
         NodeDef,
         Override,
         StateDef,
@@ -29,6 +31,7 @@ export 'src/api/defs.dart'
         action,
         asyncDerived,
         derived,
+        family,
         state;
 export 'src/core/errors.dart'
     show

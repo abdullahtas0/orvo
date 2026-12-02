@@ -59,7 +59,7 @@ Akıştaki hikâyeler iki adımlı: önce id listesi, sonra o sayfadaki öğeler
   - tazeleme `refresh(feedIds)` ile yapılıyor;
   - `RefreshIndicator` elle `Completer` kurmak yerine `await ref.read(feedStories.future)` kullanıyor.
 
-### D3: Anahtarlı node yok, yani family yok (yüksek), AÇIK
+### D3: Anahtarlı node yok, yani family yok (yüksek), ÇÖZÜLDÜ
 
 Hikâye sayfası, yanıtlar ve satır başına "yer imli mi?" bilgisi id'ye bağlı durumlar. orvo'da bir tanım tek bir node. Riverpod'daki `family`'nin (`riverpod@3.5.0:lib/src/providers/future_provider.dart:173`) karşılığı yok. Tanımları build içinde oluşturmak ise her seferinde yeni bir node demek, yani sızıntı (bkz. D4).
 
@@ -69,11 +69,18 @@ Uygulamada üç sonucu oldu:
 2. **Ölçülen gereksiz rebuild.** Her satır bütün `bookmarkedIds` kümesini izliyor. Tek bir yer imi değişince, oluşturulmuş 9 satır ile Saved sekmesindeki yeni satır, toplam 10 satır yeniden çiziliyor. Hikâye başına bir node olsaydı bu sayı 2 olurdu (`test/widget_test.dart`).
 3. **Elle yazılmış async durum.** Yanıtlar için `Map<int, AsyncValue<List<Item>>>` tutan bir state ve onu güncelleyen bir action yazmak gerekti. Yani `asyncDerived`'ın zaten yaptığı iş anahtar başına elle tekrarlandı.
 
-- **Karar:** 1.0'dan önce bir ADR ile çözülecek (ADR-0021). D4 ile birlikte ele alınmalı.
+- **Çözüm:** [ADR-0021](adr/0021-anahtarli-tanimlar.md), `family`. Uygulamada:
+  - `thread(id)`, `item(id)`, `repliesOf(id)`, `repliesShown(id)`, `isBookmarked(id)` ve `isRead(id)` anahtarlı.
+  - `openStoryId`, elle yazılmış `HnCache`, yanıt haritası ve onu dolduran action silindi. Hikâye sayfasındaki "doğru hikâye mi?" kontrolü de kalktı.
+  - **Ölçüm:** tek bir yer imi artık 10 değil 2 satırı yeniden çiziyor (`test/widget_test.dart`).
+  - Hikâye sayfasından çıkınca yorum istekleri iptal ediliyor.
+  - Daha fazla yükleme mevcut öğeleri yeniden istemiyor (`test/state_test.dart`: 40 hikâye için 40 istek).
 
-### D4: Kullanılmayan node'lar container yaşadıkça bellekte kalıyor (orta), AÇIK
+### D4: Kullanılmayan node'lar container yaşadıkça bellekte kalıyor (orta), ÇÖZÜLDÜ
 
-Node'lar ilk kullanımda oluşuyor ve yalnızca container dispose edilince bırakılıyor. Riverpod'da bunun için `autoDispose` var (`riverpod@3.5.0:lib/src/core/provider/provider.dart:36`, `isAutoDispose`). Bugünkü tanımlar uygulama boyunca yaşayan global nesneler olduğundan bu henüz bir sızıntı değil. Ama anahtarlı node'lar (D3) gelince, açılan her hikâye için bir node birikir. Bu yüzden D3'le birlikte karara bağlanmalı.
+**Çözüm:** anahtarlı node'lar artık izlenmediklerinde bırakılıyor ([ADR-0021](adr/0021-anahtarli-tanimlar.md), INV-34). Global tanımlar bilinçli olarak değişmedi.
+
+Önceki durum: node'lar ilk kullanımda oluşuyor ve yalnızca container dispose edilince bırakılıyordu. Riverpod'da bunun için `autoDispose` var (`riverpod@3.5.0:lib/src/core/provider/provider.dart:36`, `isAutoDispose`). Bugünkü tanımlar uygulama boyunca yaşayan global nesneler olduğundan bu henüz bir sızıntı değil. Ama anahtarlı node'lar (D3) gelince, açılan her hikâye için bir node birikir. Bu yüzden D3'le birlikte karara bağlanmalı.
 
 ### D5: Uygulama genelindeki dinleyiciler için bir yer yok (düşük), BİLİNÇLİ
 
@@ -100,4 +107,4 @@ Bu bir orvo sorunu değil, gerçek uygulamanın bir eksiği. Flutter masaüstün
 
 ## Sonraki adım
 
-D3/D4 için önce ADR, sonra değişmez ve testler, sonra uygulama (CLAUDE.md'deki "spec ve test önce" kuralı). Ardından uygulama yeni API'ye geçirilip yukarıdaki ölçümler tekrarlanacak: rebuild sayısı ve önceki hikâyenin görünmesi.
+Bütün yüksek etkili bulgular çözüldü. Sıradaki adım, kalan 1.0 kriterleri için önce ADR, sonra değişmez ve testler, sonra uygulama (CLAUDE.md'deki "spec ve test önce" kuralı). Ardından uygulama yeni API'ye geçirilip yukarıdaki ölçümler tekrarlanacak: rebuild sayısı ve önceki hikâyenin görünmesi.

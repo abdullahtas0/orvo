@@ -37,23 +37,43 @@ Future<void> settle(WidgetTester tester, OrvoContainer container) async {
       const Duration(seconds: 30),
     );
   } on FlutterError catch (e) {
-    final animating = [
-      for (final element
-          in find.byWidgetPredicate((w) => w is ProgressIndicator).evaluate())
-        '${element.widget.runtimeType}(${element.widget.key})',
-    ];
-    fail(
-      '${e.message}\n'
-      'progress indicators: $animating\n'
+    fail('${e.message}\n${diagnostics(container)}');
+  }
+}
+
+/// Pumps until [condition] holds, for at most 30 s. Waiting for frames to
+/// stop is not enough: a request can still be pending when no frame is
+/// scheduled (and a macOS window that is not in front gets no frames,
+/// flutter/flutter#176850).
+Future<void> until(
+  WidgetTester tester,
+  OrvoContainer container,
+  String what,
+  bool Function() condition,
+) async {
+  final end = DateTime.now().add(const Duration(seconds: 30));
+  while (!condition()) {
+    if (DateTime.now().isAfter(end)) {
+      fail('timed out waiting for $what\n${diagnostics(container)}');
+    }
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+String diagnostics(OrvoContainer container) {
+  final animating = [
+    for (final element
+        in find.byWidgetPredicate((w) => w is ProgressIndicator).evaluate())
+      '${element.widget.runtimeType}(${element.widget.key})',
+  ];
+  return 'progress indicators: $animating\n'
       'feedIds: ${container.read(feedIds)}\n'
       'feedStories: ${container.read(feedStories)}\n'
       'searchQuery: "${container.read(searchQuery)}"\n'
-      'searchResults: ${container.read(searchResults)}\n'
-      'openThread: ${container.read(openThread)}\n'
-      'replies: ${container.read(replies)}',
-    );
-  }
+      'searchResults: ${container.read(searchResults)}';
 }
+
+bool found(Finder finder) => finder.evaluate().isNotEmpty;
 
 void main() {
   initIntegrationTest();
@@ -74,8 +94,12 @@ void main() {
 
     // Feed: a spinner, then the first page.
     expect(find.byKey(const Key('feed-loading')), findsOneWidget);
-    await settle(tester, container);
-    expect(find.text('Story 1'), findsOneWidget);
+    await until(
+      tester,
+      container,
+      'the first page',
+      () => found(find.text('Story 1')),
+    );
 
     // Scrolling to the end loads the next page; the first stays.
     await tester.scrollUntilVisible(
@@ -86,29 +110,65 @@ void main() {
         matching: find.byType(Scrollable),
       ),
     );
-    await settle(tester, container);
-    expect(
-      container.read(feedStories).valueOrNull!.stories.length,
-      greaterThanOrEqualTo(40),
+    await until(
+      tester,
+      container,
+      'the second page',
+      () =>
+          (container.read(feedStories).valueOrNull?.stories.length ?? 0) >= 40,
     );
 
     // Switching feed starts from the top of the new feed.
     await tester.tap(find.byKey(const Key('feed-best')));
-    await settle(tester, container);
-    expect(find.byKey(const Key('feed-end')), findsOneWidget);
-    expect(find.byType(StoryTile), findsNWidgets(5));
+    await until(tester, container, 'the best feed', () {
+      final value = container.read(feedStories);
+      return !value.isLoading && value.valueOrNull?.stories.length == 5;
+    });
+    // Checked through the data: how many rows are built depends on the
+    // screen height (the CI emulator showed 4 of 5).
+    expect(container.read(feedStories).valueOrNull!.stories.map((s) => s.id), [
+      1001,
+      1002,
+      1003,
+      1004,
+      1005,
+    ]);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('feed-end')),
+      200,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('feed-list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Story 3 about Flutter'),
+      -200,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('feed-list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
 
     // Story page: comments, then replies on demand.
     await tester.tap(find.text('Story 3 about Flutter'));
-    await settle(tester, container);
-    expect(find.byKey(const Key('comment-5030')), findsOneWidget);
+    await until(
+      tester,
+      container,
+      'the comments',
+      () => found(find.byKey(const Key('comment-5030'))),
+    );
     expect(
       find.textContaining('Comment 5030 with markup & entities'),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const Key('replies-5030')));
-    await settle(tester, container);
-    expect(find.text('Reply 50300'), findsOneWidget);
+    await until(
+      tester,
+      container,
+      'the replies',
+      () => found(find.text('Reply 50300')),
+    );
     await tester.pageBack();
     await settle(tester, container);
 
@@ -122,8 +182,12 @@ void main() {
     await settle(tester, container);
     await tester.enterText(find.byKey(const Key('search-field')), 'flutter');
     await tester.pump(const Duration(milliseconds: 400));
-    await settle(tester, container);
-    expect(find.byKey(const Key('hit-1003')), findsOneWidget);
+    await until(
+      tester,
+      container,
+      'the search results',
+      () => found(find.byKey(const Key('hit-1003'))),
+    );
     expect(fake.requests.where((r) => r.startsWith('search/')), [
       'search/flutter',
     ]);
@@ -144,15 +208,18 @@ void main() {
     await settle(tester, container);
     fake.failNext(const HnApiException('You are offline'), count: 1000);
     await tester.tap(find.byKey(const Key('refresh')));
-    await settle(tester, container);
-    expect(find.byType(StoryTile), findsNWidgets(5), reason: 'kept');
-    expect(
-      container.read(feedStories).error,
-      isA<HnApiException>(),
-      reason:
-          'feed: ${container.read(feedStories)}, '
-          'last requests: ${fake.requests.reversed.take(6).toList()}',
+    await until(
+      tester,
+      container,
+      'the refresh to fail',
+      () => container.read(feedStories).error is HnApiException,
     );
+    expect(
+      container.read(feedStories).valueOrNull!.stories,
+      hasLength(5),
+      reason: 'the stories already shown are kept',
+    );
+    expect(find.byType(StoryTile), findsWidgets);
     fake.failNext(const HnApiException('You are offline'), count: 0);
 
     // Hidden for longer than staleAfter: the feed reloads on return.
@@ -162,8 +229,13 @@ void main() {
     now = now.add(staleAfter + const Duration(minutes: 1));
     await sendLifecycle(tester, AppLifecycleState.inactive);
     await sendLifecycle(tester, AppLifecycleState.resumed);
-    await settle(tester, container);
-    expect(fake.requests.skip(before), contains('feed/best'));
-    expect(container.read(feedStories), isA<AsyncData<Object?>>());
+    await until(
+      tester,
+      container,
+      'the reload after returning',
+      () =>
+          fake.requests.skip(before).contains('feed/best') &&
+          container.read(feedStories) is AsyncData<Object?>,
+    );
   });
 }

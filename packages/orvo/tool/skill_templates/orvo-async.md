@@ -3,7 +3,8 @@ name: orvo-async
 description: >-
   Use when the user is working with orvo APIs for asynchronous data:
   asyncDerived(), AsyncValue (AsyncIdle, AsyncLoading, AsyncData, AsyncError),
-  refresh, and cancelling stale requests with CancelSignal.
+  refresh, cancelling stale requests with CancelSignal, awaiting one async
+  node from another with `.future`, and data per key with family().
 ---
 
 # orvo async data
@@ -17,9 +18,17 @@ description: >-
 - `container.refresh(def)` reloads and keeps the previous data while loading.
 - `valueOrNull` is the shortest way to use data in a `derived` value: `ref.watch(user).valueOrNull`.
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
+- To build one async value on another, await it: `final ids = await ref.watch(storyIds.future);`. The dependent reloads when the source reloads, and keeps its previous data meanwhile.
+- In a callback, `await ref.read(def.future)` waits for the load in progress (for example in `RefreshIndicator.onRefresh` after `container.refresh(def)`).
+- For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.
+- A keyed node is released (and its request cancelled) after the current event when nothing watches it. A key that is only read is released too, so watch keys you want to keep.
 
 ## Examples
 
 A user loaded by id, shown with every state handled:
 
 {{async_data}}
+
+Data per key; each story has its own node:
+
+{{keyed}}

@@ -93,6 +93,41 @@ class UserName extends OrvoWidget {
 
 `AsyncLoading` and `AsyncError` keep the previous data, so a refresh never blanks the screen.
 
+## Data per key
+
+```dart
+class Story {
+  const Story(this.title);
+  final String title;
+}
+
+class StoriesApi {
+  Future<Story> fetch(int id, {required CancelSignal cancel}) async =>
+      Story('story $id');
+}
+
+final storiesApi = state((ref) => StoriesApi(), name: 'storiesApi');
+
+final story = family(
+  (int id) => asyncDerived(
+    (ref) => ref.watch(storiesApi).fetch(id, cancel: ref.cancelSignal),
+    name: 'story($id)',
+  ),
+);
+
+class StoryTitle extends OrvoWidget {
+  const StoryTitle(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) =>
+      Text(ref.watch(story(id)).valueOrNull?.title ?? '…');
+}
+```
+
+`story(42)` is an ordinary definition: watch it, refresh it, await `story(42).future`. Each key has its own node, so a page for story 2 never shows story 1's data while it loads. A keyed node that nothing watches any more is released after the current event, and its request is cancelled; a key that is only read is released the same way. Keys compare by value (`int`, `String`, records).
+
 ## Actions
 
 ```dart

@@ -1,5 +1,12 @@
 ## Unreleased
 
+- `family((K key) => definition)`: one node per key (ADR-0021). `story(42)`
+  is an ordinary definition (watch, set, refresh, `.future`, overrides with
+  `family.overrideWith`). A keyed node that nothing watches is released
+  after the current event and its async work is cancelled; a keyed future
+  that was read (not watched) is kept until its load ends.
+- `AsyncFutureDef` is exported (the type of `asyncDef.future`).
+- `Override.def` and `Override.create` are now internal.
 - `asyncDef.future` awaits an async node from other async work or a
   callback: `await ref.watch(storyIds.future)` (ADR-0020). It completes with
   the first result after loading started, even if runs in between were
