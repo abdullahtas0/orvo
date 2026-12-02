@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in orvo does not behave as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: A failing test or a minimal code sample is the fastest way to a fix.
+      render: dart
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [Android, iOS, Web (JS), Web (Wasm), macOS, Windows, Linux, Dart VM (no Flutter)]
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Build mode
+      multiple: true
+      options: [debug, profile, release]
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: orvo 1.0.0, Flutter 3.50.1
+    validations:
+      required: true
+  - type: input
+    id: code
+    attributes:
+      label: Error code, if any
+      placeholder: OV001 … OV010

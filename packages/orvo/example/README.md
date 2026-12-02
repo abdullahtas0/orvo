@@ -1,17 +1,20 @@
-# orvo_example
+# orvo example: notes
 
-A new Flutter project.
+A small notes app written only with orvo's public API. It is also the app
+the end-to-end tests drive on every platform.
 
-## Getting Started
+- `asyncDerived` loads the list, with a loading state and previous data
+  kept while it reloads.
+- `derived` filters it by the search text.
+- An action with `Concurrency.queue` adds notes in order; one with
+  `Concurrency.debounce` applies the search after typing pauses.
+- A lifecycle hook saves a snapshot when the app is hidden.
 
-This project is a starting point for a Flutter application.
+```sh
+flutter run                                  # any device
+flutter test integration_test -d <device>    # end-to-end test
+```
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+The code is in [`lib/main.dart`](lib/main.dart). For a full app on a real
+API, see [orvo news](https://github.com/abdullahtas0/orvo/tree/main/apps/orvo_news);
+the snippets used in the documentation are in [`lib/snippets/`](lib/snippets).

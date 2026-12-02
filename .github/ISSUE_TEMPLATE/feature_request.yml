@@ -1,0 +1,20 @@
+name: Feature request
+description: Propose a change or an addition.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what makes it hard today? A real use case helps more than a proposed API.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Your idea
+  - type: textarea
+    id: others
+    attributes:
+      label: How do other packages handle it?
+      description: Links to riverpod, bloc, signals, … issues or docs, if you know them.

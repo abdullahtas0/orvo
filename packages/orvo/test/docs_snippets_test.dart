@@ -22,6 +22,8 @@ final _link = RegExp(r'\]\(([^)#\s]+)(#[^)]*)?\)');
 
 List<File> _docs() => [
   File('README.md'),
+  for (final f in Directory('doc/guide').listSync())
+    if (f is File && f.path.endsWith('.md')) f,
   File('../../llms.txt'),
   for (final dir in Directory('skills').listSync().whereType<Directory>())
     File('${dir.path}/SKILL.md'),
@@ -31,6 +33,8 @@ String _snippetSources() =>
     [
           ...Directory('example/lib/snippets').listSync(),
           ...Directory('example/test').listSync(),
+          // The search feature written with orvo, riverpod and bloc.
+          ...Directory('../orvo_benchmarks/lib/simplicity').listSync(),
         ]
         .whereType<File>()
         .where((f) => f.path.endsWith('.dart'))
