@@ -1,23 +1,40 @@
 # orvo
 
-> orvo is a state management package for Flutter (Dart 3.14+, Flutter 3.50+). Definitions are top-level values: `state` for data you write, `derived` for computed values, `asyncDerived` for async data as an `AsyncValue`, `action` for side effects with concurrency policies, and `family` for one node per key. Widgets extend `OrvoWidget` and read with `ref.watch` under one `OrvoScope`. No code generation. Works on Android, iOS, web (JS and Wasm), macOS, Windows and Linux.
+> orvo is a state management package for Flutter and Dart: values (`state`, `derived`, `asyncDerived`, `query`, `paged`, `persisted`), actions with concurrency policies, subtree scopes, undo/redo, and DevTools with time travel. No code generation, no BuildContext to read state, web and Wasm ready.
 
-## Docs
+To use orvo in a project: add `orvo` to pubspec.yaml, wrap the app in `OrvoScope`, define values at the top level, read them in `OrvoWidget.build` with `ref.watch`. To migrate from bloc, riverpod or provider, follow the migration guide below one feature at a time; orvo runs next to them. Everything in one file: https://raw.githubusercontent.com/abdullahtas0/orvo/main/llms-full.txt
 
-- [README](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/README.md): install, counter, async data, actions, lifecycle, testing, measured performance
-- [Error reference](https://github.com/abdullahtas0/orvo/blob/main/docs/errors.md): OV001 to OV009, cause and fix
-- [Migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md): provider, riverpod and bloc concepts mapped to orvo
+## Start here
 
-## Agent skills
+- [README](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/README.md): the whole API with examples
+- [Migration from provider, riverpod and bloc](https://raw.githubusercontent.com/abdullahtas0/orvo/main/docs/migration.md): every concept mapped
 
-- [orvo-core](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-core/SKILL.md): state, derived, widgets, overrides, equality
-- [orvo-async](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-async/SKILL.md): asyncDerived, AsyncValue, cancellation, `.future`, family
-- [orvo-actions](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-actions/SKILL.md): actions and concurrency policies
-- [orvo-testing](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-testing/SKILL.md): testContainer, record, lifecycle simulation
-- [orvo-migrate](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/skills/orvo-migrate/SKILL.md): moving from provider, riverpod or bloc
+## Guides
+
+- [Thinking in orvo](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/01-thinking-in-orvo.md)
+- [Async data](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/02-async.md)
+- [Actions](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/03-actions.md)
+- [Data per key](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/04-keyed-data.md)
+- [The app lifecycle](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/05-lifecycle.md)
+- [Testing](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/06-testing.md)
+- [DevTools and debugging](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/07-devtools.md)
+- [Recipes](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/08-recipes.md)
+- [Server data with `query`](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/09-query.md)
+- [Lists that grow with `paged`](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/10-paged.md)
+- [Saved state with `persisted`](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/11-persist.md)
+- [Scopes: a different value for one part of the tree](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/12-scopes.md)
+- [Undo and redo with `history`](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/13-history.md)
+
+## Rules for agents
+
+- [orvo-actions](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/skills/orvo-actions/SKILL.md)
+- [orvo-async](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/skills/orvo-async/SKILL.md)
+- [orvo-core](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/skills/orvo-core/SKILL.md)
+- [orvo-migrate](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/skills/orvo-migrate/SKILL.md)
+- [orvo-testing](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/skills/orvo-testing/SKILL.md)
 
 ## Optional
 
-- [Design invariants](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)
-- [Platform contract](https://github.com/abdullahtas0/orvo/blob/main/docs/PLATFORMS.md)
-- [Benchmark results](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/benchmark/RESULTS.md)
+- [Error reference](https://raw.githubusercontent.com/abdullahtas0/orvo/main/docs/errors.md): every OV code, cause and fix
+- [Benchmarks](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/benchmark/RESULTS.md)
+- [Changelog](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/CHANGELOG.md)
