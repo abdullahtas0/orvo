@@ -89,7 +89,8 @@ final class StateDef<T> extends NodeDef<T> {
   final T Function(Ref ref) initial;
 
   /// Replaces the initial value in one container (tests, scopes).
-  Override overrideWithValue(T value) => Override._(this, (_) => value);
+  Override overrideWithValue(T value) =>
+      Override._(this, (_) => value, hasValue: true, value: value);
 
   /// A write of [value] to this state, for [Ref.set]:
   ///
@@ -132,7 +133,8 @@ final class DerivedDef<T> extends NodeDef<T> {
       Override._(this, compute);
 
   /// Replaces the value with a constant in one container.
-  Override overrideWithValue(T value) => Override._(this, (_) => value);
+  Override overrideWithValue(T value) =>
+      Override._(this, (_) => value, hasValue: true, value: value);
 
   @override
   R accept<R>(DefVisitor<R> visitor) => visitor.visitDerived<T>(this);
@@ -320,15 +322,21 @@ final class ActionDef<A, T> extends NodeDef<AsyncValue<T>> {
 
 /// Replaces a definition's initial value or computation in one container.
 final class Override {
-  Override._(NodeDef<Object?> this.def, Object? Function(Ref ref) this.create)
-    : family = null,
-      familyReplacement = null;
+  Override._(
+    NodeDef<Object?> this.def,
+    Object? Function(Ref ref) this.create, {
+    this.hasValue = false,
+    this.value,
+  }) : family = null,
+       familyReplacement = null;
 
   Override._family(
     Family<Object?, NodeDef<Object?>> this.family,
     Family<Object?, NodeDef<Object?>> this.familyReplacement,
   ) : def = null,
-      create = null;
+      create = null,
+      hasValue = false,
+      value = null;
 
   /// The definition being replaced, for a definition override.
   @internal
@@ -337,6 +345,15 @@ final class Override {
   /// Creates the replacement value, for a definition override.
   @internal
   final Object? Function(Ref ref)? create;
+
+  /// Whether this override gives a constant value ([value]), which a
+  /// scope compares when it rebuilds (ADR-0031).
+  @internal
+  final bool hasValue;
+
+  /// The value of an `overrideWithValue`.
+  @internal
+  final Object? value;
 
   /// The family being replaced, for a family override.
   @internal

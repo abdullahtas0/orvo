@@ -292,6 +292,66 @@ String addEmptyTags(String v1) => jsonEncode([
 
 A `persisted` state is saved after it changes and restored when the app starts. Every save is debounced, and pending saves run at once when the app is hidden. The stored value carries its version, and `migrate` brings old data up to date. If stored data cannot be read, the state starts from its initial value and the data is kept until the user changes something, so a bug in a new version does not erase it. You bring the storage (shared_preferences, hive, a file) through a two-method interface. It comes from `package:orvo/persist.dart` ([guide](doc/guide/11-persist.md)). Its sibling `restorable` brings back where the user was after Android or iOS killed the app in the background, which none of riverpod, bloc or provider support.
 
+### `OrvoScope`: a different fact for one part of the tree
+
+```dart
+/// The todo a row shows. Each row's scope gives its own.
+final currentTodo = state<Todo>(
+  (ref) => throw StateError('currentTodo is set by the row scope'),
+  name: 'currentTodo',
+);
+
+/// Depends on the row: each row computes its own.
+final isSelected = derived(
+  (ref) => ref.watch(selectedId) == ref.watch(currentTodo).id,
+  name: 'isSelected',
+);
+
+/// Depends on the row through an await: also per row.
+final author = asyncDerived((ref) async {
+  final todo = ref.watch(currentTodo);
+  return ref.watch(todoApi).author(todo.id, cancel: ref.cancelSignal);
+}, name: 'author');
+
+class TodoList extends OrvoWidget {
+  const TodoList({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final list = ref.watch(todos).valueOrNull ?? const <Todo>[];
+    return ListView(
+      children: [
+        for (final todo in list)
+          OrvoScope(
+            key: ValueKey(todo.id),
+            overrides: [currentTodo.overrideWithValue(todo)],
+            child: const TodoTile(),
+          ),
+      ],
+    );
+  }
+}
+
+class TodoTile extends OrvoWidget {
+  const TodoTile({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final todo = ref.watch(currentTodo);
+    return ListTile(
+      title: Text(todo.title),
+      subtitle: Text(ref.watch(author).valueOrNull ?? '…'),
+      selected: ref.watch(isSelected),
+      // A state the row does not override is the app's: this selects the
+      // todo for every widget that watches selectedId.
+      onTap: () => ref.set(selectedId.to(todo.id)),
+    );
+  }
+}
+```
+
+An `OrvoScope` inside another one replaces definitions for the widgets below it. You do not list what belongs to the scope: orvo follows what each definition reads. `isSelected` and `author` read the row's todo, so each row computes its own; `todos` reads nothing a row overrides, so all rows share one request and one cache; `selectedId` is not overridden, so a row writes the app's. When a definition starts reading an override later (a branch flips, an `await` returns), it moves into the scope before the scope sees a wrong value. riverpod needs a hand-kept `dependencies` list on every provider in that chain for the same thing ([guide](doc/guide/12-scopes.md)).
+
 ### `action`: a thing that happens
 
 ```dart
@@ -467,12 +527,13 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 9. [Server data with `query`](doc/guide/09-query.md): freshness, cache time, refetch on return and reconnect, retry, invalidation
 10. [Lists that grow with `paged`](doc/guide/10-paged.md): pages, loading more, starting over, items that change on their own
 11. [Saved state with `persisted`](doc/guide/11-persist.md): stores, codecs, versions and migrations, failures, and `restorable` after the OS killed the app
+12. [Scopes](doc/guide/12-scopes.md): a value per list row, a preview with fake data, what a scope shares and what it computes
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time. For AI coding agents, `dart run skills@ get` installs orvo's skills in your project.
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`. Not yet in orvo: scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): time travel in DevTools. Each addition is optional and comes with its own design record.
 
 ## Contributing
 

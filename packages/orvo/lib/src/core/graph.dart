@@ -62,6 +62,21 @@ final class Graph {
   int _effectRunsInFlush = 0;
 
   int _batchDepth = 0;
+
+  /// Effects marked by [DerivedNode.invalidate] while a derived node was
+  /// computing: flushed when the outermost computation ends.
+  bool _flushAfterCompute = false;
+
+  /// Derived nodes invalidated while they were being validated or
+  /// computed: each computes again before its validation ends.
+  List<DerivedNode<Object?>>? _invalidatedWhileComputing;
+
+  /// The computation recording reads right now (a [DerivedNode], an
+  /// [EffectNode] or a [WatcherNode]), or null.
+  Object? get activeComputation => _active;
+
+  /// Whether a [batch] is running: effects wait for its end.
+  bool get inBatch => _batchDepth > 0;
   int _idCounter = 0;
   bool _flushing = false;
   bool _flushScheduled = false;
@@ -180,6 +195,41 @@ final class Graph {
   /// observed.
   void Function(Node<Object?> node)? onUnobserved;
 
+  /// Called for every dependency link a computation creates: `dependency`
+  /// was read for the first time by `dependent` (a [DerivedNode], an
+  /// [EffectNode] or a [WatcherNode]). Called after the computation's run
+  /// has finished tracking, or right after [EffectNode.extend]. Null unless
+  /// a container has subtree scopes (ADR-0031): then it costs one null
+  /// check per new link and nothing per reused one.
+  void Function(Node<Object?> dependency, Object dependent)? onLinked;
+
+  /// Calls [visit] with each node [computation] read last time, in read
+  /// order. [computation] is a [DerivedNode], an [EffectNode] or a
+  /// [WatcherNode] (ADR-0031: a scope walks down a shared node's
+  /// dependencies).
+  void forEachDependency(
+    Object computation,
+    void Function(Node<Object?> node) visit,
+  ) {
+    if (computation is! _Computation) return;
+    for (var link = computation._deps; link != null; link = link.nextDep) {
+      visit(link.dep);
+    }
+  }
+
+  /// Calls [visit] with each computation that read [node]: [DerivedNode]s,
+  /// [EffectNode]s and [WatcherNode]s (ADR-0031: a scope walks up from a
+  /// node that started reading an override). The list must not change
+  /// while it is visited.
+  void forEachSubscriber(
+    Node<Object?> node,
+    void Function(Object computation) visit,
+  ) {
+    for (var link = node._subs; link != null; link = link.nextSub) {
+      visit(link.sub);
+    }
+  }
+
   /// Effects that write sources other nodes read (an async node's runner),
   /// registered with [maintain], and the source each one writes.
   final List<EffectNode> _maintainers = [];
@@ -223,6 +273,20 @@ final class Graph {
       _catchingUp = false;
     }
     _requestFlush();
+  }
+
+  /// Runs [body] with [catchUp] turned off: scheduled maintainers wait for
+  /// the next read or flush after it. For a container deciding where a
+  /// node lives (ADR-0031): its reads must not run other async work that
+  /// could read the node being created.
+  T withoutCatchUp<T>(T Function() body) {
+    if (_catchingUp) return body();
+    _catchingUp = true;
+    try {
+      return body();
+    } finally {
+      _catchingUp = false;
+    }
   }
 
   void _catchUpEffect(EffectNode effect, Set<Object> visited) {
@@ -962,6 +1026,12 @@ mixin _Computation {
           _graph._addLive(link.dep);
         }
       }
+      final onLinked = _graph.onLinked;
+      if (onLinked != null) {
+        for (final link in added) {
+          onLinked(link.dep, this);
+        }
+      }
     }
   }
 
@@ -1031,6 +1101,7 @@ mixin _Computation {
     _depsTail = link;
     node._appendSub(link);
     if (_isLive) _graph._addLive(node);
+    _graph.onLinked?.call(node, this);
   }
 
   Cause _cause(Node<Object?>? changed) => changed == null
@@ -1158,12 +1229,24 @@ final class DerivedNode<T> extends Node<T> with _Computation {
         final changed = _changedDependency();
         if (changed != null) _recompute(changed);
       }
+      final again = graph._invalidatedWhileComputing;
+      if (again != null && again.remove(this)) {
+        // Invalidated while it was validated or computed (ADR-0031: a
+        // scope's stand-in turned local): the reader gets the new value
+        // now, and a change it can see.
+        if (again.isEmpty) graph._invalidatedWhileComputing = null;
+        _recompute(null);
+      }
     } finally {
       graph._computingTop = _computingParent;
       _computingParent = null;
       _computing = false;
     }
     _state = _State.clean;
+    if (graph._flushAfterCompute && graph._computingTop == null) {
+      graph._flushAfterCompute = false;
+      graph._requestFlush();
+    }
   }
 
   /// Recomputes; [changedDependency] is what made it necessary (null for the
@@ -1223,6 +1306,38 @@ final class DerivedNode<T> extends Node<T> with _Computation {
           ),
         );
       }
+    }
+  }
+
+  /// Makes this node recompute on its next read, as if a dependency had
+  /// changed, and marks what reads it. For a container whose node now has
+  /// to compute differently (a scope's shared node turning local,
+  /// ADR-0031). If its validation or computation is in progress, it
+  /// computes once more before that ends; effects it marks run when the
+  /// outermost computation ends, never in the middle of one.
+  void invalidate() {
+    if (_disposed) return;
+    if (_computing) {
+      // Its validation or computation is in progress (possibly the very
+      // computation that caused this): it computes once more before it
+      // ends.
+      (graph._invalidatedWhileComputing ??= []).add(this);
+    } else {
+      // A recompute without a changed dependency: as for a first
+      // computation (no field for it: one more per node would cost every
+      // node). The result counts as a change.
+      _hasValue = false;
+      _state = _State.dirty;
+    }
+    final subs = _subs;
+    if (subs == null) return;
+    _markSubs(subs, _State.check, graph._currentWriteId);
+    // Not in the middle of a computation: an effect run now could read the
+    // node being computed. The outermost one flushes when it ends.
+    if (graph._computingTop != null) {
+      graph._flushAfterCompute = true;
+    } else {
+      graph._requestFlush();
     }
   }
 
