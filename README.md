@@ -531,7 +531,7 @@ Every pull request runs the benchmarks again, and CI fails if orvo falls far beh
 
 - **Every behavioural invariant** of the core (glitch-freedom, laziness, cancellation, lifecycle order, privacy, releasing unused nodes, …) has a scenario test and a **property test**: random inputs, thousands of seeds, checked against a model ([invariants](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md), [coverage table](https://github.com/abdullahtas0/orvo/blob/main/docs/TESTING.md)). Each property test was checked to fail when its rule is broken on purpose.
 - **Every platform:** end-to-end tests on Android, iOS, macOS, Windows, Linux, and in Chrome, Firefox and Safari, in debug and in AOT builds (the iOS simulator runs debug only), for an example app and for a real app.
-- **The real app** is [orvo news](https://github.com/abdullahtas0/orvo/tree/main/apps/orvo_news), a Hacker News reader against the live API. Writing it surfaced eight issues: five were fixed in orvo before 1.0, two were kept as deliberate choices, and one was a bug in the app itself ([the dogfood log](https://github.com/abdullahtas0/orvo/blob/main/docs/dogfood.md)).
+- **The real app** is [orvo news](https://github.com/abdullahtas0/orvo/tree/main/apps/orvo_news), a Hacker News reader against the live API. Every module is used there first.
 - **Every code block** in this README and in the guides is compiled and analyzed in CI.
 
 ## Testing your code
@@ -608,10 +608,10 @@ For example: *"Read https://raw.githubusercontent.com/abdullahtas0/orvo/main/llm
 | [`packages/orvo`](packages/orvo) | The package published on pub.dev |
 | [`packages/orvo/doc/guide`](packages/orvo/doc/guide) | The guides |
 | [`packages/orvo_devtools_extension`](packages/orvo_devtools_extension) | The DevTools extension (built into the package at release) |
-| [`packages/orvo_benchmarks`](packages/orvo_benchmarks) | Benchmarks and side-by-side scenarios against riverpod, bloc and preact_signals |
+| [`packages/orvo_benchmarks`](packages/orvo_benchmarks) | Benchmarks and side-by-side scenarios against riverpod, bloc, MobX and provider |
 | [`packages/orvo_flutter_benchmarks`](packages/orvo_flutter_benchmarks) | Frame-time benchmark |
 | [`apps/orvo_news`](apps/orvo_news) | orvo news, the dogfood app on the live Hacker News API |
-| [`docs`](docs) | Design documents, in Turkish: vision, invariants, decision records (ADRs), platform contract, testing, roadmap |
+| [`docs`](docs) | The [roadmap](docs/ROADMAP.md), the [migration guide](docs/migration.md), the [error reference](docs/errors.md), and the design documents (in Turkish): invariants, decision records (ADRs), platform contract, testing |
 
 ## Contributing
 

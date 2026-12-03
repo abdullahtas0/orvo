@@ -1,7 +1,7 @@
 # A .pubignore replaces .gitignore for `dart pub publish` in this directory.
 # Same rules as the repository .gitignore, except that the DevTools
 # extension build is published: it is not committed (it is generated, see
-# docs/RELEASE.md) but the package must contain it.
+# the release steps) but the package must contain it.
 .dart_tool/
 build/
 !extension/devtools/build/

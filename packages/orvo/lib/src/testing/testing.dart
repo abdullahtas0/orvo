@@ -3,7 +3,7 @@
 /// No test framework dependency: works with package:test, flutter_test or
 /// anything else, on the VM and on the web (dart2js, dart2wasm). This is
 /// deliberate: flutter_riverpod depends on flutter_test at runtime and loses
-/// web support because of it (docs/research/gap-matrix.md).
+/// web support because of it.
 library;
 
 import 'dart:async';

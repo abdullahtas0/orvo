@@ -1,23 +1,14 @@
 # CLAUDE.md
 
-Bu repo, Flutter için bir state management paketi (`orvo`) ve onun üzerine kurulacak durum platformu. Bu dosya geliştirme sırasında uyulacak kuralları içerir.
-
-## Hesap ve kimlik (kesin kural)
-
-- Bu proje kişisel bir proje. Git ve GitHub işlemleri yalnızca **`abdullahtas0`** hesabıyla yapılır. Commit e-postası bu hesabın GitHub noreply adresi: `29359748+abdullahtas0@users.noreply.github.com`.
-- Başka hiçbir GitHub hesabı bu projede kullanılmaz. Ayrıntılar yerel ve git'e girmeyen `CLAUDE.local.md` dosyasında.
-- gh'nin genel aktif hesabı farklı olabilir. Genel ayarı değiştirmeyin. gh komutlarını `GH_TOKEN=$(gh auth token --user abdullahtas0) gh ...` ile çalıştırın.
-- Commit ve push'tan önce `git config --local user.email` değerinin `29359748+abdullahtas0@users.noreply.github.com` olduğunu kontrol edin.
+Bu repo, Flutter için bir state management paketi (`orvo`), DevTools uzantısı, benchmark'lar ve örnek uygulamalar. Bu dosya geliştirme sırasında uyulacak kuralları içerir.
 
 ## Önce oku
 
-1. [docs/VISION.md](docs/VISION.md): ne yapıyoruz, neden
-2. [docs/INVARIANTS.md](docs/INVARIANTS.md): çekirdeğin asla bozmayacağı kurallar
-3. [docs/adr/](docs/adr/): kabul edilmiş ve önerilen kararlar
-4. [docs/ROADMAP.md](docs/ROADMAP.md): şu an hangi fazdayız
-5. [docs/PLATFORMS.md](docs/PLATFORMS.md): Android, iOS, web (JS/Wasm), macOS, Windows, Linux farkları ve test matrisi
-6. [docs/TESTING.md](docs/TESTING.md): test katmanları, derleyici kapsamı, property ve E2E kuralları
-7. [docs/research/](docs/research/): kararların kanıtları
+1. [docs/INVARIANTS.md](docs/INVARIANTS.md): çekirdeğin asla bozmayacağı kurallar
+2. [docs/adr/](docs/adr/): kabul edilmiş ve önerilen kararlar
+3. [docs/ROADMAP.md](docs/ROADMAP.md): yayınlananlar ve sıradakiler
+4. [docs/PLATFORMS.md](docs/PLATFORMS.md): Android, iOS, web (JS/Wasm), macOS, Windows, Linux farkları ve test matrisi
+5. [docs/TESTING.md](docs/TESTING.md): test katmanları, derleyici kapsamı, property ve E2E kuralları
 
 ## Çalışma kuralları
 
@@ -44,5 +35,5 @@ Bu repo, Flutter için bir state management paketi (`orvo`) ve onun üzerine kur
 
 ## Dil
 
-- Tasarım dokümanları (`docs/`) Türkçe.
+- Tasarım dokümanları (`docs/adr/`, `INVARIANTS`, `TESTING`, `PLATFORMS`) Türkçe. Kullanıcıya dönük olanlar (`ROADMAP`, `migration`, `errors`) İngilizce.
 - Kod, public API dokümantasyonu (dartdoc), README ve pub.dev'e giden her şey İngilizce.

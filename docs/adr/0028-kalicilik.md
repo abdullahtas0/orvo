@@ -5,7 +5,7 @@
 - Değiştirdiği: [ADR-0011](0011-persistence-codec.md) (öneri) bu kararla kapanır
 
 ## Bağlam
-**Rakipler** (plan-1x, research/gap-matrix):
+**Rakipler:**
 - hydrated_bloc'ta şema migrasyonu yok (#4639). Paketteki `_migration` depolama biçimini (hive) taşır, state şemasını değil (`hydrated_bloc@11.0.1:lib/src/hydrated_storage.dart:115`). JSON serileştirmesi senkron (`hydrate` içinde `_fromJson`, `:183-184`); büyük state'te takılma yapıyor (#2639).
 - signals'ın `PersistedSignal`'ında sürümleme yok.
 
@@ -76,7 +76,7 @@ Bu elle yazımda dört eksik var:
 - **Kalıcılığı bir container seçeneğiyle vermek:** `persistStore` override'ı container API'sini değiştirmeden aynı işi yapar ve testte değiştirmesi kolay.
 - **Hata olunca varsayılanı hemen kaydetmek:** yeni sürümdeki bir hata kullanıcının verisini kalıcı olarak siler. hydrated_bloc 11.0.1 varsayılan olarak böyle yapar: `HydrationErrorBehavior.overwrite` ile okunamayan state yerine varsayılan state hemen yazılır. `retain` seçeneği var ama varsayılan değil (`hydrated_bloc@11.0.1:lib/src/hydrated_bloc.dart:9-31`, `:177-203`).
 - **JSON zarfı (`{"v":2,"data":"..."}`):** codec çıktısını bir kez daha kaçışlar; 1 MB'lık değerde gereksiz bir kopya. Satır başlığı yeterli.
-- **Offline action kuyruğu:** plan-1x 1.2 kapsamında sayıyordu. Kapsamı geniş (yeniden oynatma sırası, çakışmalar), 1.3'e kalır.
+- **Offline action kuyruğu:** Kapsamı geniş (yeniden oynatma sırası, çakışmalar), 1.3'e kalır.
 
 ## Doğrulama
 - **Birim testleri:** her karar maddesi için, sahte saat ile (debounce).

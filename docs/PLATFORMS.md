@@ -2,7 +2,7 @@
 
 Paket, Flutter'ın desteklediği bütün hedeflerde birinci sınıf çalışır: **Android, iOS, web (JS), web (Wasm), macOS, Windows, Linux.** "Mobilde çalışıyor, diğerlerinde de büyük ihtimalle çalışır" kabul edilmez. Her davranış her hedefte tanımlı ve testli olmalı ([ADR-0017](adr/0017-platform-sozlesmesi.md)).
 
-**Doğrulama:** 01.12.2026'da yerel Flutter 3.50.0 SDK'sının framework ve engine kaynağından (`engine/src/flutter`, embedder'lar dahil) ve resmi Android, Apple, MDN ve Chrome dokümanlarından doğrulandı. Ayrıntılı kanıtlar: [research/verify/platformlar.md](research/verify/platformlar.md). Kısaltmalar: `FL` = `packages/flutter/lib/src`, `ENG` = `engine/src/flutter`.
+**Doğrulama:** 01.12.2026'da yerel Flutter 3.50.0 SDK'sının framework ve engine kaynağından (`engine/src/flutter`, embedder'lar dahil) ve resmi Android, Apple, MDN ve Chrome dokümanlarından doğrulandı. Kısaltmalar: `FL` = `packages/flutter/lib/src`, `ENG` = `engine/src/flutter`.
 
 ## 1. Uygulama yaşam döngüsü
 
@@ -61,7 +61,7 @@ Kaynak: `FL/services/restoration.dart`, `FL/services/system_channels.dart:478`, 
 
 ## 3. Arka plan iş yükü (isolate)
 
-Kaynak: `FL/foundation/constants.dart:95` (`kIsWasm`, const), conditional import değerleri yerel olarak doğrulandı ([research/verify/araclar.md](research/verify/araclar.md)).
+Kaynak: `FL/foundation/constants.dart:95` (`kIsWasm`, const), conditional import değerleri yerel olarak doğrulandı.
 
 | | Native (Android, iOS, macOS, Windows, Linux) | Web (JS) | Web (Wasm) |
 |---|---|---|---|
@@ -119,7 +119,7 @@ Flutter çekirdeğinde bağlantı API'si yok. Web'de `navigator.onLine` güvenil
 | Chrome freeze/discard | Gizli sekme dondurulabilir (timer ve fetch callback'leri çalışmaz) veya atılabilir. `freeze`, `resume`, `wasDiscarded` yalnızca Chrome'da. Flutter bunları dinlemiyor | [Page Lifecycle API](https://developer.chrome.com/docs/web-platform/page-lifecycle-api) |
 | iOS arka plan | `applicationDidEnterBackground`'da yaklaşık 5 saniye, sonra kısa sürede askıya alınma. `beginBackgroundTask` ek süre verir, ama sabit bir limit yayımlanmıyor (`backgroundTimeRemaining` ile okunur). Dart timer'larının askıda durduğu bundan çıkıyor ama Flutter kaynağı bunu doğrudan söylemiyor: DOĞRULANAMADI | [Apple](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time) |
 | Android arka plan | OEM pil optimizasyonlarında periyodik timer'ların 1,5–2 dakika sonra durduğu raporlanmış (flutter/flutter#94094, açık bug raporu, resmi davranış değil) | flutter/flutter#94094 |
-| Safari ve Firefox'ta Wasm | Flutter 3.50'de `--wasm` derlemesi Safari 26.2+ ve Firefox 147+'da varsayılan olarak JS'e düşer; `wasmAllowList` açılmadıkça Wasm çalışmaz | [research/verify/araclar.md](research/verify/araclar.md) |
+| Safari ve Firefox'ta Wasm | Flutter 3.50'de `--wasm` derlemesi Safari 26.2+ ve Firefox 147+'da varsayılan olarak JS'e düşer; `wasmAllowList` açılmadıkça Wasm çalışmaz | Flutter 3.50 `flutter build web --wasm` |
 
 **Tasarıma etkisi:** web persist adaptörü IndexedDB bağlantılarını kısa ömürlü tutar (dondurulmuş sekmedeki açık bağlantı diğer sekmeleri etkileyebilir; Chrome Page Lifecycle önerisi).
 
@@ -134,7 +134,7 @@ Paket bir depolama motoru dayatmaz. `persist.dart` bir arayüz ve codec tanımla
 
 ## 7. Test matrisi (CI)
 
-Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı ([research/verify/araclar.md](research/verify/araclar.md)).
+Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı.
 
 **Her PR'da:**
 
@@ -176,7 +176,7 @@ Düzeltme önerisi Flutter'a gönderildi: **flutter/flutter#197717** (`open`'ı 
 
 ### Derleme modları (02.12.2026)
 
-İki uygulamanın E2E testi her hedefte debug'ın yanında AOT bir derlemeyle de koşuyor: örnek uygulama ve dogfood uygulaması `apps/orvo_news` ([dogfood.md](dogfood.md)). CI'da her iş bu iki uygulama için bir matris olarak çalışıyor.
+İki uygulamanın E2E testi her hedefte debug'ın yanında AOT bir derlemeyle de koşuyor: örnek uygulama ve dogfood uygulaması `apps/orvo_news`. CI'da her iş bu iki uygulama için bir matris olarak çalışıyor.
 
 - **Native:** `flutter drive --profile` (Linux, Windows, macOS, Android emülatör). Flutter Driver native hedeflerde release derlemeyi çalıştırmıyor ("does not support running in release mode"). Profile, release gibi AOT derleniyor ve assert'leri kapatıyor; bu yüzden release'e en yakın seçenek.
 - **Web:** debug ve `--release` Chrome, Firefox ve Safari'de; `--release --wasm` Chrome'da.

@@ -82,7 +82,7 @@ Bir değişmezi doğrulayan testin adı değişmez kimliğiyle başlar: `INV-01:
 
 CI (`.github/workflows/e2e.yml`): her PR'da Linux ve web; her gece, elle tetiklenince veya PR'da `e2e-full` etiketi varsa Android, iOS, macOS ve Windows da.
 
-**Şu anki kapsam (F0.6):** örnek uygulama orvo çekirdeğini kullanıyor (public API Faz 0.x'te gelecek). E2E testi şunları doğruluyor: dokunuşla kaynak, türetilmiş node ve effect üzerinden yeniden çizim (`FrameAwareScheduler`); platform kanalından gelen yaşam döngüsü mesajıyla kaydetme kancası (INV-24). Gerçek işletim sistemi arka plana alma olayları (OS'un kendisinin gönderdiği) otomatik testte üretilemiyor; o senaryolar 1.0 öncesi elle ve cihazda doğrulanacak.
+**Kapsam:** E2E testi şunları doğruluyor: dokunuşla kaynak, türetilmiş node ve effect üzerinden yeniden çizim (`FrameAwareScheduler`); platform kanalından gelen yaşam döngüsü mesajıyla kaydetme kancası (INV-24). Gerçek işletim sistemi arka plana alma olayları (OS'un kendisinin gönderdiği) otomatik testte üretilemiyor; o senaryolar elle ve cihazda doğrulanıyor.
 
 **Yerelde doğrulananlar (01.12.2026, Flutter 3.50.0):** macOS, iOS simülatör (iPhone 18 Pro, iOS 27), Android emülatör. Web E2E yerelde koşturulmadı (chromedriver kurulu değil), Linux ve Windows yerelde koşturulamaz; bunlar CI'da doğrulanır.
 

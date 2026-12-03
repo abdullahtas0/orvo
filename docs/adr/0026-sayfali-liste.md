@@ -4,7 +4,7 @@
 - Kod: `packages/orvo/lib/collection.dart`, `packages/orvo/lib/src/api/paged.dart`, `packages/orvo/lib/src/api/container.dart`
 
 ## Bağlam
-**Rakipler** ([research/gap-matrix.md](../research/gap-matrix.md)): Beş rakipte de yerleşik sayfalama yok.
+**Rakipler:** Beş rakipte de yerleşik sayfalama yok.
 - riverpod'un resmi sayfalama örneğinde bir dispose hatası var (#3602).
 - bloc'ta yalnızca bir tutorial var.
 

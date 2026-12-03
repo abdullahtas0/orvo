@@ -20,7 +20,7 @@ RawLifecycleState rawFromFlutter(AppLifecycleState state) => switch (state) {
 ///
 /// - Uses one [AppLifecycleListener], which registers itself as a binding
 ///   observer in its constructor; it is not added a second time (signals
-///   registers it twice; docs/research/gap-matrix.md).
+///   registers it twice).
 /// - Starts from the binding's current state instead of assuming `resumed`.
 /// - On the web, if the page was opened in a background tab, corrects the
 ///   engine's initial `resumed` to hidden by reading

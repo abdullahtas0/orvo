@@ -1,6 +1,5 @@
-// Async scenarios written with each library, side by side (ADR-0013): the
-// evidence behind the "async correctness" row of docs/VISION.md and the
-// "Gerçek iptal" and "Mutation concurrency" rows of the gap matrix.
+// Async scenarios written with each library, side by side (ADR-0013):
+// cancellation and concurrent mutations, with the same behavior test.
 //
 // Each test states what it shows; a competitor's result is asserted as it
 // is today, so a fix upstream makes the test fail and the docs get updated.

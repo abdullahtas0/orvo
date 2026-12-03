@@ -1,6 +1,6 @@
 // orvo news: a Hacker News reader built with orvo against the live API.
 //
-// It exists to dogfood orvo in a real app (docs/dogfood.md): paginated
+// It exists to dogfood orvo in a real app: paginated
 // feeds, a lazily loaded comment tree, cancellable search, bookmarks and
 // settings saved across restarts, and a reload when the app comes back
 // after a while.

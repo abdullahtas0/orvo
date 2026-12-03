@@ -412,7 +412,7 @@ Three runs gave the same picture. orvo and riverpod are level on the first two r
   - orvo added twice: its core graph, and its public API (`state`/`derived` read with `container.watch`, which is `ref.watch` inside a computation).
   - `python3 run.py` compiles each library, runs every library once per round in turn (so slow periods fall on all of them alike), and keeps the median of the rounds.
   - The suite's own README calls it a casual reference, not a rigorous comparison; we use it next to our own benchmarks, not instead of them.
-- **alien_signals 2.5.0** joins compare.dart and memory.dart. It is the fastest Dart signals library in that suite, and is now the reference to beat (plan-1x, 1.2).
+- **alien_signals 2.5.0** joins compare.dart and memory.dart. It is the fastest Dart signals library in that suite,.
 - **A quiet machine.** The first run of this round was distorted by an Android emulator left running in the background (load average 17; every library but the first in each round slowed by 1.5–2.4×). It was stopped, and everything below was measured again with nothing else running (load average 3).
 - **Before and after in the same rounds.** The pre-change core (`main`) ran as a separate library next to the new one.
 
@@ -477,13 +477,13 @@ Before the query-path work, re-watching was 2.5× slower than riverpod (8.9 ms).
 - **Fewer timers:** keys released together share one cache-time timer.
 - **No rebuilds:** `Family.call` reuses the definition built for a recent key instead of running the builder again.
 
-**What the README shows.** The README and pub.dev summary compare orvo with preact_signals, MobX and riverpod, as before. alien_signals is measured and reported here and in the suite's results, but is not in the README summary until orvo is ahead of it (decision of 2026-12-02, plan-1x 1.2). No README text claims orvo is the fastest.
+**What the README shows.** The README and pub.dev summary compare orvo with preact_signals, MobX and riverpod, as before. alien_signals is measured and reported here and in the suite's results, but is not in the README summary.
 
 ## Round 7 (2026-12-03): core v3 (ADR-0025), dependency links
 
 **What changed:** each dependency is one link object in two doubly linked lists (the dependent's dependencies, the dependency's dependents), instead of parallel lists of nodes and versions. The goal was to undo what core v2 cost in memory, the chain and creation (round 6).
 
-**Rivals.** From this round on, the comparisons that matter are riverpod, bloc, mobx and provider (decision of 2026-12-03, plan-1x). alien_signals and the other signals libraries stay in the tables as measured, but orvo no longer aims to beat them. bloc and provider are not in the timing benchmarks yet: their update models (streams; the widget tree) need a Flutter benchmark, so no timing claim is made against them.
+**Rivals.** From this round on, the comparisons that matter are riverpod, bloc, mobx and provider. alien_signals and the other signals libraries stay in the tables as measured, but orvo no longer aims to beat them. bloc and provider are not in the timing benchmarks yet: their update models (streams; the widget tree) need a Flutter benchmark, so no timing claim is made against them.
 
 **Environment:** Apple M1 (8 cores), macOS 27.0.1, Dart 3.14.0, AOT, load average 2.
 
@@ -618,7 +618,6 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 - **At 10k items** a page costs 0.2 ms.
 - **At 50k items** it costs 1.6 ms, a tenth of a 60 Hz frame.
 - **If lists that long become common,** a chunked list (one array per page) would make adding a page constant time. It is not done now because nothing has measured a need.
-- **No comparison yet.** `infinite_scroll_pagination` and hand-written riverpod paging are not measured here; plan-1x lists them for the comparison, and no claim is made against them.
 
 ## Round 10 (2026-12-03): `persisted` next to hydrated_bloc (ADR-0028)
 
@@ -641,7 +640,7 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 - **Restoring 1 MB** takes 11.5 ms on an M1, about two-thirds of a 60 Hz frame at startup, and longer on a phone.
   - For values that large, the codec can be asynchronous and decode in an isolate (Flutter's `compute`); the guide says so, and the tests cover asynchronous codecs.
   - hydrated_bloc's storage keeps decoded maps in hive, so it has no text to decode at this point; its cost moves to opening the box, which this benchmark does not measure.
-- **Migration**, the other comparison plan-1x asked for: hydrated_bloc has no schema versions (#4639). Its `_migration` moves hive storage formats (`hydrated_storage.dart:115`). There is no behavior to compare it on, so the migration tests are orvo's own (`test/persist/persist_test.dart`).
+- **Migration:** hydrated_bloc has no schema versions (#4639). Its `_migration` moves hive storage formats (`hydrated_storage.dart:115`). There is no behavior to compare it on, so the migration tests are orvo's own (`test/persist/persist_test.dart`).
 
 ## Round 11 (2026-12-03): the 1.2.0 release measurement
 
