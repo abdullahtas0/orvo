@@ -642,3 +642,21 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
   - For values that large, the codec can be asynchronous and decode in an isolate (Flutter's `compute`); the guide says so, and the tests cover asynchronous codecs.
   - hydrated_bloc's storage keeps decoded maps in hive, so it has no text to decode at this point; its cost moves to opening the box, which this benchmark does not measure.
 - **Migration**, the other comparison plan-1x asked for: hydrated_bloc has no schema versions (#4639). Its `_migration` moves hive storage formats (`hydrated_storage.dart:115`). There is no behavior to compare it on, so the migration tests are orvo's own (`test/persist/persist_test.dart`).
+
+## Round 11 (2026-12-03): the 1.2.0 release measurement
+
+`tool/ci_bench.dart` on the release commit; it feeds the README chart and the benchmark page (`benchmark/latest/`).
+
+**Environment:** Apple M1, macOS 27.0.1, Dart 3.14.0, AOT, median of 7 rounds.
+- Load average 5.3 at the start, against 2–3 for round 7. A browser and the editor were running; no emulator.
+- The numbers agree with round 7 within its spread: diamond 42.9 ms (round 7: 43.6), 10k writes in one turn 25.8 ms (25.4), memory 375 bytes per node (376).
+
+| Workload | orvo (sync) | preact_signals 7.0.0 | alien_signals 2.5.0 | riverpod 3.5.0 | mobx 2.7.0 |
+|---|---|---|---|---|---|
+| Diamond (10 middles), 100k write+read | 42.9 ms ±1% | 58.0 ms ±1% | 52.7 ms ±3% | 1366.7 ms ±20% | 161.4 ms ±2% |
+| Chain of 1000, 2k write+read | 105.8 ms ±26% | 108.9 ms ±53% | 83.2 ms ±11% | 2708.1 ms ±17% | 354.7 ms ±4% |
+| Create + read 10k sources and 10k derived | 1124 µs ±227% | 978 µs ±29% | 844 µs ±138% | 59.0 ms ±38% | 5748 µs ±127% |
+
+**Chain of 1000:**
+- It reads as level with preact_signals (0.97×), and the README summary says so.
+- Both spreads are wide (±26%, ±53%). Round 7 measured 118.9 ms, so the chain is between 1.0's 105 ms and round 7's number, not clearly better.
