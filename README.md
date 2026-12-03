@@ -585,7 +585,17 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 12. [Scopes](packages/orvo/doc/guide/12-scopes.md): a value per list row, a preview with fake data, what a scope shares and what it computes
 13. [Undo and redo with `history`](packages/orvo/doc/guide/13-history.md)
 
-Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time. For AI coding agents, `dart run skills@ get` installs orvo's skills in your project.
+Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time.
+
+## With an AI coding agent
+
+Give your agent one link, and it has the whole of orvo: API, guides, migration and rules.
+
+- **Everything in one file:** `https://raw.githubusercontent.com/abdullahtas0/orvo/main/llms-full.txt`
+- **An index of the documents** ([llms.txt](https://llmstxt.org) standard): `https://raw.githubusercontent.com/abdullahtas0/orvo/main/llms.txt`
+- **Skills in your project:** `dart run skills@ get` installs orvo's rules for agents (core, async, actions, migration, testing).
+
+For example: *"Read https://raw.githubusercontent.com/abdullahtas0/orvo/main/llms-full.txt, then migrate the search feature in lib/search from bloc to orvo, one feature at a time, and move its tests."*
 
 ## What 1.x is, and is not
 

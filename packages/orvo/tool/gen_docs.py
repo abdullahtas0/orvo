@@ -73,3 +73,71 @@ else:
             text = text.replace('\n## Contributing', partial + '\n## Contributing')
             open(f'{root}/../../README.md', 'w').write(text)
             print('../../README.md (repository front page)')
+
+# llms.txt (https://llmstxt.org) for AI coding agents, at the repository
+# root: an index of the documents, and llms-full.txt with all of them in
+# one file. Generated from the docs just written, so they never drift.
+if os.path.basename(templates) == 'doc_templates':
+    raw = 'https://raw.githubusercontent.com/abdullahtas0/orvo/main'
+    guides = sorted(glob.glob(f'{root}/doc/guide/*.md'))
+
+    def title(path):
+        first = open(path).readline().strip()
+        return first.lstrip('# ').strip()
+
+    index = [
+        '# orvo',
+        '',
+        '> orvo is a state management package for Flutter and Dart: values '
+        '(`state`, `derived`, `asyncDerived`, `query`, `paged`, `persisted`), '
+        'actions with concurrency policies, subtree scopes, undo/redo, and '
+        'DevTools with time travel. No code generation, no BuildContext to '
+        'read state, web and Wasm ready.',
+        '',
+        'To use orvo in a project: add `orvo` to pubspec.yaml, wrap the app in '
+        '`OrvoScope`, define values at the top level, read them in '
+        '`OrvoWidget.build` with `ref.watch`. To migrate from bloc, riverpod '
+        'or provider, follow the migration guide below one feature at a time; '
+        'orvo runs next to them. Everything in one file: '
+        f'{raw}/llms-full.txt',
+        '',
+        '## Start here',
+        '',
+        f'- [README]({raw}/packages/orvo/README.md): the whole API with examples',
+        f'- [Migration from provider, riverpod and bloc]({raw}/docs/migration.md): '
+        'every concept mapped',
+        '',
+        '## Guides',
+        '',
+    ]
+    for g in guides:
+        index.append(f'- [{title(g)}]({raw}/packages/orvo/doc/guide/{os.path.basename(g)})')
+    index += ['', '## Rules for agents', '']
+    for s in sorted(glob.glob(f'{root}/skills/*/SKILL.md')):
+        name = os.path.basename(os.path.dirname(s))
+        index.append(f'- [{name}]({raw}/packages/orvo/skills/{name}/SKILL.md)')
+    index += [
+        '',
+        '## Optional',
+        '',
+        f'- [Error reference]({raw}/docs/errors.md): every OV code, cause and fix',
+        f'- [Benchmarks]({raw}/packages/orvo/benchmark/RESULTS.md)',
+        f'- [Changelog]({raw}/packages/orvo/CHANGELOG.md)',
+        '',
+    ]
+    open(f'{root}/../../llms.txt', 'w').write('\n'.join(index))
+
+    parts = ['# orvo: everything in one file', '',
+             'Generated from the README, the guides, the migration guide, '
+             'the agent skills and the error reference.', '']
+    def add(label, path):
+        parts.extend([f'\n---\n\n<!-- {label} -->\n', open(path).read().strip(), ''])
+    add('packages/orvo/README.md', f'{root}/README.md')
+    add('docs/migration.md', f'{root}/../../docs/migration.md')
+    for g in guides:
+        add(f'packages/orvo/doc/guide/{os.path.basename(g)}', g)
+    for s in sorted(glob.glob(f'{root}/skills/*/SKILL.md')):
+        add(os.path.relpath(s, root), s)
+    add('docs/errors.md', f'{root}/../../docs/errors.md')
+    open(f'{root}/../../llms-full.txt', 'w').write('\n'.join(parts))
+    print('../../llms.txt, ../../llms-full.txt')
