@@ -44,6 +44,21 @@ Peak resident memory of a process that builds and reads 10k sources and 10k deri
 
 Through each library's public API: orvo's `family` and `def.future`, riverpod's `Provider.autoDispose.family` and `FutureProvider` with `ref.watch(provider.future)`. preact_signals and MobX have no equivalent of either. riverpod recomputes lazily, so its update step also reads every key.
 
+## In a Flutter app: bloc and provider
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-dark.png">
+  <img alt="Flutter benchmark: orvo next to riverpod, bloc, provider and signals" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-light.png" width="100%">
+</picture>
+
+| Workload | orvo | riverpod | bloc | provider | signals |
+|---|---|---|---|---|---|
+| 100 separate writes per frame | 6.40 ms<br><sub>writes 0.05 · build 6.36</sub> | 7.47 ms<br><sub>writes 0.29 · build 7.18</sub> | 14.33 ms<br><sub>writes 6.18 · build 8.13</sub> | 7.79 ms<br><sub>writes 0.03 · build 7.76</sub> | 6.72 ms<br><sub>writes 0.06 · build 6.65</sub> |
+| Every cell written per frame | 32.23 ms<br><sub>writes 0.31 · build 31.90</sub> | 37.40 ms<br><sub>writes 2.09 · build 35.26</sub> | 34.70 ms<br><sub>writes 0.52 · build 34.07</sub> | 33.06 ms<br><sub>writes 0.05 · build 33.00</sub> | 32.59 ms<br><sub>writes 0.34 · build 32.25</sub> |
+| One cell written per frame | 4.28 ms<br><sub>writes 0.03 · build 4.25</sub> | 4.19 ms<br><sub>writes 0.03 · build 4.16</sub> | 4.82 ms<br><sub>writes 0.69 · build 4.11</sub> | 4.59 ms<br><sub>writes 0.02 · build 4.57</sub> | 4.21 ms<br><sub>writes 0.02 · build 4.19</sub> |
+
+1000 cells, each library written the way its docs model a list: orvo, riverpod and signals give each cell its own state; bloc keeps one `Cubit<List<int>>` with a `BlocSelector` per cell, provider one `ChangeNotifier` with a `Selector` per cell. Writes: the update call and the microtasks it queued, before each frame. Build: the frame build on the UI thread. Apple M1, macOS, profile mode, median of 3 runs, 2026-12-03. Method and analysis: [RESULTS.md, round 8](RESULTS.md#round-8-2026-12-03-flutter-widgets-with-bloc-and-provider); code: `packages/orvo_flutter_benchmarks`; chart: `tool/frame_chart.py`.
+
 ## Fairness
 
 - Each library uses its idiomatic API; the adapters are checked to compute the same values before any number is trusted ([adapters_test.dart](../../orvo_benchmarks/test/adapters_test.dart)).
