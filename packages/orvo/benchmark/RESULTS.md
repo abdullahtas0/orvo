@@ -676,3 +676,29 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 - async chain of 3 5.4 ms (5.5)
 
 **Against the others:** diamond 1.37× faster than preact_signals, 3.8× faster than MobX, 31× faster than riverpod. The chain of 1000 is level with preact_signals (1.02×, spreads ±14–15%).
+
+## Round 13 (2026-12-03): the 1.4.0 release measurement, subtree scopes
+
+`tool/ci_bench.dart` on the release commit. It feeds the README chart and the benchmark page, and now includes `bin/scopes.dart` (ADR-0031).
+
+**Environment:** Apple M1, macOS 27.0.1, Dart 3.14.0, AOT, median of 7 rounds.
+
+**The core with no scope** (round 12 in brackets):
+- diamond 45.7 ms ±9% (42.2)
+- chain of 1000 108.8 ms ±19% (108.5)
+- memory 374 bytes per node (373)
+- async chain of 3 6.7 ms (5.4)
+- releasing 10k keys 4.1 ms ±72% (3.1)
+
+**Subtree scopes against riverpod 3.5.0's scoped providers** (1000 rows, each in a scope overriding its item). A correctness gate runs first: both libraries produce the same values, and the value every row shares is computed once.
+
+| Workload | orvo | riverpod 3.5.0 |
+|---|---|---|
+| Mount 1000 row scopes | 5.58 ms ±58% | 7.72 ms ±80% |
+| Select 100 times, 1000 rows current | 17.54 ms ±43% | 557.95 ms ±27% |
+| Unmount 1000 row scopes | 2.32 ms ±45% | 8.30 ms ±27% |
+
+- **Same order on CI:** the PR #21 run on GitHub's Linux runner gave select 14.9 ms against 679 ms, and unmount 3.2 ms against 9.8 ms.
+- **Mounting:** 1.4× faster than riverpod.
+- **Unmounting:** riverpod removes each disposed child container from its parent's `List` of children (`riverpod@3.5.0:lib/src/core/provider_container.dart:1100, 1388`), so disposing rows one by one is quadratic.
+- **Selection:** riverpod's time grows faster than linear with the number of rows (400 → 800 rows: ×2.6 to ×3.5).
