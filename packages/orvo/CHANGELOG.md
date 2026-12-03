@@ -1,4 +1,7 @@
-## Unreleased
+## 1.6.0
+
+- [`orvo_lint`](https://pub.dev/packages/orvo_lint) 1.0.0, a separate analyzer plugin: warnings for `ref.watch` in event handlers, definitions created in `build`, and a call that takes a `CancelSignal` without `ref.cancelSignal`; quick fixes for the first and the last; an assist that converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`.
+- Benchmarks: a whole real-app feature (search with abort, infinite scroll, optimistic like, offline likes, restore after process death) written with orvo, riverpod and bloc, checked by one behavior test.
 
 ## 1.5.0
 

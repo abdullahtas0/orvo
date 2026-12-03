@@ -599,6 +599,15 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time.
 
+## Lints and quick fixes
+
+[`orvo_lint`](https://pub.dev/packages/orvo_lint) warns while you type about the mistakes that compile but do not work: `ref.watch` in an `onPressed` (it only reads there), a definition created in `build` (a new one on every build), and a request inside a query or an action that is not given `ref.cancelSignal`. Alt+Enter fixes the first and the last, and converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`. Add it to `analysis_options.yaml`:
+
+```yaml
+plugins:
+  orvo_lint: ^1.0.0
+```
+
 ## With an AI coding agent
 
 Give your agent one link, and it has the whole of orvo: API, guides, migration and rules.
@@ -619,6 +628,7 @@ For example: *"Read https://raw.githubusercontent.com/abdullahtas0/orvo/main/llm
 |---|---|
 | [`packages/orvo`](packages/orvo) | The package published on pub.dev |
 | [`packages/orvo/doc/guide`](packages/orvo/doc/guide) | The guides |
+| [`packages/orvo_lint`](packages/orvo_lint) | `orvo_lint`, the analyzer plugin: lint rules, quick fixes and an assist |
 | [`packages/orvo_devtools_extension`](packages/orvo_devtools_extension) | The DevTools extension (built into the package at release) |
 | [`packages/orvo_benchmarks`](packages/orvo_benchmarks) | Benchmarks and side-by-side scenarios against riverpod, bloc, MobX and provider |
 | [`packages/orvo_flutter_benchmarks`](packages/orvo_flutter_benchmarks) | Frame-time benchmark |

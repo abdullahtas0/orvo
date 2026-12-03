@@ -1,0 +1,63 @@
+// Recognizing orvo's API in resolved code: by declaring library, never by
+// name alone, so a user's own `Ref` or `state` is not mistaken for orvo's.
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
+
+/// Whether [element] is declared in package:orvo.
+bool isFromOrvo(Element? element) =>
+    element?.library?.uri.toString().startsWith('package:orvo/') ?? false;
+
+/// Whether [type] is orvo's `Ref`, or a type that implements it.
+bool isOrvoRef(DartType? type) {
+  if (type is! InterfaceType) return false;
+  bool isRef(InterfaceType t) =>
+      t.element.name == 'Ref' && isFromOrvo(t.element);
+  return isRef(type) || type.allSupertypes.any(isRef);
+}
+
+/// Whether [type] is orvo's `CancelSignal`.
+bool isCancelSignal(DartType? type) =>
+    type is InterfaceType &&
+    type.element.name == 'CancelSignal' &&
+    isFromOrvo(type.element);
+
+/// orvo's functions that create a definition.
+const definitionFactories = {
+  'state',
+  'derived',
+  'asyncDerived',
+  'action',
+  'family',
+  'query',
+  'paged',
+  'persisted',
+  'restorable',
+  'history',
+  'offlineQueue',
+};
+
+/// orvo's functions whose callback gets a ref with a `cancelSignal`.
+const cancellableFactories = {'asyncDerived', 'query', 'action', 'paged'};
+
+/// Whether [node] calls one of orvo's top-level functions named in [names].
+bool callsOrvoFunction(MethodInvocation node, Set<String> names) =>
+    node.target == null &&
+    names.contains(node.methodName.name) &&
+    isFromOrvo(node.methodName.element);
+
+/// The closure passed to an orvo function in [names] that encloses [node],
+/// or null.
+FunctionExpression? enclosingOrvoCallback(AstNode node, Set<String> names) {
+  for (AstNode? n = node.parent; n != null; n = n.parent) {
+    if (n is FunctionExpression) {
+      final call = n.parent?.parent;
+      if (call is MethodInvocation &&
+          n.parent is ArgumentList &&
+          callsOrvoFunction(call, names)) {
+        return n;
+      }
+    }
+  }
+  return null;
+}
