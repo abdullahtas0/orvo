@@ -510,6 +510,18 @@ final results = asyncDerived((ref) async {
 
 The two other implementations follow riverpod's debounce recipe and bloc's search example, both cited by commit. The comparison, its limits, and the code: [benchmark/RESULTS.md](benchmark/RESULTS.md#simplicity-one-feature-in-three-libraries-2026-12-02).
 
+### A whole feature from a real app
+
+A story feed with everything production apps need at once: debounced search where a newer query aborts the one in flight, infinite scroll, a like that shows at once in the detail and in the list and goes back if the server refuses, likes made offline that are stored and sent when the connection returns (also after the app was killed), and the app reopening where the user left it after the OS killed it. Written three times, each in its library's documented idiom, and checked by **one behavior test of eight scenarios that runs against all three**; all three pass:
+
+| | Lines | Types you write | Extra packages |
+|---|---|---|---|
+| **orvo** | **57** | **0** | **0** |
+| riverpod 3.5.0 | 181 | 7 | 0 |
+| bloc 9.2.1 | 223 | 12 | 3 (`hydrated_bloc`, `bloc_concurrency`, `stream_transform`) |
+
+The offline queue and "where the user was" exist in neither riverpod nor bloc, so those parts are written by hand there; in orvo they are `offlineQueue` and `restorable`. The code: [`orvo_benchmarks/lib/torture`](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_benchmarks/lib/torture).
+
 ## Numbers, not adjectives
 
 Every number comes from a benchmark in this repository, run with the same code against each library, and regenerated with this chart on every release.
