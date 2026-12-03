@@ -714,3 +714,34 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 - creating 20k nodes 1105 µs
 - memory 372 bytes per node (374)
 - 1000 row scopes against riverpod 3.5.0: select 15.9 ms against 499.5 ms (31×), unmount 2.1 ms against 7.3 ms, mount 4.7 ms against 6.3 ms.
+
+## Round 15 (2026-12-04): a whole feature from a real app, in three libraries
+
+`packages/orvo_benchmarks/lib/torture/`, checked by `test/torture_test.dart`.
+
+**The feature:** a story feed.
+- Debounced search; a newer query aborts the one in flight, and its result never shows.
+- Infinite scroll: no double load, the end is known, a new query starts again.
+- A like shown at once in the detail and the list row, rolled back in both with the error when the server refuses.
+- Likes made offline: shown, stored, sent when the connection returns, also after a restart.
+- After process death: the same query and the same open story.
+
+**Method:**
+- Each library is written in its documented idiom, with its sources cited in the file:
+  - riverpod's debounce recipe and its experimental `persist`;
+  - bloc's search example with `stream_transform`, `bloc_concurrency` and `hydrated_bloc`.
+- One behavior test of eight scenarios runs against the three, with a fake backend whose latency, failures and connection the test controls. A restart drops everything in memory and keeps the backend and the device storage.
+
+**Results:** all three pass all eight scenarios.
+
+| Library | Lines | Types written | Extra packages |
+|---|---|---|---|
+| orvo | 57 | 0 | 0 |
+| riverpod 3.5.0 | 181 | 7 | 0 |
+| bloc 9.2.1 | 223 | 12 | 3 |
+
+**Notes:**
+- Lines are non-blank, non-comment lines of the feature region, counted by the test (same rule as the simplicity round).
+- riverpod and bloc have no offline queue and no state restoration, so those parts are hand-written there: in riverpod as persisted notifiers, in bloc as hydrated cubits.
+- orvo's list holds ids and each row reads the story's `query`, so the detail and the row cannot disagree. The other two keep the rows in the list's state and update them on a like.
+- orvo's `paged` does not reload on reconnect by itself (unlike `query`), so its fetch watches `online`, one line. The other two do the same by hand.
