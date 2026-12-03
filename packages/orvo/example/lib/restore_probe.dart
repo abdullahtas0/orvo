@@ -16,7 +16,10 @@ final starts = restorable<int>(
 );
 
 void main() => runApp(
-  const OrvoScope(restorationId: 'probe', child: MaterialApp(home: Probe())),
+  const OrvoScope(
+    restorationId: 'probe',
+    child: MaterialApp(home: Probe()),
+  ),
 );
 
 class Probe extends OrvoWidget {
