@@ -249,9 +249,13 @@ jobs:
           target: google_apis
           disable-animations: true
           working-directory: ${{ matrix.app }}
+          # The example app also runs the state restoration probe: the app is
+          # killed in the background and brought back three times (ADR-0029).
+          # The emulator runner runs each line on its own, so it is one line.
           script: |
             flutter test integration_test/app_test.dart -d emulator-5554
             flutter drive --profile --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart -d emulator-5554
+            if [ "${{ matrix.app }}" = "packages/orvo/example" ]; then tool/restore_probe.sh emulator-5554; fi
 
   ios:
     name: e2e (iOS simulator, ${{ matrix.app }})

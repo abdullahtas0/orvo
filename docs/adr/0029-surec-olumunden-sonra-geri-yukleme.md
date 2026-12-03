@@ -69,7 +69,19 @@ Kullanıcı uygulamayı kendisi kapatırsa restoration verisi atılır (Flutter'
 - **E2E:** Android emülatörde "Don't keep activities" ile. Süreç ölümü gerçek cihazdakiyle aynı yoldan geçer.
 - **iOS gerçek cihaz testi:** Apple geliştirici hesabı gerektiriyor; hesabın süresi dolmuş, şimdilik yapılamıyor. Simülatörde `restartAndRestore` ile test edilir.
 
-**Açık kalan (03.12.2026):**
-- **Async yol testte görünmüyor:** `flutter_test`'in restoration yöneticisi kök bucket'ı her zaman senkron döndürüyor (`flutter_test/lib/src/restoration.dart`). Bu yüzden ilk kareyi bucket gelene kadar erteleyen yol, widget testinde ve integration testinde çalışmıyor; bunu bozmak hiçbir testi düşürmüyor (denendi).
-- **Yolun kanıtı:** ancak gerçek bir Android ya da iOS sürecinde görülür. "Don't keep activities" ile E2E'nin işi; uygulama süreci öldürülüp yeniden açılırken test sürücüsünün dışarıdan (adb) yönetmesi gerekiyor. Ayrı bir adım olarak yapılacak.
-- **Örnek uygulama:** `restorationId` ile çalışıyor; her platformda açılışta ilk kare çiziliyor (macOS'ta denendi).
+**Gerçek cihaz kanıtı (03.12.2026).** `packages/orvo/example/tool/restore_probe.sh` bir Android emülatöründe (API 37) üç kez şunu yapar:
+1. uygulamayı açar;
+2. arka plana alır;
+3. sürecini orada öldürür (`am kill`, Android'in bellek baskısında yaptığı);
+4. launcher'dan geri getirir.
+
+Deneme uygulaması (`lib/restore_probe.dart`) ilk build'in gördüğü değeri loga yazar.
+- **Sonuç:** `0 1 2 3`.
+- **Kontrol 1:** `restorationId` kaldırılınca `0 0 0` oluyor.
+- **Kontrol 2:** ilk kareyi bucket'a kadar bekleten kapı kaldırılınca yine `0 0 0` oluyor.
+- **Neden gerekli:** widget testinin göremediği async yol böylece kanıtlanıyor; `flutter_test`'in restoration yöneticisi kök bucket'ı her zaman senkron döndürüyor.
+- **CI:** deneme, e2e'nin Android işinde örnek uygulamayla çalışır.
+
+**Notlar:**
+- "Don't keep activities" (`always_finish_activities`) bu emülatörde activity'yi yok etmedi. Bu yüzden deneme gerçek süreç ölümünü kullanıyor; zaten asıl senaryo o.
+- iOS gerçek cihaz testi Apple geliştirici hesabı gerektiriyor (süresi dolmuş).
