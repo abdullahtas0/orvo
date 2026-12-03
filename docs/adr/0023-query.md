@@ -7,7 +7,7 @@ Uygulamaların çoğu veriyi bir sunucudan alıyor. 1.0'da `asyncDerived` ve `fa
 - yükleme, iptal, paylaşım ve önceki veriyi koruma var;
 - tazelik, cache süresi ve tazeleme tetikleyicileri yok.
 
-Rakipler ([research/gap-matrix.md](../research/gap-matrix.md)):
+Rakipler:
 - staleTime/cacheTime riverpod'da yok (#1664, açık).
 - Dönüşte ve bağlantıda tazeleme beş rakibin hiçbirinde yok (riverpod #1038, 2021'den beri açık).
 - Retry riverpod'da var ve varsayılan olarak açık: en fazla 10 deneme, 200 ms'den başlayıp ikiye katlanan, 6.4 s'de sınırlanan bekleme; `Error` alt sınıflarını (programlama hataları) yeniden denemiyor (`riverpod@3.5.0:lib/src/core/provider_container.dart:1057-1071`). Yeniden denenirken yükleme durumu hatayı da taşıyor (`element.dart:812-840`).

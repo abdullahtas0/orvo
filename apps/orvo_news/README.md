@@ -1,8 +1,8 @@
 # orvo news
 
 A Hacker News reader built with [orvo](../../packages/orvo), against the
-live Hacker News and Algolia APIs. It is the dogfood app for orvo: what it
-found about the API is in [docs/dogfood.md](../../docs/dogfood.md).
+live Hacker News and Algolia APIs. It is the dogfood app for orvo: every
+module is used here first.
 
 - Five feeds with infinite scrolling, a story page with replies loaded on
   demand, debounced search that cancels the running request.

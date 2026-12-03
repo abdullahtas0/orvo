@@ -3,7 +3,7 @@
 - Tarih: 2026-12-01
 
 ## Bağlam
-Kullanıcı kararı: "web ve mobil tarafı, hatta Flutter'ın desteklediği tüm platformları dikkatle ele almak gerek."
+orvo, Flutter'ın desteklediği tüm platformlarda aynı davranmalı: Android, iOS, web (JS ve Wasm), macOS, Windows, Linux.
 
 Flutter 3.50 SDK kaynağı, platformlar arasında tasarımı doğrudan etkileyen farklar gösteriyor ([PLATFORMS.md](../PLATFORMS.md)):
 - `paused` ve `detached` masaüstünde hiç gelmiyor; web'de yalnızca multi-view'da son view kaldırılınca geliyor. Sekme kapanması `detached` üretmiyor.

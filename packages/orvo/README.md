@@ -531,7 +531,7 @@ Every pull request runs the benchmarks again, and CI fails if orvo falls far beh
 
 - **Every behavioural invariant** of the core (glitch-freedom, laziness, cancellation, lifecycle order, privacy, releasing unused nodes, …) has a scenario test and a **property test**: random inputs, thousands of seeds, checked against a model ([invariants](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md), [coverage table](https://github.com/abdullahtas0/orvo/blob/main/docs/TESTING.md)). Each property test was checked to fail when its rule is broken on purpose.
 - **Every platform:** end-to-end tests on Android, iOS, macOS, Windows, Linux, and in Chrome, Firefox and Safari, in debug and in AOT builds (the iOS simulator runs debug only), for an example app and for a real app.
-- **The real app** is [orvo news](https://github.com/abdullahtas0/orvo/tree/main/apps/orvo_news), a Hacker News reader against the live API. Writing it surfaced eight issues: five were fixed in orvo before 1.0, two were kept as deliberate choices, and one was a bug in the app itself ([the dogfood log](https://github.com/abdullahtas0/orvo/blob/main/docs/dogfood.md)).
+- **The real app** is [orvo news](https://github.com/abdullahtas0/orvo/tree/main/apps/orvo_news), a Hacker News reader against the live API. Every module is used there first.
 - **Every code block** in this README and in the guides is compiled and analyzed in CI.
 
 ## Testing your code

@@ -1,7 +1,7 @@
 /// Errors raised by the orvo core.
 ///
 /// Every runtime error carries a stable code (`OV0xx`) so it can be looked up
-/// in the documentation (VISION.md principle 6).
+/// in the documentation.
 library;
 
 /// Base class for errors raised by orvo.
