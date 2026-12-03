@@ -377,6 +377,7 @@ Map<String, Object?> _encodeSnapshot(NodeSnapshot n) => {
   'state': n.state,
   'value': n.value,
   'error': n.error,
+  'runs': n.runs,
   'deps': [for (final d in n.dependencies) d.id],
   'dependents': [for (final d in n.dependents) d.id],
 };

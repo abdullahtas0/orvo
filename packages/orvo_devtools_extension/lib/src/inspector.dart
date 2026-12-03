@@ -54,7 +54,7 @@ class _InspectorPageState extends State<InspectorPage> {
   Widget build(BuildContext context) {
     return const Material(
       child: DefaultTabController(
-        length: 3,
+        length: 4,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -66,12 +66,18 @@ class _InspectorPageState extends State<InspectorPage> {
                 Tab(key: Key('tabGraph'), text: 'Graph'),
                 Tab(key: Key('tabHistory'), text: 'History'),
                 Tab(key: Key('tabQueries'), text: 'Queries'),
+                Tab(key: Key('tabPerformance'), text: 'Performance'),
               ],
             ),
             Divider(height: 1),
             Expanded(
               child: _TabBody(
-                children: [GraphTab(), HistoryPanel(), QueriesPanel()],
+                children: [
+                  GraphTab(),
+                  HistoryPanel(),
+                  QueriesPanel(),
+                  PerformancePanel(),
+                ],
               ),
             ),
           ],
@@ -328,6 +334,55 @@ class _ToolTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Where the time goes: the most expensive computations and effects in the
+/// recorded events, and the most rebuilt widgets.
+class PerformancePanel extends OrvoWidget {
+  const PerformancePanel({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final theme = Theme.of(context);
+    final work = ref.watch(costList);
+    final widgets = ref.watch(rebuildList);
+    Widget header(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
+      child: Text(text, style: theme.textTheme.titleSmall),
+    );
+    return ListView(
+      key: const Key('performance'),
+      children: [
+        header('Computations and effects (recorded events)'),
+        if (work.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text('Record events, then use the app.'),
+          ),
+        for (final c in work.take(50))
+          ListTile(
+            key: Key('cost-${c.id}'),
+            dense: true,
+            title: Text('${c.label} (${c.kind})'),
+            subtitle: Text(
+              '${c.runs} runs · ${c.micros} µs total · '
+              '${c.average.toStringAsFixed(0)} µs average · '
+              '${c.maxMicros} µs slowest',
+            ),
+            onTap: () => ref.set(selectedNode.to(c.id)),
+          ),
+        header('Widgets, most builds first'),
+        for (final w in widgets.take(50))
+          ListTile(
+            key: Key('rebuilds-${w.id}'),
+            dense: true,
+            title: Text(w.label),
+            subtitle: Text('built ${w.runs}×'),
+            onTap: () => ref.set(selectedNode.to(w.id)),
+          ),
+      ],
     );
   }
 }
@@ -737,6 +792,42 @@ class _EdgePainter extends CustomPainter {
 }
 
 /// Everything about the selected node.
+/// Why a widget rebuilt (or an effect or derived node ran last): the latest
+/// recorded change among its dependencies, back to the write that started
+/// it.
+class _WhyRan extends OrvoWidget {
+  const _WhyRan({required this.node});
+
+  final NodeData node;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final theme = Theme.of(context);
+    final chain = lastRunCause(node, ref.watch(events));
+    final title = node.kind == 'watcher' ? 'Why it rebuilt' : 'Why it ran last';
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        key: const Key('whyRan'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: theme.textTheme.labelLarge),
+          if (chain.isEmpty)
+            const Text('Record events, then change something in the app.')
+          else
+            for (final (i, e) in chain.indexed)
+              Text(
+                '${i == 0 ? '' : '→ '}${e.nodeLabel} ${e.summary}',
+                key: Key('why-$i'),
+              ),
+          if (chain.isNotEmpty)
+            Text('→ ${node.label}', style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
 class NodeDetails extends OrvoWidget {
   const NodeDetails({super.key});
 
@@ -767,7 +858,21 @@ class NodeDetails extends OrvoWidget {
       children: [
         Text(node.label, style: theme.textTheme.titleMedium),
         const SizedBox(height: 4),
-        Text('${node.kind} · ${node.state} · version ${node.version}'),
+        Text(
+          [
+            node.kind,
+            node.state,
+            if (node.kind != 'watcher' && node.kind != 'effect')
+              'version ${node.version}',
+            if (node.runs > 0)
+              switch (node.kind) {
+                'watcher' => 'built ${node.runs}×',
+                'effect' => 'ran ${node.runs}×',
+                _ => 'computed ${node.runs}×',
+              },
+          ].join(' · '),
+        ),
+        if (node.kind != 'source') _WhyRan(node: node),
         const SizedBox(height: 8),
         if (node.value != null) SelectableText('Value: ${node.value}'),
         if (node.value == '<redacted>')

@@ -160,7 +160,7 @@ void main() {
     expect(
       find.descendant(
         of: details,
-        matching: find.text('derived · clean · version 1'),
+        matching: find.text('derived · clean · version 1 · computed 1×'),
       ),
       findsOneWidget,
     );
@@ -357,6 +357,49 @@ void main() {
     await tester.tap(find.byKey(const Key('offline')));
     await tester.pumpAndSettle();
     expect(app.read(online), isFalse);
+  });
+
+  testWidgets('Performance and why it ran: back to the write', (tester) async {
+    await pumpInspector(tester);
+    await tester.tap(find.byKey(const Key('record')));
+    await tester.pumpAndSettle();
+    app.set(count.to(21));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
+    await tester.pumpAndSettle();
+
+    // The listener effect of label: why did it run?
+    final effect = extension
+        .read(layout)
+        .graph
+        .nodes
+        .singleWhere((n) => n.label == 'listen(label)');
+    extension.set(selectedNode.to(effect.id));
+    await tester.pumpAndSettle();
+    final why = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byKey(const Key('whyRan')),
+            matching: find.byWidgetPredicate(
+              (w) => w is Text && '${w.key}'.contains('why-'),
+            ),
+          ),
+        )
+        .map((t) => t.data!)
+        .toList();
+    expect(why.first, startsWith('count written: 21'));
+    expect(why.last, startsWith('→ label changed to x42'));
+
+    await tester.tap(find.byKey(const Key('tabPerformance')));
+    await tester.pumpAndSettle();
+    final doubledId = extension
+        .read(layout)
+        .graph
+        .nodes
+        .singleWhere((n) => n.label == 'doubled')
+        .id;
+    expect(find.byKey(Key('cost-$doubledId')), findsOneWidget);
   });
 }
 

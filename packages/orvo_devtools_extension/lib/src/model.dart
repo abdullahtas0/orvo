@@ -47,6 +47,7 @@ final class NodeData {
     this.sensitive = false,
     this.deps = const [],
     this.dependents = const [],
+    this.runs = 0,
   });
 
   factory NodeData.fromJson(Map<String, Object?> json) => NodeData(
@@ -60,6 +61,7 @@ final class NodeData {
     sensitive: json['sensitive'] as bool? ?? false,
     deps: (json['deps'] as List? ?? const []).cast<int>(),
     dependents: (json['dependents'] as List? ?? const []).cast<int>(),
+    runs: json['runs'] as int? ?? 0,
   );
 
   final int id;
@@ -76,6 +78,9 @@ final class NodeData {
   final bool sensitive;
   final List<int> deps;
   final List<int> dependents;
+
+  /// Computations of a derived node, runs of an effect, builds of a widget.
+  final int runs;
 }
 
 /// A container's graph at one moment.
@@ -429,4 +434,55 @@ String formatDuration(int ms) {
   if (s < 60) return '$s s';
   final m = s ~/ 60;
   return s % 60 == 0 ? '$m min' : '$m min ${s % 60} s';
+}
+
+/// Why [node] (a widget watcher, an effect or a derived node) last ran: the
+/// most recent change, among the recorded [events], of a node it depends
+/// on, with that change's cause chain, oldest first. Empty if no such
+/// change was recorded.
+List<EventData> lastRunCause(NodeData node, List<EventData> events) {
+  final deps = node.deps.toSet();
+  for (final e in events.reversed) {
+    if (e.type == 'changed' && deps.contains(e.nodeId)) {
+      return causeChain(e, events);
+    }
+  }
+  return const [];
+}
+
+/// Recorded work of one node, for the performance view.
+final class NodeCost {
+  NodeCost(this.id, this.label, this.kind);
+
+  final int id;
+  final String label;
+  final String kind;
+  int runs = 0;
+  int micros = 0;
+  int maxMicros = 0;
+
+  /// Average time per run, in microseconds.
+  double get average => runs == 0 ? 0 : micros / runs;
+}
+
+/// Computations and effect runs per node in [events], most total time
+/// first.
+List<NodeCost> costs(List<EventData> events) {
+  final byNode = <int, NodeCost>{};
+  for (final e in events) {
+    if (e.type != 'computed' && e.type != 'effect') continue;
+    final id = e.nodeId;
+    if (id == null) continue;
+    final cost = byNode[id] ??= NodeCost(
+      id,
+      e.nodeLabel ?? '#$id',
+      e.nodeKind ?? e.type,
+    );
+    final us = e.micros ?? 0;
+    cost
+      ..runs += 1
+      ..micros += us
+      ..maxMicros = us > cost.maxMicros ? us : cost.maxMicros;
+  }
+  return byNode.values.toList()..sort((a, b) => b.micros.compareTo(a.micros));
 }

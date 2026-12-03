@@ -102,6 +102,25 @@ final inspectorAction = action(
   name: 'inspectorAction',
 );
 
+/// Computations and effect runs of the shown container, from the recorded
+/// events, most total time first.
+final costList = derived((ref) {
+  final container = ref.watch(shownContainer);
+  return costs([
+    for (final e in ref.watch(events))
+      if (e.container == container) e,
+  ]);
+}, name: 'costList');
+
+/// Widgets of the shown container, most builds first (from the graph).
+final rebuildList = derived((ref) {
+  final watchers = [
+    for (final n in ref.watch(layout).graph.nodes)
+      if (n.kind == 'watcher') n,
+  ]..sort((a, b) => b.runs.compareTo(a.runs));
+  return watchers;
+}, name: 'rebuildList');
+
 /// Whether the app is streaming events to us.
 final recording = state((ref) => false, name: 'recording');
 

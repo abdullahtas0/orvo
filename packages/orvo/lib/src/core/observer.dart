@@ -218,6 +218,7 @@ final class NodeSnapshot {
     required this.dependencies,
     required this.dependents,
     this.error,
+    this.runs = 0,
   });
 
   /// The node or effect.
@@ -243,6 +244,10 @@ final class NodeSnapshot {
   /// The derived nodes, effects and watchers that currently depend on this
   /// node.
   final List<NodeRef> dependents;
+
+  /// How many times it ran: computations of a derived node, runs of an
+  /// effect, builds of a widget watcher. 0 for sources.
+  final int runs;
 }
 
 /// The part of a graph reachable from some roots, with all edges.
