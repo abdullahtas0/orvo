@@ -1,5 +1,10 @@
 ## Unreleased
 
+- `offlineQueue` (`package:orvo/persist.dart`): calls made while offline are stored and replayed in order when the device is online, also after a restart.
+  - `ref.enqueue` stores a call; calls run one at a time, in order.
+  - A failure while offline waits for the connection. A failure while online is retried, and when the retry policy gives up the queue stops (`ref.retryQueue`, `ref.discardHead`).
+  - Delivery is at least once.
+  - [ADR-0030](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0030-offline-kuyruk.md)
 - `restorable` (`package:orvo/restore.dart`) with `OrvoScope(restorationId:)`: a state that comes back after Android or iOS killed the app in the background.
   - It is restored before the first frame.
   - It is kept in Flutter's restoration data, written as soon as it changes.
