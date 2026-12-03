@@ -2,7 +2,7 @@ name: orvo
 description: >-
   State management for Flutter that stays correct: glitch-free reactive state,
   race-free async data, actions with concurrency policies, app lifecycle.
-version: 1.1.0
+version: 1.2.0
 repository: https://github.com/abdullahtas0/orvo/tree/main/packages/orvo
 issue_tracker: https://github.com/abdullahtas0/orvo/issues
 documentation: https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/doc/guide

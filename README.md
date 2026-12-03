@@ -210,6 +210,88 @@ class TodoTitle extends OrvoWidget {
 
 A `query` is an async definition that knows how old its data may be. Fresh data is never fetched again; stale data stays on screen and reloads when the screen comes back, when the app becomes visible, and when the device comes back online. Failures retry with backoff, and `ref.invalidate(todo)` after a write reloads what is on screen. It comes from `package:orvo/query.dart` ([guide](packages/orvo/doc/guide/09-query.md)).
 
+### `paged`: a list that grows
+
+```dart
+final results = family(
+  (String term) => paged<int, Product>(
+    (ref, offset) async {
+      final page = await ref
+          .watch(shopApi)
+          .search(term, offset: offset, cancel: ref.cancelSignal);
+      return PageResult(page, next: page.length < 20 ? null : offset + 20);
+    },
+    first: 0,
+    name: 'results($term)',
+  ),
+);
+
+class Results extends OrvoWidget {
+  const Results(this.term, {super.key});
+
+  final String term;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final value = ref.watch(results(term));
+    final list = value.valueOrNull; // kept while a new search loads
+    if (list == null) {
+      return value is AsyncError
+          ? Text('Could not search: ${value.error}')
+          : const CircularProgressIndicator();
+    }
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n.metrics.extentAfter < 500) ref.loadMore(results(term));
+        return false;
+      },
+      child: ListView(
+        children: [
+          for (final product in list.items) Text(product.name),
+          if (list.isLoadingMore) const LinearProgressIndicator(),
+          if (list.loadMoreError != null)
+            TextButton(
+              onPressed: () => ref.loadMore(results(term)),
+              child: const Text('Could not load more. Retry'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+```
+
+`paged` loads a list one page at a time. `ref.loadMore` asks for the next page and does nothing while one loads or at the end, so it is safe to call on every scroll event. A failed page keeps the list on screen with `loadMoreError`, and calling `loadMore` again retries it. When a value the first page watched changes, or on `refresh`, the list starts again from the first page, and the old pages stay on screen until it arrives. It comes from `package:orvo/collection.dart` ([guide](packages/orvo/doc/guide/10-paged.md)).
+
+### `persisted`: a fact that survives a restart
+
+```dart
+final themeMode = persisted<ThemeMode>(
+  (ref) => ThemeMode.system,
+  key: 'theme',
+  codec: PersistCodec.enumByName(ThemeMode.values),
+);
+
+final notes = persisted<List<Note>>(
+  (ref) => const [],
+  key: 'notes',
+  codec: PersistCodec.json(
+    (list) => [for (final note in list) note.toJson()],
+    (json) => [for (final note in json! as List<Object?>) Note.fromJson(note)],
+  ),
+  version: 2,
+  // Version 1 stored notes without tags.
+  migrate: {1: addEmptyTags},
+);
+
+String addEmptyTags(String v1) => jsonEncode([
+  for (final note in jsonDecode(v1) as List<Object?>)
+    {...note! as Map<String, Object?>, 'tags': <String>[]},
+]);
+```
+
+A `persisted` state is saved after it changes and restored when the app starts. Every save is debounced, and pending saves run at once when the app is hidden. The stored value carries its version, and `migrate` brings old data up to date. If stored data cannot be read, the state starts from its initial value and the data is kept until the user changes something, so a bug in a new version does not erase it. You bring the storage (shared_preferences, hive, a file) through a two-method interface. It comes from `package:orvo/persist.dart` ([guide](packages/orvo/doc/guide/11-persist.md)).
+
 ### `action`: a thing that happens
 
 ```dart
@@ -321,11 +403,11 @@ Every number comes from a benchmark in this repository, run with the same code a
   <img alt="Benchmark overview: orvo next to preact_signals, MobX and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-light.png" width="100%">
 </picture>
 
-- **Write + read against preact_signals**: diamond 1.29× faster, chain of 1000 1.21× its time; 2.8–3.9× faster than MobX, 23–35× faster than riverpod.
-- **Keyed data**: releasing 10k watched keys takes 5.37 ms, 34× less than riverpod; a chain of three async values that wait for each other updates 2.2× faster.
-- **Where orvo is behind**: chain (1.21× preact_signals' time), creating nodes (1.59× preact_signals' time) and memory (481 against 309 bytes per node).
+- **Write + read against preact_signals**: diamond 1.35× faster, chain of 1000 level (0.97× its time); 3.4–3.8× faster than MobX, 26–32× faster than riverpod.
+- **Keyed data**: releasing 10k watched keys takes 3.54 ms, 46× less than riverpod; a chain of three async values that wait for each other updates 2.1× faster.
+- **Where orvo is behind**: creating nodes (1.15× preact_signals' time) and memory (375 against 309 bytes per node).
 
-<sub>Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-02. All tables, the method and how to reproduce them: [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark).</sub>
+<sub>Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-03. All tables, the method and how to reproduce them: [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark).</sub>
 
 Every pull request runs the benchmarks again, and CI fails if orvo falls far behind preact_signals or riverpod measured on the same machine.
 
@@ -372,14 +454,16 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 5. [The app lifecycle](packages/orvo/doc/guide/05-lifecycle.md): saving on time, on every platform
 6. [Testing](packages/orvo/doc/guide/06-testing.md)
 7. [DevTools and debugging](packages/orvo/doc/guide/07-devtools.md)
-8. [Recipes](packages/orvo/doc/guide/08-recipes.md): search, pagination, persistence, optimistic updates
+8. [Recipes](packages/orvo/doc/guide/08-recipes.md): search, settings, optimistic updates of local state, pull to refresh
 9. [Server data with `query`](packages/orvo/doc/guide/09-query.md): freshness, cache time, refetch on return and reconnect, retry, invalidation
+10. [Lists that grow with `paged`](packages/orvo/doc/guide/10-paged.md): pages, loading more, starting over, items that change on their own
+11. [Saved state with `persisted`](packages/orvo/doc/guide/11-persist.md): stores, codecs, versions and migrations, failures
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time. For AI coding agents, `dart run skills@ get` installs orvo's skills in your project.
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`. Not yet in orvo: persistence, state restoration, and scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`. Not yet in orvo: state restoration after the OS kills the app, and scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
 
 ## This repository
 

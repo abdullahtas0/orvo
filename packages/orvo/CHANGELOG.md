@@ -1,4 +1,4 @@
-## Unreleased
+## 1.2.0
 
 - `paged` (`package:orvo/collection.dart`): a list loaded page by page.
   - `ref.loadMore` loads the next page, and is safe to call on every scroll event.
