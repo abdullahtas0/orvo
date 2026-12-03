@@ -159,7 +159,7 @@ Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı 
 
 | Hedef | Kapsam |
 |---|---|
-| Android emülatör (`reactivecircus/android-emulator-runner@v2`) | Yaşam döngüsü; "Don't keep activities" ile restoration; 50 KB restoration bütçesi; arka plana geçişte `didHaveMemoryPressure` |
+| Android emülatör (`reactivecircus/android-emulator-runner@v2`) | Yaşam döngüsü; arka planda süreç öldürülerek restoration (`example/tool/restore_probe.sh`, ADR-0029); 50 KB restoration bütçesi; arka plana geçişte `didHaveMemoryPressure` |
 | iOS simülatör (macOS runner) | Yaşam döngüsü, restoration |
 | macOS | `hidden`, `inactive`, çıkış isteği |
 | Windows | Tek pencerede çıkış onayı |

@@ -10,7 +10,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:orvo/orvo.dart';
 
 void main() {
-  runApp(const OrvoScope(child: NotesApp()));
+  // restorationId: restorable states come back after the OS killed the
+  // app in the background (ADR-0029).
+  runApp(const OrvoScope(restorationId: 'notes', child: NotesApp()));
 }
 
 /// A note.

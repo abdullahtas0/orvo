@@ -12,7 +12,7 @@ import '../core/observer.dart';
 import '../core/scheduler.dart';
 import 'async_value.dart';
 import 'defs.dart';
-import 'persist.dart' show PersistStore, persistStore;
+import 'persist.dart' show PersistStore;
 
 /// Access to other nodes from inside a computation, an action or a widget.
 ///
@@ -198,9 +198,9 @@ final class OrvoContainer implements Ref {
     }
     _nodes[def] = node;
     final restoring = _restoring;
-    if (restoring != null) {
-      _restoring = null;
-      final (persist, store, pending) = restoring;
+    _restoring = null;
+    if (restoring != null && restoring.$2 != null) {
+      final (persist, store!, pending) = restoring;
       final persister = _Persister(
         this,
         node as SourceNode<Object?>,
@@ -474,15 +474,25 @@ final class OrvoContainer implements Ref {
 
   /// Handed from the node factory to [_resolveNode]: the persisted state
   /// just created, its store, and its restore if it is still running.
-  (Persist, PersistStore, Future<Object?>?)? _restoring;
+  (Persist, PersistStore?, Future<Object?>?)? _restoring;
 
   /// Reads [persist]'s stored value: at once if the store and the codec
   /// answer synchronously, else as a future. Failures are reported and
   /// leave the initial value (ADR-0028).
-  ({bool restored, Object? value, Future<Object?>? pending, PersistStore store})
+  ({
+    bool restored,
+    Object? value,
+    Future<Object?>? pending,
+    PersistStore? store,
+  })
   _restore(Persist persist) {
-    final store = read(persistStore);
-    if (store == null) throw MissingPersistStoreError(persist.key);
+    final store = read(persist.store) as PersistStore?;
+    if (store == null) {
+      if (persist.storeRequired) throw MissingPersistStoreError(persist.key);
+      // A restorable state where the platform has no restoration (web,
+      // desktop) or the scope has no restorationId (ADR-0029).
+      return (restored: false, value: null, pending: null, store: null);
+    }
     void fail(Object error, StackTrace stackTrace) => persist.report(
       PersistError(persist.key, error, saving: false),
       stackTrace,
@@ -1712,7 +1722,13 @@ final class _Persister {
     _due = true;
     if (_closed) return;
     _timer?.cancel();
-    _timer = Timer(persist.debounce, flush);
+    // No debounce (restorable): writing to the restoration bucket is a
+    // change in memory, sent to the engine at the end of the frame.
+    if (persist.debounce == Duration.zero) {
+      flush();
+    } else {
+      _timer = Timer(persist.debounce, flush);
+    }
   }
 
   /// Starts the pending save now.

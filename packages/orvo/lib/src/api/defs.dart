@@ -607,6 +607,14 @@ abstract interface class Persist {
   /// The storage key.
   String get key;
 
+  /// The state holding the store (`persistStore` or `restorationStore`).
+  NodeDef<Object?> get store;
+
+  /// Whether a missing store is an error (persisted: OV011) or means the
+  /// value is not kept (restorable, where the platform has no
+  /// restoration).
+  bool get storeRequired;
+
   /// How long after a change it is saved.
   Duration get debounce;
 

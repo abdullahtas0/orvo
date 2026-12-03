@@ -142,11 +142,17 @@ final class _Persist<T> implements Persist {
     this.version,
     this.migrate,
     this.debounce,
-    this.onError,
-  );
+    this.onError, {
+    required this.store,
+    required this.storeRequired,
+  });
 
   @override
   final String key;
+  @override
+  final NodeDef<Object?> store;
+  @override
+  final bool storeRequired;
   final PersistCodec<T> codec;
   final int version;
   final Map<int, String Function(String data)> migrate;
@@ -256,8 +262,78 @@ StateDef<T> persisted<T>(
   if (version < 0) throw ArgumentError.value(version, 'version');
   return persistedDef<T>(
     initial,
-    _Persist<T>(key, codec, version, migrate, debounce, onError),
+    _Persist<T>(
+      key,
+      codec,
+      version,
+      migrate,
+      debounce,
+      onError,
+      store: persistStore,
+      storeRequired: true,
+    ),
     name: name ?? key,
+    equals: equals,
+  );
+}
+
+/// Where restorable states are kept: the restoration bucket of the
+/// `OrvoScope` with a `restorationId` (ADR-0029). The scope sets it; it
+/// stays null on platforms without state restoration (web, desktop), in
+/// tests without a restoration scope, and without a `restorationId`, and
+/// then restorable states keep their initial values.
+final StateDef<PersistStore?> restorationStore = state<PersistStore?>(
+  (ref) => null,
+  name: 'restorationStore',
+);
+
+/// Defines a state that survives the OS killing the app in the background
+/// (ADR-0029): Android and iOS restart the app and bring it back where the
+/// user left it.
+///
+/// ```dart
+/// final selectedTab = restorable<int>(
+///   (ref) => 0,
+///   id: 'selectedTab',
+///   codec: PersistCodec(encode: (v) => '$v', decode: int.parse),
+/// );
+///
+/// runApp(const OrvoScope(restorationId: 'app', child: MyApp()));
+/// ```
+///
+/// - It is restored from the restoration data of the `OrvoScope` that has a
+///   `restorationId`, before the first frame. Every change is written to
+///   that data at once; Flutter hands it to the OS at the end of the frame.
+/// - Only Android and iOS restore apps. Elsewhere, and when the user closes
+///   the app themselves, it starts from [initial], without an error.
+/// - Keep what you store small: an id, a page, a filter, not the data
+///   itself (Android advises less than 50 KB in all; debug builds warn above
+///   that per key). Data that must outlive a restart belongs in [persisted].
+/// - [version], [migrate] and [onError] work as in [persisted].
+StateDef<T> restorable<T>(
+  T Function(Ref ref) initial, {
+  required String id,
+  required PersistCodec<T> codec,
+  int version = 1,
+  Map<int, String Function(String data)> migrate = const {},
+  void Function(PersistError error, StackTrace stackTrace)? onError,
+  String? name,
+  Equality<T>? equals,
+}) {
+  if (version < 0) throw ArgumentError.value(version, 'version');
+  return persistedDef<T>(
+    initial,
+    _Persist<T>(
+      id,
+      codec,
+      version,
+      migrate,
+      Duration.zero,
+      onError,
+      store: restorationStore,
+      storeRequired: false,
+    ),
+    name: name ?? id,
     equals: equals,
   );
 }

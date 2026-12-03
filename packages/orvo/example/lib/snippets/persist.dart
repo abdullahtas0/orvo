@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:orvo/orvo.dart';
 // #region persist_import
 import 'package:orvo/persist.dart';
-
 // #endregion persist_import
+import 'package:orvo/restore.dart' show restorable;
 
 class Note {
   const Note(this.text, {this.tags = const []});
@@ -82,3 +82,24 @@ final container = OrvoContainer(
   ],
 );
 // #endregion persist_test
+
+// #region restore_basic
+final selectedTab = restorable<int>(
+  (ref) => 0,
+  id: 'selectedTab',
+  codec: PersistCodec(encode: (tab) => '$tab', decode: int.parse),
+);
+
+void main() => runApp(
+  const OrvoScope(
+    restorationId: 'app',
+    child: MaterialApp(home: Home()),
+  ),
+);
+// #endregion restore_basic
+
+class Home extends StatelessWidget {
+  const Home({super.key});
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
