@@ -52,6 +52,13 @@ Bir kural değişecekse önce bir ADR yazılır, sonra test, en son kod değişi
 | INV-46 | **Geri yüklenen değer ilk karede oradadır; restoration yalnızca desteklenen yerde çalışır.** `OrvoScope(restorationId:)` altında, restoration'ı destekleyen bir platformda bir `restorable` state'in ilk okunuşu saklı değeri verir. Desteklemeyen platformda (web, masaüstü) ya da `restorationId` yokken değer `initial`'dır ve hata yoktur. Okunamayan saklı değerde INV-45'in kuralı geçerlidir ([ADR-0029](adr/0029-surec-olumunden-sonra-geri-yukleme.md)). |
 | INV-47 | **Offline kuyruk sırayı bozmaz, çağrı kaybetmez, bağlantı yokken göndermez.** Çağrılar eklendikleri sırayla ve birer birer çalışır; bir çağrı, öncekilerin hepsi başarıyla bitmeden sunucuya gitmez. `enqueue`'nun future'ı tamamlandığında çağrı depodadır ve ancak başarıyla bittikten sonra (ya da `discardHead` ile) kuyruktan çıkar: en az bir kez. `online` false iken hiçbir çağrı başlamaz ([ADR-0030](adr/0030-offline-kuyruk.md)). |
 
+## Scope
+
+| ID | Kural |
+|---|---|
+| INV-48 | **Scope doğruluğu.** Bir scope'taki her tanımın değeri, bağımsız bir container'daki değerle aynıdır: o container'da scope'un ve atalarının override'ları geçerlidir, override edilmemiş state'ler scope'un gördüğü değeri taşır. Bir tanım sonradan override'a bağlanırsa (dal değişir, `await` döner) scope bunu, override'sız hesaplanmış bir değeri görmeden önce fark eder ([ADR-0031](adr/0031-alt-agac-scope.md)). |
+| INV-49 | **Scope paylaşımı ve belleği.** Override'a bağlı olmayan hesaplanan bir tanım scope'ta yeniden hesaplanmaz; ebeveynin node'u kullanılır. Scope kaldırılınca atalardaki hiçbir node dispose edilmez ve scope'un oluşturduğu hiçbir node canlı kalmaz ([ADR-0031](adr/0031-alt-agac-scope.md)). |
+
 ## Platform ve paket
 
 | ID | Kural |

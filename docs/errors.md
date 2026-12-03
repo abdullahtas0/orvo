@@ -60,11 +60,11 @@ Every error orvo raises extends `OrvoError` and has a stable `code`. Search for 
 
 **Fix:** run the action from an event handler, an effect or another action.
 
-## OV010: OrvoScope inside another OrvoScope (`NestedScopeError`)
+## OV010: A nested OrvoScope with a root option (`NestedScopeError`)
 
-An `OrvoScope` that creates its own container was placed below another `OrvoScope`. In 1.0 an app has one `OrvoScope`, at the root. Scopes that inherit from their parent and override some definitions for a subtree are planned (ADR-0005); rejecting nested scopes until then means that addition will not change what an existing app does.
+**Cause:** an `OrvoScope` below another `OrvoScope` set `observer`, `name`, `retry`, `describeValue` or `restorationId`. A nested scope is a subtree scope of the one above (ADR-0031): it shares the root's graph, observer, lifecycle and restoration data, and only takes `overrides`. Before 1.4, any nested `OrvoScope` was this error (ADR-0022), so that subtree scopes could be added without changing what an existing app does.
 
-Fix: keep a single `OrvoScope` at the root. If a subtree needs a separate, isolated container (for example an embedded tool with its own state), create the container yourself and use `OrvoScope.withContainer`; it does not inherit anything from the outer scope, and you dispose it.
+**Fix:** set these options on the root `OrvoScope`. If a subtree needs a separate, isolated container (for example an embedded tool with its own state and observer), create the container yourself and use `OrvoScope.withContainer`; it does not inherit anything from the outer scope, and you dispose it.
 
 
 ## OV011: Persisted state without a store (`MissingPersistStoreError`)

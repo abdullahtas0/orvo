@@ -79,10 +79,154 @@ final class OrvoContainer implements Ref {
        _overrides = {for (final o in overrides) ?o.def: o},
        _familyOverrides = {
          for (final o in overrides) ?o.family: o.familyReplacement!,
-       } {
+       },
+       _parent = null {
+    _root = this;
     graph
       ..onUnobserved = _onUnobserved
       ..onObserved = _onObserved;
+  }
+
+  /// A subtree scope of [parent] (ADR-0031).
+  OrvoContainer._scoped(OrvoContainer parent, List<Override> overrides)
+    : clock = parent.clock,
+      graph = parent.graph,
+      _retry = parent._retry,
+      _overrides = {for (final o in overrides) ?o.def: o},
+      _familyOverrides = {
+        for (final o in overrides) ?o.family: o.familyReplacement!,
+      },
+      _parent = parent {
+    _root = parent._root;
+  }
+
+  /// Creates a scope below this container (ADR-0031): a container that
+  /// shares this one's graph and replaces [overrides] in it and in its own
+  /// scopes.
+  ///
+  /// - A state or action that is not overridden is this container's:
+  ///   writes from the scope reach it. An action reads and writes through
+  ///   the scope that runs it.
+  /// - A computed definition (derived, async, query) is shared with this
+  ///   container unless it depends on an override, directly or through
+  ///   other definitions; then the scope computes its own. This is
+  ///   followed as dependencies change: nothing has to be declared.
+  ///
+  /// Dispose the scope when its subtree goes away; disposing this
+  /// container disposes it too. A nested `OrvoScope` creates one.
+  OrvoContainer scope({List<Override> overrides = const []}) {
+    if (_disposed) throw StateError('OrvoContainer used after dispose');
+    final child = OrvoContainer._scoped(this, overrides);
+    _children.add(child);
+    if (overrides.isNotEmpty) _root._registerScope(child);
+    return child;
+  }
+
+  /// The container this scope was made from, or null for a root.
+  final OrvoContainer? _parent;
+
+  /// The root of this container's scope tree: itself for a root.
+  late final OrvoContainer _root;
+
+  final List<OrvoContainer> _children = [];
+
+  /// Root only: what scopes override and what depends on it, while some
+  /// scope overrides anything (ADR-0031).
+  _ScopeRegistry? _registry;
+
+  /// Root only: definitions and families a computation tried to read where
+  /// creating the node threw (ADR-0031). A definition a scope overrides
+  /// often throws outside it, so no node exists to link the reader to.
+  /// Recorded on failure only, scopes or not: a scope made later must see
+  /// the reads made before it.
+  Expando<Set<Object>>? _failedReads;
+  List<WeakReference<Object>>? _failedReaders;
+
+  /// Root only: the effect of the async work reading after an await, for
+  /// [_recordFailedRead] (no computation is active then).
+  EffectNode? _lateReader;
+
+  void _recordFailedRead(
+    Object? reader,
+    NodeDef<Object?> def,
+    ({Family<Object?, NodeDef<Object?>> family, Object? key})? member,
+  ) {
+    if (reader == null) return;
+    final reads = _failedReads ??= Expando('failedReads');
+    final keys = reads[reader];
+    if (keys == null) {
+      reads[reader] = Set.identity();
+      (_failedReaders ??= []).add(WeakReference(reader));
+    }
+    reads[reader]!
+      ..add(def)
+      ..addAll([?member?.family]);
+    final registry = _registry;
+    if (registry != null &&
+        (registry.counts.containsKey(def) ||
+            (member != null && registry.counts.containsKey(member.family)))) {
+      registry.spread(reader);
+    }
+  }
+
+  /// Scope only: member definitions built from this scope's own family
+  /// overrides.
+  Set<NodeDef<Object?>>? _ownMembers;
+
+  /// Scope only: the stand-ins for shared computed definitions.
+  final Map<NodeDef<Object?>, _Proxy> _proxies = Map.identity();
+
+  /// Scope only: cancel signals of shared actions this scope ran; they
+  /// are cancelled when it is disposed.
+  final Set<CancelSignal> _callerSignals = Set.identity();
+
+  /// Whether [def] is overridden in this scope (directly or by a family
+  /// override), so it lives here whatever it reads.
+  bool _isLocal(NodeDef<Object?> def) =>
+      _overrides.containsKey(def) || (_ownMembers?.contains(def) ?? false);
+
+  /// Replaces the values of this scope's overrides; a nested `OrvoScope`
+  /// calls it when it rebuilds (ADR-0031).
+  ///
+  /// A value given with `overrideWithValue` that changed (by `==`) is
+  /// written to the local state, or recomputes the local derived value.
+  /// `overrideWith` functions keep their first version. The overridden
+  /// definitions must stay the same.
+  void updateOverrides(List<Override> overrides) {
+    if (_parent == null) {
+      throw StateError('updateOverrides is for scopes (OrvoContainer.scope)');
+    }
+    final next = {for (final o in overrides) ?o.def: o};
+    final families = {for (final o in overrides) ?o.family};
+    if (next.length != _overrides.length ||
+        !next.keys.every(_overrides.containsKey) ||
+        families.length != _familyOverrides.length ||
+        !families.every(_familyOverrides.containsKey)) {
+      throw ArgumentError.value(
+        overrides,
+        'overrides',
+        'A scope cannot add or remove overrides; give the OrvoScope a new '
+            'key for a different set',
+      );
+    }
+    batch(() {
+      for (final MapEntry(key: def, value: override) in next.entries) {
+        final previous = _overrides[def]!;
+        if (!override.hasValue ||
+            !previous.hasValue ||
+            override.value == previous.value) {
+          continue;
+        }
+        _overrides[def] = override;
+        switch (_nodes[def]) {
+          case final SourceNode<Object?> node:
+            node.value = override.value;
+          case final DerivedNode<Object?> node:
+            node.invalidate();
+          default:
+        }
+      }
+    });
   }
 
   /// The graph holding this container's nodes. Internal: the graph is not
@@ -132,8 +276,10 @@ final class OrvoContainer implements Ref {
   _Listener? _firstListener;
   bool _disposed = false;
 
-  /// The app lifecycle, as a graph node with hooks (ADR-0012).
-  late final LifecycleController lifecycle = LifecycleController(graph);
+  /// The app lifecycle, as a graph node with hooks (ADR-0012). A scope
+  /// uses its root's.
+  late final LifecycleController lifecycle =
+      _parent?.lifecycle ?? LifecycleController(graph);
 
   @override
   OrvoContainer get container => this;
@@ -168,6 +314,15 @@ final class OrvoContainer implements Ref {
     var def = original;
     final member = memberOf(def);
     if (member != null) def = _resolve(def, member);
+    final parent = _parent;
+    if (parent != null) {
+      if (_disposed) throw StateError('OrvoContainer used after dispose');
+      // A state or action that is not overridden is the parent's
+      // (ADR-0031).
+      if ((def is StateDef || def is ActionDef) && !_isLocal(def)) {
+        return parent._node(def);
+      }
+    }
     final existing = _nodes[def];
     if (existing != null) {
       // Async nodes are written by effects. If a change has scheduled one
@@ -175,12 +330,23 @@ final class OrvoContainer implements Ref {
       // and what it depends on, first: reads are never deferred (ADR-0007),
       // also for nodes that depend on async nodes (ADR-0020).
       if (graph.hasStaleMaintainers) graph.catchUp();
-      original
-        ..cacheOwner = this
-        ..cacheNode = existing;
+      // The cache on the definition is the root's: scopes look up their
+      // own nodes.
+      if (parent == null) {
+        original
+          ..cacheOwner = this
+          ..cacheNode = existing;
+      }
       return existing;
     }
     if (_disposed) throw StateError('OrvoContainer used after dispose');
+    // With scopes, creating a node can turn a scope's stand-in local and
+    // schedule what watches it (ADR-0031). Those effects run after the
+    // node exists, not halfway through creating it, where reading it again
+    // would look like a cycle.
+    if ((parent != null || _root._registry != null) && !graph.inBatch) {
+      return graph.batch(() => _resolveNode(original));
+    }
     // Created with the definition's own value type (not the call site's T,
     // which may be a supertype such as num for an int state).
     // A definition read while its own node is being created (its initial
@@ -193,6 +359,16 @@ final class OrvoContainer implements Ref {
     final Node<Object?> node;
     try {
       node = _create(def);
+    } on Object {
+      // A definition a scope overrides often has no value outside it (its
+      // initial value throws). Reading it still makes the reader depend on
+      // the override, though no node exists to link (ADR-0031).
+      _root._recordFailedRead(
+        graph.activeComputation ?? _root._lateReader,
+        def,
+        member,
+      );
+      rethrow;
     } finally {
       _creating.remove(def);
     }
@@ -217,13 +393,17 @@ final class OrvoContainer implements Ref {
       });
     }
     if (member != null) {
+      if (parent != null) _members[member] = def;
       _infoOf(node).member = member;
       // Released at the end of the turn unless something watches it.
       _scheduleRelease(member);
     }
-    original
-      ..cacheOwner = this
-      ..cacheNode = node;
+    _root._registry?.markIfShadowed(node, def, member);
+    if (parent == null) {
+      original
+        ..cacheOwner = this
+        ..cacheNode = node;
+    }
     return node;
   }
 
@@ -237,9 +417,16 @@ final class OrvoContainer implements Ref {
     final existing = _members[key];
     if (existing != null) return existing as NodeDef<T>;
     final replacement = _familyOverrides[key.family];
+    final parent = _parent;
+    if (replacement == null && parent != null) {
+      // The parent's member: recorded here once this scope makes a node
+      // for it (ADR-0031).
+      return parent._canonical(def);
+    }
     final resolved = replacement == null
         ? def
         : buildMember(key.family, key.key, replacement);
+    if (parent != null) (_ownMembers ??= Set.identity()).add(resolved);
     _members[key] = resolved;
     return resolved as NodeDef<T>;
   }
@@ -251,11 +438,17 @@ final class OrvoContainer implements Ref {
 
   /// The container's bookkeeping for [node], created on first use.
   _NodeInfo _infoOf(Node<Object?> node) =>
-      (node.owner ??= _NodeInfo()) as _NodeInfo;
+      (node.owner ??= _parent == null ? _NodeInfo() : _ScopedInfo(this))
+          as _NodeInfo;
 
   void _onUnobserved(Node<Object?> node) {
     final info = node.owner as _NodeInfo?;
     if (info == null) return;
+    // The graph is the root's; a scope's node is the scope's to handle.
+    if (info is _ScopedInfo && !identical(info.container, this)) {
+      info.container._onUnobserved(node);
+      return;
+    }
     final query = info.query;
     if (query != null && !query.watched) _scheduleUnwatched(query);
     final key = info.member;
@@ -265,6 +458,10 @@ final class OrvoContainer implements Ref {
   void _onObserved(Node<Object?> node) {
     final info = node.owner as _NodeInfo?;
     if (info == null) return;
+    if (info is _ScopedInfo && !identical(info.container, this)) {
+      info.container._onObserved(node);
+      return;
+    }
     if (info.member != null) {
       // Watched again within its cache time: keep it.
       // Leaving its bucket is enough: the bucket's timer skips it.
@@ -320,7 +517,13 @@ final class OrvoContainer implements Ref {
     switch (target) {
       case AsyncDerivedDef<Object?>():
         final def = _canonical(target) as AsyncDerivedDef<Object?>;
-        _asyncRunners[def]?.invalidate();
+        final runner = _asyncRunners[def];
+        if (runner != null) {
+          runner.invalidate();
+        } else if (!_isLocal(def) && !(_proxies[def]?.switched ?? false)) {
+          // Shared with the parent (ADR-0031).
+          _parent?._invalidate(def);
+        }
       case Family<Object?, NodeDef<Object?>>():
         // Together: what depends on several keys runs once.
         batch(() {
@@ -328,6 +531,9 @@ final class OrvoContainer implements Ref {
             if (identical(entry.key.family, target)) {
               _asyncRunners[entry.value]?.invalidate();
             }
+          }
+          if (!_familyOverrides.containsKey(target)) {
+            _parent?._invalidate(target);
           }
         });
       default:
@@ -414,8 +620,11 @@ final class OrvoContainer implements Ref {
         final def = _members[key];
         if (def == null || _isWatched(def)) continue;
         // A keyed query is kept for its cache time first (ADR-0023).
+        // A scope's stand-in for a shared query goes at once: the
+        // parent's query keeps the cache.
         if (def case AsyncDerivedDef(queryOptions: final options?)
-            when options.cacheTime > Duration.zero) {
+            when options.cacheTime > Duration.zero &&
+                _asyncRunners.containsKey(def)) {
           final info = _infoOf(_nodes[def]!);
           if (info.cacheExpired) {
             info.cacheExpired = false;
@@ -442,6 +651,10 @@ final class OrvoContainer implements Ref {
 
   bool _isWatched(NodeDef<Object?> def) {
     if ((_nodes[def]?.observerCount ?? 0) > 0) return true;
+    if (def is AsyncDerivedDef<Object?> &&
+        (_nodes[def.future]?.observerCount ?? 0) > 0) {
+      return true;
+    }
     final runner = _asyncRunners[def];
     return runner != null && runner.future.observerCount > 0;
   }
@@ -457,6 +670,7 @@ final class OrvoContainer implements Ref {
     for (final d in [def, if (def is AsyncDerivedDef) def.future]) {
       final node = _nodes.remove(d);
       if (node == null) continue;
+      _proxies.remove(d)?.local?.dispose();
       (node.owner as _NodeInfo?)?.cacheBucket = null;
       node.owner = null;
       // Disposing a derived node unsubscribes it from its dependencies,
@@ -523,8 +737,264 @@ final class OrvoContainer implements Ref {
     }
   }
 
-  Node<Object?> _create(NodeDef<Object?> def) =>
-      def.accept(_NodeFactory(this, _overrides[def]));
+  Node<Object?> _create(NodeDef<Object?> def) {
+    if (_parent != null && !_isLocal(def)) {
+      final shared = graph.withoutCatchUp(() => _createShared(def));
+      if (shared != null) return shared;
+    }
+    return def.accept(_NodeFactory(this, _overrides[def]));
+  }
+
+  /// A stand-in for [def]'s node in the parent, or null if [def] must be
+  /// computed in this scope because it depends on an override (ADR-0031).
+  Node<Object?>? _createShared(NodeDef<Object?> def) {
+    final parent = _parent!;
+    switch (def) {
+      case AsyncFutureDef<Object?>(:final source):
+        _node(source);
+        // A local runner: the factory returns its future.
+        if (_asyncRunners.containsKey(source)) return null;
+        final node = _newProxy(def);
+        // Turned local, its runner not made yet: so does its future.
+        if (_proxies[source]?.switched ?? false) _proxies[def]!.switched = true;
+        return node;
+      case DerivedDef<Object?>() || AsyncDerivedDef<Object?>():
+        final parentNode = parent._node(def);
+        // Computed, so what it reads is known. An async node's first run
+        // waits for the end of the creating batch: what it reads then is
+        // caught when it happens (and a shared future is wrapped, see
+        // _ProxyFactory.visitAsyncFuture).
+        if (parentNode is DerivedNode<Object?>) {
+          try {
+            parentNode.peek();
+          } on Object {
+            // An error is a value like any other here.
+          }
+        }
+        if (_dependsOnShadowed(parentNode)) return null;
+        return _newProxy(def);
+      default:
+        return null;
+    }
+  }
+
+  Node<Object?> _newProxy(NodeDef<Object?> def) {
+    final proxy = _Proxy(this, def);
+    final node = def.accept(_ProxyFactory(proxy)) as DerivedNode<Object?>;
+    proxy.node = node;
+    _proxies[def] = proxy;
+    _root._registry?.proxyOf[node] = proxy;
+    return node;
+  }
+
+  /// [def] was shared and now depends on an override: compute it here
+  /// from now on. What read the stand-in reads the local node next.
+  ///
+  /// Only marks the stand-in: this runs while the graph reports a new
+  /// link, possibly in the middle of creating a node, and a local async
+  /// node would start running user code right away. The local node is made
+  /// when the stand-in is next read ([_localNodeFor]).
+  void _makeLocal(NodeDef<Object?> def) {
+    if (def is AsyncFutureDef<Object?>) return _makeLocal(def.source);
+    final proxy = _proxies[def];
+    if (proxy == null || proxy.switched || _disposed) return;
+    proxy.switched = true;
+    proxy.node.invalidate();
+    if (def is AsyncDerivedDef<Object?>) {
+      final future = _proxies[def.future];
+      if (future != null && !future.switched) {
+        future.switched = true;
+        future.node.invalidate();
+      }
+    }
+  }
+
+  /// The local node of [def], a definition this scope shared and then
+  /// turned local: made on first use.
+  Node<Object?> _localNodeFor(NodeDef<Object?> def) {
+    if (def is AsyncFutureDef<Object?>) {
+      _localNodeFor(def.source);
+      return _asyncRunners[def.source]!.future;
+    }
+    final proxy = _proxies[def]!;
+    final existing = proxy.local;
+    if (existing != null) return existing;
+    if (!graph.inBatch) return graph.batch(() => _localNodeFor(def));
+    if (!_creating.add(def)) {
+      final label = def.name ?? def.runtimeType.toString();
+      throw CycleError([label, label]);
+    }
+    try {
+      final local = def.accept(_NodeFactory(this, null));
+      proxy.local = local;
+      final registry = _root._registry;
+      if (registry != null) {
+        registry.ownerOf[local] = proxy;
+        if (def is AsyncDerivedDef<Object?>) {
+          final future = _proxies[def.future];
+          if (future != null) {
+            registry.ownerOf[_asyncRunners[def]!.future] = future;
+          }
+        }
+      }
+      return local;
+    } finally {
+      _creating.remove(def);
+    }
+  }
+
+  /// Whether [start], or what it depends on, is a node this scope
+  /// overrides in an ancestor. Only tainted nodes can lead there.
+  bool _dependsOnShadowed(Object start) {
+    final registry = _root._registry;
+    if (registry == null) return false;
+    final seen = Set<Object>.identity();
+    final stack = <Object>[start];
+    while (stack.isNotEmpty) {
+      final item = stack.removeLast();
+      if (!seen.add(item)) continue;
+      if (!identical(item, start) && registry.tainted[item] != true) {
+        continue;
+      }
+      if (_failedToRead(item)) return true;
+      if (item is Node<Object?>) {
+        if (_shadows(item, registry)) return true;
+        // A stand-in turned local reads its local node, though its links
+        // may still point at the parent until it is read again.
+        final local = registry.proxyOf[item]?.effectiveLocal;
+        if (local != null) stack.add(local);
+        final runner = registry.runnerOf[item];
+        if (runner != null) {
+          stack.add(runner._effect);
+          continue;
+        }
+      }
+      graph.forEachDependency(item, stack.add);
+    }
+    return false;
+  }
+
+  /// Whether [computation] tried to read something this scope overrides
+  /// and creating its node threw in an ancestor.
+  bool _failedToRead(Object computation) {
+    final keys = _root._failedReads?[computation];
+    if (keys == null) return false;
+    return keys.any(
+      (key) => _overrides.containsKey(key) || _familyOverrides.containsKey(key),
+    );
+  }
+
+  /// Whether [node] is an ancestor's node for a definition this scope
+  /// overrides.
+  bool _shadows(Node<Object?> node, _ScopeRegistry registry) {
+    for (var c = _parent; c != null; c = c._parent) {
+      for (final def in _overrides.keys) {
+        if (identical(c._nodes[def], node)) return true;
+        if (def is AsyncDerivedDef<Object?> &&
+            identical(c._nodes[def.future], node)) {
+          return true;
+        }
+      }
+    }
+    if (_familyOverrides.isNotEmpty) {
+      // A keyed async node's future carries no key: its state does.
+      final keyed = registry.runnerOf[node]?.state ?? node;
+      final info = keyed.owner;
+      if (info is _NodeInfo) {
+        final member = info.member;
+        if (member != null && _familyOverrides.containsKey(member.family)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  void _registerScope(OrvoContainer scope) {
+    final registry = _registry ??= _newRegistry();
+    for (final key in [
+      ...scope._overrides.keys,
+      ...scope._familyOverrides.keys,
+    ]) {
+      registry.counts[key] = (registry.counts[key] ?? 0) + 1;
+    }
+    final readers = _failedReaders;
+    if (readers != null) {
+      readers.removeWhere((r) => r.target == null);
+      for (final ref in List.of(readers)) {
+        final reader = ref.target;
+        if (reader != null && scope._failedToRead(reader)) {
+          registry.spread(reader);
+        }
+      }
+    }
+    for (var c = scope._parent; c != null; c = c._parent) {
+      for (final def in scope._overrides.keys) {
+        for (final d in [def, if (def is AsyncDerivedDef) def.future]) {
+          final node = c._nodes[d];
+          if (node != null) registry.spread(node);
+        }
+      }
+      if (scope._familyOverrides.isEmpty) continue;
+      for (final entry in List.of(c._members.entries)) {
+        if (!scope._familyOverrides.containsKey(entry.key.family)) continue;
+        final value = entry.value;
+        for (final d in [value, if (value is AsyncDerivedDef) value.future]) {
+          final node = c._nodes[d];
+          if (node != null) registry.spread(node);
+        }
+      }
+    }
+  }
+
+  void _unregisterScope(OrvoContainer scope) {
+    final registry = _registry;
+    if (registry == null) return;
+    for (final key in [
+      ...scope._overrides.keys,
+      ...scope._familyOverrides.keys,
+    ]) {
+      final count = (registry.counts[key] ?? 1) - 1;
+      if (count > 0) {
+        registry.counts[key] = count;
+      } else {
+        registry.counts.remove(key);
+      }
+    }
+    if (registry.counts.isEmpty) {
+      // No scope overrides anything any more: back to no cost.
+      _registry = null;
+      graph.onLinked = null;
+    }
+  }
+
+  _ScopeRegistry _newRegistry() {
+    final registry = _ScopeRegistry(graph);
+    void addRunners(OrvoContainer c) {
+      for (final runner in c._asyncRunners.values) {
+        registry.addRunner(runner);
+      }
+      for (final proxy in c._proxies.values) {
+        registry.proxyOf[proxy.node] = proxy;
+        final local = proxy.effectiveLocal;
+        if (local != null) registry.ownerOf[local] = proxy;
+      }
+      c._children.forEach(addRunners);
+    }
+
+    addRunners(this);
+    graph.onLinked = registry.onLinked;
+    return registry;
+  }
+
+  /// The runner behind [def] in this scope's view: its own, or the
+  /// parent's for a shared definition.
+  _AsyncRunner<Object?>? _runnerFor(AsyncDerivedDef<Object?> def) {
+    final resolved = _canonical(def) as AsyncDerivedDef<Object?>;
+    _node(resolved);
+    if (_proxies[resolved]?.switched ?? false) _localNodeFor(resolved);
+    return _asyncRunners[resolved] ?? _parent?._runnerFor(resolved);
+  }
 
   @override
   T watch<T>(NodeDef<T> def) => _node(def).value as T;
@@ -537,7 +1007,7 @@ final class OrvoContainer implements Ref {
     // query's load is not cancelled, until this load ends (INV-34,
     // ADR-0023). A watcher is followed instead.
     if (def is AsyncFutureDef) {
-      _asyncRunners[_canonical((def as AsyncFutureDef<Object?>).source)]
+      _runnerFor((def as AsyncFutureDef<Object?>).source)
         ?..reloadIfFailed()
         ..markFutureRead();
     }
@@ -562,18 +1032,16 @@ final class OrvoContainer implements Ref {
   /// Runs [def]'s asynchronous work again, even though nothing it watched
   /// changed (for example pull to refresh). Earlier data is kept while it
   /// runs.
-  void refresh<T>(AsyncDerivedDef<T> def) {
-    final resolved = _canonical(def) as AsyncDerivedDef<T>;
-    nodeOf(resolved);
-    _asyncRunners[resolved]!.refresh();
-  }
+  void refresh<T>(AsyncDerivedDef<T> def) => _runnerFor(def)!.refresh();
 
   @override
   Future<T?> run<A, T>(ActionDef<A, T> action, A argument) {
     // Never throws (see Ref.run), also after dispose: a tap that lands while
     // the scope is going away must not crash (INV-20).
     if (_disposed) return Future<T?>.value();
-    return _runnerOf(action).start(argument).then((outcome) => outcome.value);
+    return _runnerOf(action)
+        .start(argument, this)
+        .then((outcome) => outcome.value);
   }
 
   @override
@@ -585,13 +1053,15 @@ final class OrvoContainer implements Ref {
     }
     final runner = _runnerOf(action);
     return runner
-        .start(argument)
+        .start(argument, this)
         .then((outcome) => outcome.unwrap(runner.name));
   }
 
   _ActionRunner<A, T> _runnerOf<A, T>(ActionDef<A, T> action) {
     nodeOf(action);
-    return _actionRunners[action]! as _ActionRunner<A, T>;
+    // Not overridden in a scope: the parent's runner (ADR-0031).
+    return (_actionRunners[action] ?? _parent!._runnerOf(action))
+        as _ActionRunner<A, T>;
   }
 
   /// Runs [body] and delivers effects once at the end.
@@ -660,7 +1130,22 @@ final class OrvoContainer implements Ref {
   /// used afterwards.
   void dispose() {
     if (_disposed) return;
+    for (final child in List.of(_children)) {
+      child.dispose();
+    }
     _disposed = true;
+    final parent = _parent;
+    if (parent != null) {
+      parent._children.remove(this);
+      if (_overrides.isNotEmpty || _familyOverrides.isNotEmpty) {
+        _root._unregisterScope(this);
+      }
+      // Shared actions this scope started read through it: cancelled.
+      for (final signal in List.of(_callerSignals)) {
+        signal.cancel();
+      }
+      _callerSignals.clear();
+    }
     for (final callback in _disposers) {
       callback();
     }
@@ -698,6 +1183,10 @@ final class OrvoContainer implements Ref {
       runner.dispose();
     }
     _actionRunners.clear();
+    for (final proxy in _proxies.values) {
+      proxy.local?.dispose();
+    }
+    _proxies.clear();
     for (final MapEntry(key: def, value: node) in _nodes.entries) {
       node.dispose();
       // Global definitions outlive containers: drop the reference.
@@ -727,7 +1216,7 @@ final class _Listener {
 }
 
 /// What a container keeps per node (`Node.owner`).
-final class _NodeInfo {
+class _NodeInfo {
   /// The family key of a keyed node, to release it when it is unwatched.
   _Key? member;
 
@@ -741,6 +1230,192 @@ final class _NodeInfo {
   /// left, and whether its cache time has run out (ADR-0023).
   _CacheBucket? cacheBucket;
   bool cacheExpired = false;
+}
+
+/// What a scope keeps per node: the graph's hooks go to the root, which
+/// hands the node to [container] (ADR-0031).
+final class _ScopedInfo extends _NodeInfo {
+  _ScopedInfo(this.container);
+  final OrvoContainer container;
+}
+
+/// A scope's stand-in for a computed definition it shares with its parent
+/// (ADR-0031): a derived node that reads the parent's node, until the
+/// definition depends on an override; then it reads [local].
+final class _Proxy {
+  _Proxy(this.scope, this.def);
+
+  final OrvoContainer scope;
+  final NodeDef<Object?> def;
+  late final DerivedNode<Object?> node;
+
+  /// [def] depends on an override: the scope computes it ([local]).
+  bool switched = false;
+
+  /// The scope's own node, made on first read once [switched].
+  Node<Object?>? local;
+
+  Object? compute() {
+    if (!switched) {
+      // Reading the parent's node can be what reveals that it now reads an
+      // override: the scope turns local before this read returns, and the
+      // local value is what this computation sees.
+      try {
+        final value = scope._parent!._node(def).value;
+        if (!switched) return value;
+      } on Object {
+        if (!switched) rethrow;
+      }
+    }
+    return scope._localNodeFor(def).value;
+  }
+
+  /// The local node this stand-in reads once [switched], if it exists yet.
+  Node<Object?>? get effectiveLocal {
+    if (!switched) return null;
+    final local = this.local;
+    if (local != null) return local;
+    final def = this.def;
+    return def is AsyncFutureDef<Object?>
+        ? scope._asyncRunners[def.source]?.future
+        : null;
+  }
+
+  /// What the parent's node reads changed: make [def] local if it now
+  /// depends on an override of [scope].
+  void recheck() {
+    if (switched || scope._disposed) return;
+    if (scope._dependsOnShadowed(node)) scope._makeLocal(def);
+  }
+}
+
+/// Creates a [_Proxy]'s node, typed by the definition.
+final class _ProxyFactory implements DefVisitor<Node<Object?>> {
+  _ProxyFactory(this.proxy);
+
+  final _Proxy proxy;
+
+  Node<Object?> _derived<X>(NodeDef<X> def) => proxy.scope.graph.derived<X>(
+    () => proxy.compute() as X,
+    // The parent's node already decided what is a change.
+    equals: identical,
+    label: def.name,
+    sensitive: def.sensitive,
+  );
+
+  @override
+  Node<Object?> visitDerived<X>(DerivedDef<X> def) => _derived(def);
+
+  @override
+  Node<Object?> visitAsync<X>(AsyncDerivedDef<X> def) => _derived(def);
+
+  /// A shared future is wrapped: if the scope turns local before it
+  /// completes (the parent's run read an override after an await), whoever
+  /// awaits it gets the scope's result, not the parent's.
+  @override
+  Node<Object?> visitAsyncFuture<X>(AsyncFutureDef<X> def) =>
+      proxy.scope.graph.derived<Future<X>>(
+        () {
+          final future = proxy.compute() as Future<X>;
+          if (proxy.switched) return future;
+          Future<X> local() =>
+              proxy.scope._localNodeFor(def).peek() as Future<X>;
+          return future.then<X>(
+            (value) => proxy.switched ? local() : value,
+            onError: (Object error, StackTrace stackTrace) =>
+                proxy.switched ? local() : Future<X>.error(error, stackTrace),
+          )..ignore();
+        },
+        equals: identical,
+        label: def.name,
+        sensitive: def.sensitive,
+      );
+
+  @override
+  Node<Object?> visitState<X>(StateDef<X> def) => throw StateError('shared');
+
+  @override
+  Node<Object?> visitAction<A, X>(ActionDef<A, X> def) =>
+      throw StateError('shared');
+}
+
+/// The root's record of what its scopes override and what depends on it
+/// (ADR-0031). Kept only while some scope overrides something.
+final class _ScopeRegistry {
+  _ScopeRegistry(this.graph);
+
+  final Graph graph;
+
+  /// Nodes that depend on a node some scope overrides, or are one. Never
+  /// cleared: an extra mark only costs an extra check.
+  final Expando<bool> tainted = Expando('tainted');
+
+  /// The runner behind an async node's effect, state and future.
+  final Expando<_AsyncRunner<Object?>> runnerOf = Expando('runner');
+  final Expando<_Proxy> proxyOf = Expando('proxy');
+
+  /// The stand-in a local node replaces: what depends on the stand-in
+  /// depends on the local node, before the stand-in's links say so.
+  final Expando<_Proxy> ownerOf = Expando('owner');
+
+  /// How many scopes override each definition or family.
+  final Map<Object, int> counts = Map.identity();
+
+  void addRunner(_AsyncRunner<Object?> runner) {
+    runnerOf[runner._effect] = runner;
+    runnerOf[runner.state] = runner;
+    runnerOf[runner.future] = runner;
+    // Its first run read before it was registered here.
+    var tainted = false;
+    graph.forEachDependency(runner._effect, (node) {
+      if (this.tainted[node] == true) tainted = true;
+    });
+    if (tainted) spread(runner._effect);
+  }
+
+  /// [node] was just created: mark it if a scope overrides its definition.
+  void markIfShadowed(
+    Node<Object?> node,
+    NodeDef<Object?> def,
+    ({Family<Object?, NodeDef<Object?>> family, Object? key})? member,
+  ) {
+    if (counts.containsKey(def) ||
+        (def is AsyncFutureDef<Object?> && counts.containsKey(def.source)) ||
+        (member != null && counts.containsKey(member.family))) {
+      tainted[node] = true;
+    }
+  }
+
+  /// A computation read [dependency] for the first time.
+  void onLinked(Node<Object?> dependency, Object dependent) {
+    if (tainted[dependency] == true) spread(dependent);
+  }
+
+  /// Marks [start] and everything that depends on it, and lets each
+  /// stand-in on the way decide whether it must turn local.
+  void spread(Object start) {
+    final seen = Set<Object>.identity();
+    final stack = <Object>[start];
+    while (stack.isNotEmpty) {
+      final item = stack.removeLast();
+      if (!seen.add(item)) continue;
+      if (item is Node<Object?>) {
+        tainted[item] = true;
+        proxyOf[item]?.recheck();
+        final owner = ownerOf[item];
+        if (owner != null) stack.add(owner.node);
+        graph.forEachSubscriber(item, stack.add);
+      } else if (item is EffectNode) {
+        tainted[item] = true;
+        final runner = runnerOf[item];
+        if (runner != null) {
+          stack
+            ..add(runner.state)
+            ..add(runner.future);
+        }
+      }
+    }
+  }
 }
 
 /// Keyed queries whose cache time started in the same release pass, with
@@ -1261,9 +1936,17 @@ final class _AsyncRefImpl implements AsyncRef {
 
   @override
   T watch<T>(NodeDef<T> def) {
-    final node = container.nodeOf(def);
     // Before the first await: the effect is running and tracks this read.
-    if (_runner._inRun) return node.value;
+    if (_runner._inRun) return container.nodeOf(def).value;
+    final root = container._root;
+    final previous = root._lateReader;
+    root._lateReader = _runner._effect;
+    final Node<T> node;
+    try {
+      node = container.nodeOf(def);
+    } finally {
+      root._lateReader = previous;
+    }
     // After an await: still a dependency of this run, if it is current.
     if (isCurrent) {
       _runner._effect.extend(node);
@@ -1380,8 +2063,10 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
   @override
   Node<Object?> visitDerived<X>(DerivedDef<X> def) {
     final override = replacement;
+    // A scope's value override can be replaced when it rebuilds
+    // (ADR-0031): read the current one.
     final compute = override != null
-        ? (Ref ref) => override.create!(ref) as X
+        ? (Ref ref) => (container._overrides[def] ?? override).create!(ref) as X
         : def.compute;
     return _graph.derived<X>(
       () => compute(container),
@@ -1402,12 +2087,16 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
   Node<Object?> visitAsync<X>(AsyncDerivedDef<X> def) {
     final runner = _AsyncRunner<X>(container, def, replacement);
     container._asyncRunners[def] = runner;
+    container._root._registry?.addRunner(runner);
     return runner.state;
   }
 
   @override
   Node<Object?> visitAsyncFuture<X>(AsyncFutureDef<X> def) {
-    container.nodeOf(def.source);
+    // Only the runner is needed here, not a fresh value: no catching up,
+    // which could run a scheduled async node that reads this very future
+    // while it is being created (a false cycle, OV001).
+    container.graph.withoutCatchUp(() => container.nodeOf(def.source));
     return (container._asyncRunners[def.source]! as _AsyncRunner<X>).future;
   }
 }
@@ -1479,7 +2168,9 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
   /// Name used in errors.
   String get name => _name;
 
-  Future<_Outcome<T>> start(A argument) {
+  /// Starts a run for [caller]: the container whose ref the body gets (a
+  /// scope running a shared action, ADR-0031).
+  Future<_Outcome<T>> start(A argument, OrvoContainer caller) {
     final computing = container.graph.computingDerivedLabel;
     if (computing != null) throw ActionDuringComputeError(_name, computing);
     if (_disposed) {
@@ -1497,7 +2188,7 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
         _debounceTimer = Timer(duration, () {
           _debounced = null;
           _debounceTimer = null;
-          pending.complete(_execute(argument));
+          pending.complete(_execute(argument, caller));
         });
         return pending.future;
       case final policy when identical(policy, Concurrency.drop):
@@ -1506,27 +2197,27 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
             const _Outcome.cancelled(ActionCancelReason.dropped),
           );
         }
-        return _execute(argument);
+        return _execute(argument, caller);
       case final policy when identical(policy, Concurrency.restart):
         final previous = _latest;
         if (previous != null && _active.containsKey(previous)) {
           _active[previous] = ActionCancelReason.superseded;
           previous.cancel();
         }
-        return _execute(argument);
+        return _execute(argument, caller);
       case final policy when identical(policy, Concurrency.queue):
         final done = Completer<_Outcome<T>>();
         final previousTail = _queueTail;
         _queueTail = done.future.then((_) {});
-        previousTail.then((_) => done.complete(_execute(argument)));
+        previousTail.then((_) => done.complete(_execute(argument, caller)));
         return done.future;
       default:
-        return _execute(argument);
+        return _execute(argument, caller);
     }
   }
 
-  Future<_Outcome<T>> _execute(A argument) {
-    if (_disposed) {
+  Future<_Outcome<T>> _execute(A argument, OrvoContainer caller) {
+    if (_disposed || caller._disposed) {
       return Future.value(
         const _Outcome.cancelled(ActionCancelReason.disposed),
       );
@@ -1542,7 +2233,9 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
       AsyncIdle<T>() => null,
     };
     state.value = AsyncLoading<T>(previous: previous);
-    final ref = _ActionRefImpl(this, generation, signal);
+    final ref = _ActionRefImpl(this, generation, signal, caller);
+    final scoped = !identical(caller, container);
+    if (scoped) caller._callerSignals.add(signal);
     // Completes when the body finishes or when the run is cancelled,
     // whichever comes first: work that ignores its cancel signal (or never
     // finishes) must not leave the caller waiting forever.
@@ -1582,6 +2275,7 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
         .whenComplete(() {
           _running--;
           _active.remove(signal);
+          if (scoped) caller._callerSignals.remove(signal);
         });
     return outcome.future;
   }
@@ -1603,7 +2297,12 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
 }
 
 final class _ActionRefImpl implements ActionRef {
-  _ActionRefImpl(this._runner, this._generation, this.cancelSignal);
+  _ActionRefImpl(
+    this._runner,
+    this._generation,
+    this.cancelSignal,
+    this.container,
+  );
 
   final _ActionRunner<Object?, Object?> _runner;
   final int _generation;
@@ -1614,8 +2313,9 @@ final class _ActionRefImpl implements ActionRef {
   @override
   bool get isCurrent => _runner._isCurrent(_generation);
 
+  /// The container that ran the action: a scope reads through itself.
   @override
-  OrvoContainer get container => _runner.container;
+  final OrvoContainer container;
 
   /// Actions have no dependencies, so watch reads like [read].
   @override

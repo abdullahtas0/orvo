@@ -1,5 +1,14 @@
 ## Unreleased
 
+- Subtree scopes: an `OrvoScope` inside another one replaces definitions for the widgets below it (`container.scope(overrides:)` outside widgets).
+  - States and actions that are not overridden are shared with the outer scope; an action reads and writes through the scope that ran it.
+  - A computed definition (`derived`, `asyncDerived`, `query`, `paged`) is computed by the scope only if it depends on an override, directly or through other definitions; otherwise it is shared, with one request and one cache. Nothing has to be declared, and a definition that starts reading an override later (a branch flips, an `await` returns) moves into the scope before the scope sees a value computed without it.
+  - A rebuild with a new `overrideWithValue` value updates the scope (`OrvoContainer.updateOverrides`).
+  - Removing a scope releases only what it created.
+  - OV010 now means a nested scope set a root-only option (`observer`, `name`, `retry`, `describeValue`, `restorationId`).
+  - [ADR-0031](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0031-alt-agac-scope.md)
+- Fix: reading an async definition's `.future` for the first time could make a scheduled async node that reads the same future fail with a false cycle error (OV001). It needed effects to be deferred, as the frame scheduler does in Flutter apps.
+
 ## 1.3.0
 
 - `offlineQueue` (`package:orvo/persist.dart`): calls made while offline are stored and replayed in order when the device is online, also after a restart.

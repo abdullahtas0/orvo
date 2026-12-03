@@ -107,20 +107,22 @@ final class MissingScopeError extends OrvoError {
   final String widget;
 }
 
-/// An `OrvoScope` with its own container was placed inside another one.
+/// A nested `OrvoScope` set an option that belongs to the root scope.
 ///
-/// Nested scopes that inherit from their parent (ADR-0005) are not in 1.0;
-/// rejecting them now keeps that addition from changing what a nested scope
-/// means (ADR-0022). For a separate, isolated container inside a scope, use
+/// A nested scope is a subtree scope of the one above (ADR-0031): it shares
+/// the root's graph, observer and lifecycle, and only takes overrides. For a
+/// separate, isolated container inside a scope, use
 /// `OrvoScope.withContainer`.
 final class NestedScopeError extends OrvoError {
   /// Creates the error for the scope described by [scope].
   NestedScopeError(this.scope)
     : super(
         'OV010',
-        'An OrvoScope ($scope) was placed inside another OrvoScope. Use one '
-            'OrvoScope at the root. For an isolated container in a subtree, '
-            'use OrvoScope.withContainer.',
+        'A nested OrvoScope ($scope) sets an option of the root scope '
+            '(observer, describeValue, name, retry or restorationId). A '
+            'nested scope only takes overrides; set these on the root '
+            'OrvoScope. For an isolated container in a subtree, use '
+            'OrvoScope.withContainer.',
       );
 
   /// Description of the inner scope.

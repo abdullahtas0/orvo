@@ -26,6 +26,12 @@ const guarded = ['Diamond', 'Chain of 1000'];
 const keyedGuarded = ['Stop watching 10k keys', 'Async chain of 3'];
 const keyedLimit = 1.0;
 
+/// scopes.dart rows guarded against riverpod's scoped providers: orvo /
+/// riverpod must stay under [scopesLimit] (locally about 0.03 and 0.3).
+/// Mounting is about level with riverpod, so it is not guarded.
+const scopesGuarded = ['Select 100 times', 'Unmount 1000 row scopes'];
+const scopesLimit = 1.0;
+
 Future<void> main(List<String> args) async {
   final outArg = args.where((a) => a.startsWith('--out=')).firstOrNull;
   final out = Directory(
@@ -39,6 +45,7 @@ Future<void> main(List<String> args) async {
     'bin/keyed_async.dart',
     '${out.path}/keyed_async',
   );
+  final scopes = await _compile('bin/scopes.dart', '${out.path}/scopes');
 
   final compareRun = await Process.run(compare, [
     '--json=${out.path}/compare.json',
@@ -97,6 +104,27 @@ Future<void> main(List<String> args) async {
     );
   }
 
+  // Subtree scopes, against riverpod's scoped providers (ADR-0031).
+  final scopesRun = await Process.run(scopes, [
+    '--json=${out.path}/scopes.json',
+  ]);
+  if (scopesRun.exitCode != 0) {
+    stderr.write(scopesRun.stderr);
+    exit(scopesRun.exitCode);
+  }
+  final scopesText = scopesRun.stdout as String;
+  final scopesRows = _parseRows(scopesText);
+  for (final label in scopesGuarded) {
+    final row = scopesRows.entries.firstWhere((e) => e.key.startsWith(label));
+    final ratio = _micros(row.value[0]) / _micros(row.value[1]);
+    final ok = ratio <= scopesLimit;
+    if (!ok) failures.add('$label: ${ratio.toStringAsFixed(2)} > $scopesLimit');
+    keyedGuards.writeln(
+      '| ${row.key} (orvo / riverpod) | ${ratio.toStringAsFixed(2)} | '
+      '$scopesLimit | ${ok ? 'ok' : 'OVER'} |',
+    );
+  }
+
   // Peak memory per node (10k sources + 10k derived), baseline subtracted.
   final baseline = await _peakRss(memory, 'baseline');
   final perNode = <String, double>{};
@@ -133,6 +161,8 @@ Future<void> main(List<String> args) async {
     ..write(keyedGuards)
     ..writeln()
     ..writeln(keyedText.trim().split('\n').skip(2).join('\n'))
+    ..writeln()
+    ..writeln(scopesText.trim().split('\n').skip(2).join('\n'))
     ..writeln()
     ..writeln('| Peak memory per node (20k nodes) | Bytes |')
     ..writeln('|---|---|');
