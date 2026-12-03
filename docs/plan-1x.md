@@ -208,6 +208,15 @@ Riverpod'un "scoped providers" modeli ve sorunları referans alınır.
 
 ## 1.5: DevTools'ta zamanda gezinme
 
+**Durum (04.12.2026): uygulandı, yayın bekliyor.** Plan, öneriler incelenerek genişletildi; beş parça, her biri kendi ADR'siyle:
+1. Zamanda gezinme ve `history` ([ADR-0032](adr/0032-zamanda-gezinme-ve-history.md), INV-52, INV-53).
+2. Query Inspector, hata enjeksiyonu, offline kuyruk gözlemcisi ([ADR-0033](adr/0033-query-inspector.md), INV-54).
+3. `ref.optimisticAll` ([ADR-0034](adr/0034-cok-hedefli-optimistic.md), INV-55).
+4. "Neden yeniden çizildi?" ve performans görünümü ([ADR-0035](adr/0035-neden-yeniden-cizildi-ve-performans.md)). `GraphEvent` mühürlü olduğu için yeni olay eklenmedi.
+5. `ref.listenable`; GoRouter, Dio ve `http` tarifleri ([ADR-0036](adr/0036-listenable-ve-entegrasyonlar.md)). Ayrı adaptör paketleri reddedildi.
+
+Ertelenen: `orvo_lint` ve quick-fix'leri (`StatelessWidget` → `OrvoWidget`, eksik `cancelSignal`) 1.6'ya.
+
 **Problem:**
 - bloc her değişikliği Transition olarak kaydediyor ve replay_bloc ile geri alma/yineleme sunuyor (eşleşmemiz gereken güçlü yan).
 - orvo'nun gözlemcisi nedenleri zaten kaydediyor, ama geri gitmek mümkün değil.

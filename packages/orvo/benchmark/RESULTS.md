@@ -702,3 +702,16 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 - **Mounting:** 1.4× faster than riverpod.
 - **Unmounting:** riverpod removes each disposed child container from its parent's `List` of children (`riverpod@3.5.0:lib/src/core/provider_container.dart:1100, 1388`), so disposing rows one by one is quadratic.
 - **Selection:** riverpod's time grows faster than linear with the number of rows (400 → 800 rows: ×2.6 to ×3.5).
+
+## Round 14 (2026-12-04): the 1.5.0 release measurement
+
+`tool/ci_bench.dart` on the release commit. 1.5 adds DevTools features and `history`, `optimisticAll` and `listenable`; the core's write and compute paths keep the same shape.
+
+**Environment:** Apple M1, macOS 27.0.1, Dart 3.14.0, AOT, median of 7 rounds.
+
+**Results** (round 13 in brackets):
+- diamond 49.5 ms (45.7)
+- chain of 1000 114.9 ms (108.8)
+- creating 20k nodes 1105 µs
+- memory 372 bytes per node (374)
+- 1000 row scopes against riverpod 3.5.0: select 15.9 ms against 499.5 ms (31×), unmount 2.1 ms against 7.3 ms, mount 4.7 ms against 6.3 ms.

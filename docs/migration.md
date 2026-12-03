@@ -29,6 +29,8 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **bloc:** `droppable()` / `restartable()` / `sequential()` (bloc_concurrency) | `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`; plus `Concurrency.debounce` |
 | **bloc:** `emit.isDone` checks after `await` | `ref.cancelSignal.isCancelled`, or `ref.cancelSignal.onCancel(...)` to abort I/O immediately |
 | **bloc:** `BlocBuilder` / `BlocSelector` | `OrvoBuilder` reading a `derived` value |
+| **replay_bloc:** `ReplayCubit` / `undo()` / `redo()` | `history([states])` with `ref.undo` / `ref.redo` (`package:orvo/history.dart`), for any states |
+| **riverpod:** a `ChangeNotifier` written for GoRouter's `refreshListenable` | `ref.listenable(def)` |
 | **bloc:** `BlocObserver` | a `GraphObserver` passed to `OrvoScope(observer: ...)`; events carry the cause of each change |
 | **bloc:** `blocTest` | `testContainer()`, `record()`, `FakeClock`, `settle()` |
 

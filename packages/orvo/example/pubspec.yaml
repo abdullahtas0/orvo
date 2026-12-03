@@ -9,8 +9,11 @@ environment:
 resolution: workspace
 
 dependencies:
+  dio: ^5.11.1
   flutter:
     sdk: flutter
+  go_router: ^18.1.5
+  http: ^1.6.0
   material_ui: ^1.1.0
   orvo:
     path: ..

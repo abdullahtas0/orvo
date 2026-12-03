@@ -33,4 +33,48 @@ extension OptimisticUpdate on Ref {
     T Function(T current) update,
     Future<R> Function() request,
   ) => optimisticOf(container, target, update, request);
+
+  /// Like [optimistic], for several targets at once (ADR-0034): one
+  /// request, every change shown at once, undone together if it fails and
+  /// settled together if it succeeds.
+  ///
+  /// ```dart
+  /// final like = action((ref, int id) => ref.optimisticAll(
+  ///   [
+  ///     story(id).change((s) => s.liked()),
+  ///     feed.change((page) => page.withItems(
+  ///       (items) => [for (final s in items) s.id == id ? s.liked() : s],
+  ///     )),
+  ///     likeCount.change((n) => n + 1),
+  ///   ],
+  ///   () => ref.read(api).like(id),
+  /// ));
+  /// ```
+  ///
+  /// `family.changeEach(update)` changes every member of a family that has
+  /// a node when the transaction starts (each key's data, wherever it is
+  /// shown). Each change follows the rules of [optimistic], including that
+  /// it may be applied twice.
+  Future<R> optimisticAll<R>(
+    List<OptimisticChange<Object?>> changes,
+    Future<R> Function() request,
+  ) => optimisticAllOf(container, changes, request);
+}
+
+/// Changes for [OptimisticUpdate.optimisticAll] (ADR-0034).
+extension OptimisticTarget<T> on AsyncDerivedDef<T> {
+  /// [update] applied to this definition's data in a transaction.
+  OptimisticChange<T> change(T Function(T current) update) =>
+      OptimisticChange.of(this, update);
+}
+
+/// Changes to every member of a family, for
+/// [OptimisticUpdate.optimisticAll] (ADR-0034).
+extension OptimisticFamily<K, T> on Family<K, AsyncDerivedDef<T>> {
+  /// [update] applied to the data of every member that has a node.
+  OptimisticChange<T> changeEach(T Function(T current) update) =>
+      OptimisticChange.each(
+        this as Family<Object?, AsyncDerivedDef<T>>,
+        update,
+      );
 }

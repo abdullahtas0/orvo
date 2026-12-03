@@ -58,3 +58,8 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0029](0029-surec-olumunden-sonra-geri-yukleme.md) | `restorable`: süreç ölümünden sonra geri yükleme | Kabul |
 | [0030](0030-offline-kuyruk.md) | `offlineQueue`: bağlantı yokken action'ları saklayıp sırayla oynatmak | Kabul |
 | [0031](0031-alt-agac-scope.md) | Alt ağaç scope'ları: bağımlılığı izleyen otomatik kapsam | Kabul |
+| [0032](0032-zamanda-gezinme-ve-history.md) | Zamanda gezinme (DevTools) ve `history` (undo/redo) | Kabul |
+| [0033](0033-query-inspector.md) | DevTools Query Inspector ve hata enjeksiyonu | Kabul |
+| [0034](0034-cok-hedefli-optimistic.md) | `ref.optimisticAll`: çok hedefli iyimser işlem | Kabul |
+| [0035](0035-neden-yeniden-cizildi-ve-performans.md) | "Neden yeniden çizildi?" ve performans görünümü | Kabul |
+| [0036](0036-listenable-ve-entegrasyonlar.md) | `ref.listenable` ve entegrasyon tarifleri | Kabul |

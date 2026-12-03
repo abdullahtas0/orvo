@@ -50,6 +50,77 @@ final layout = derived((ref) {
   return (graph: data, slots: layoutGraph(data));
 }, name: 'layout');
 
+/// Bumped to fetch the state history again.
+final historyTick = state((ref) => 0, name: 'historyTick');
+
+/// The recorded state writes of the shown container (ADR-0032).
+final history = asyncDerived((ref) {
+  final id = ref.watch(shownContainer);
+  ref.watch(historyTick);
+  ref.watch(restartTick);
+  return id == null
+      ? Future.value(emptyHistory)
+      : ref.watch(client).history(id);
+}, name: 'history');
+
+/// Takes the app back to a recorded state write, or to now (null).
+final travelTo = action(
+  (ref, int? to) async {
+    final id = ref.read(shownContainer);
+    if (id == null) return;
+    await ref.read(client).travel(id, to);
+    ref
+      ..update(historyTick, (t) => t + 1)
+      ..update(snapshotTick, (t) => t + 1);
+  },
+  concurrency: Concurrency.queue,
+  name: 'travelTo',
+);
+
+/// Bumped to fetch the query inspector again.
+final queriesTick = state((ref) => 0, name: 'queriesTick');
+
+/// The async nodes and offline queues of the shown container (ADR-0033).
+final queryList = asyncDerived((ref) {
+  final id = ref.watch(shownContainer);
+  ref.watch(queriesTick);
+  ref.watch(restartTick);
+  return id == null
+      ? Future.value(emptyQueries)
+      : ref.watch(client).queries(id);
+}, name: 'queryList');
+
+/// Runs a query inspector action, then refreshes the list.
+final inspectorAction = action(
+  (ref, Future<Object?> Function(InspectorClient app, int id) run) async {
+    final id = ref.read(shownContainer);
+    if (id == null) return;
+    await run(ref.read(client), id);
+    ref.update(queriesTick, (t) => t + 1);
+  },
+  concurrency: Concurrency.queue,
+  name: 'inspectorAction',
+);
+
+/// Computations and effect runs of the shown container, from the recorded
+/// events, most total time first.
+final costList = derived((ref) {
+  final container = ref.watch(shownContainer);
+  return costs([
+    for (final e in ref.watch(events))
+      if (e.container == container) e,
+  ]);
+}, name: 'costList');
+
+/// Widgets of the shown container, most builds first (from the graph).
+final rebuildList = derived((ref) {
+  final watchers = [
+    for (final n in ref.watch(layout).graph.nodes)
+      if (n.kind == 'watcher') n,
+  ]..sort((a, b) => b.runs.compareTo(a.runs));
+  return watchers;
+}, name: 'rebuildList');
+
 /// Whether the app is streaming events to us.
 final recording = state((ref) => false, name: 'recording');
 
@@ -92,7 +163,10 @@ final setRecording = action(
 
 /// Fetches a new snapshot once events stop arriving for a moment.
 final refreshSnapshot = action(
-  (ref, Object? _) => ref.update(snapshotTick, (t) => t + 1),
+  (ref, Object? _) => ref
+    ..update(snapshotTick, (t) => t + 1)
+    ..update(historyTick, (t) => t + 1)
+    ..update(queriesTick, (t) => t + 1),
   concurrency: const Concurrency.debounce(Duration(milliseconds: 250)),
   name: 'refreshSnapshot',
 );

@@ -6,4 +6,5 @@ library;
 
 export 'core.dart';
 export 'src/flutter/frame_scheduler.dart' show FrameAwareScheduler;
+export 'src/flutter/listenable.dart' show OrvoListenable;
 export 'src/flutter/widgets.dart' show OrvoBuilder, OrvoScope, OrvoWidget;

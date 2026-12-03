@@ -65,6 +65,8 @@ void main() {
         'ext.orvo.containers',
         'ext.orvo.snapshot',
         'ext.orvo.setStreaming',
+        'ext.orvo.history',
+        'ext.orvo.travel',
       ]),
     );
   });
@@ -145,6 +147,28 @@ void main() {
     await call('ext.orvoTest.bump');
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(batches, hasLength(before));
+  });
+
+  test('history and time travel (ADR-0032)', () async {
+    final list = await call('ext.orvo.containers');
+    final id = '${((list['containers']! as List).single as Map)['id']}';
+    await call('ext.orvo.setStreaming', {'enabled': 'true'});
+    final start = (await call('ext.orvoTest.bump'))['count']! as int;
+    await call('ext.orvoTest.bump');
+    final history = await call('ext.orvo.history', {'container': id});
+    final entries = (history['entries']! as List).cast<Map<String, Object?>>();
+    expect(entries.length, greaterThanOrEqualTo(2));
+    expect(entries.last['label'], 'count');
+    final first = entries[entries.length - 2]['index'];
+    final travelled = await call('ext.orvo.travel', {
+      'container': id,
+      'to': '$first',
+    });
+    expect(travelled['cursor'], first);
+    expect((await call('ext.orvoTest.read'))['count'], start);
+    await call('ext.orvo.travel', {'container': id, 'to': 'now'});
+    expect((await call('ext.orvoTest.read'))['count'], start + 1);
+    await call('ext.orvo.setStreaming', {'enabled': 'false'});
   });
 
   test('a bad container id is an invalid-params error', () async {

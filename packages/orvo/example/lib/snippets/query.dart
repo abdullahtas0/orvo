@@ -78,6 +78,25 @@ final markDone = action(
 );
 // #endregion query_optimistic
 
+final doneCount = query((ref) async => 0, name: 'doneCount');
+
+// #region query_optimistic_all
+/// The list, every cached todo with this id, and the counter change at
+/// once; a failure undoes all three.
+final markDoneEverywhere = action(
+  (ref, int id) => ref.optimisticAll([
+    todos.change(
+      (list) => [
+        for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+      ],
+    ),
+    todo.changeEach((t) => t.id == id ? Todo(t.id, t.title, done: true) : t),
+    doneCount.change((n) => n + 1),
+  ], () => ref.read(todoApi).complete(id)),
+  name: 'markDoneEverywhere',
+);
+// #endregion query_optimistic_all
+
 // #region query_polling
 final serverStatus = query(
   (ref) => ref.watch(todoApi).todos(cancel: ref.cancelSignal),

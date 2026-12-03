@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
+import '../core/observer.dart' show ValueDescriber;
 import 'container.dart';
 import 'defs.dart';
 import 'persist.dart';
@@ -196,12 +197,14 @@ OfflineQueue offlineQueue({
 }) => OfflineQueue._(key, actions, retry);
 
 /// Runs one queue in one container.
-final class _Engine {
+final class _Engine implements DebugInspectable {
   _Engine(this.container, this.queue) {
     _stopOnline = container.listen<bool>(online, (previous, next) {
       if (next) _pump();
     });
-    container.addDisposer(_dispose);
+    container
+      ..addDisposer(_dispose)
+      ..addInspectable(this);
     // Not during the read that created it: a derived computation may be
     // running, and it may not write.
     scheduleMicrotask(_pump);
@@ -316,6 +319,26 @@ final class _Engine {
     _retryTimer = null;
     _pump();
   }
+
+  /// The queue in DevTools (ADR-0033).
+  @override
+  Map<String, Object?> debugJson(ValueDescriber describe) => {
+    'kind': 'offlineQueue',
+    'label': queue.key,
+    'calls': [for (final c in _calls) c.action],
+    'replaying': _running,
+    'blocked': _blocked,
+    'online': container.peekIfCreated(online) ?? true,
+    if (_lastError != null) 'error': '${_lastError.runtimeType}: $_lastError',
+  };
+
+  /// `retry` or `discardHead`, from DevTools.
+  @override
+  void debugAction(String action) => switch (action) {
+    'retry' => retry(),
+    'discardHead' => discardHead(),
+    _ => throw ArgumentError.value(action, 'action'),
+  };
 
   void _dispose() {
     _disposed = true;

@@ -47,6 +47,7 @@ final class NodeData {
     this.sensitive = false,
     this.deps = const [],
     this.dependents = const [],
+    this.runs = 0,
   });
 
   factory NodeData.fromJson(Map<String, Object?> json) => NodeData(
@@ -60,6 +61,7 @@ final class NodeData {
     sensitive: json['sensitive'] as bool? ?? false,
     deps: (json['deps'] as List? ?? const []).cast<int>(),
     dependents: (json['dependents'] as List? ?? const []).cast<int>(),
+    runs: json['runs'] as int? ?? 0,
   );
 
   final int id;
@@ -76,6 +78,9 @@ final class NodeData {
   final bool sensitive;
   final List<int> deps;
   final List<int> dependents;
+
+  /// Computations of a derived node, runs of an effect, builds of a widget.
+  final int runs;
 }
 
 /// A container's graph at one moment.
@@ -299,4 +304,185 @@ EventData? _causeOf(EventData event, int container, List<EventData> events) {
     if (e.container == container && matches(e)) return e;
   }
   return null;
+}
+
+/// One recorded state write (`ext.orvo.history`, ADR-0032).
+final class HistoryEntry {
+  const HistoryEntry({
+    required this.index,
+    required this.label,
+    required this.at,
+    this.previous,
+    this.next,
+    this.scoped = false,
+  });
+
+  factory HistoryEntry.fromJson(Map<String, Object?> json) => HistoryEntry(
+    index: json['index']! as int,
+    label: json['label']! as String,
+    at: DateTime.parse(json['at']! as String),
+    previous: json['previous'] as String?,
+    next: json['next'] as String?,
+    scoped: json['scoped'] as bool? ?? false,
+  );
+
+  final int index;
+  final String label;
+  final DateTime at;
+  final String? previous;
+  final String? next;
+
+  /// Written in a subtree scope, not in the container itself.
+  final bool scoped;
+}
+
+/// The `ext.orvo.history` response: the entries, oldest first, and the
+/// entry the app was taken back to (null: the latest state).
+typedef HistoryData = ({int? cursor, List<HistoryEntry> entries});
+
+/// No history yet.
+const HistoryData emptyHistory = (cursor: null, entries: <HistoryEntry>[]);
+
+/// Parses the `ext.orvo.history` and `ext.orvo.travel` responses.
+HistoryData parseHistory(Map<String, Object?> json) => (
+  cursor: json['cursor'] as int?,
+  entries: [
+    for (final e in (json['entries'] as List? ?? const []).cast<Map>())
+      HistoryEntry.fromJson(e.cast<String, Object?>()),
+  ],
+);
+
+/// An async node in the query inspector (`ext.orvo.queries`, ADR-0033).
+final class QueryInfo {
+  const QueryInfo(this.json);
+
+  final Map<String, Object?> json;
+
+  int get id => json['id']! as int;
+  String get label => json['label']! as String;
+
+  /// `query`, `paged` or `async`.
+  String get kind => json['kind']! as String;
+  String? get key => json['key'] as String?;
+  bool get scoped => json['scoped'] as bool? ?? false;
+
+  /// `loading`, `refreshing`, `data`, `error` or `idle`.
+  String get status => json['status']! as String;
+  bool get watched => json['watched'] as bool? ?? false;
+  int? get staleInMs => json['staleInMs'] as int?;
+  int? get cacheEndsInMs => json['cacheEndsInMs'] as int?;
+  bool get invalidated => json['invalidated'] as bool? ?? false;
+  int get retryCount => json['retryCount'] as int? ?? 0;
+  String? get error => json['error'] as String?;
+  String? get value => json['value'] as String?;
+  int get optimisticLayers => json['optimisticLayers'] as int? ?? 0;
+  String? get fault => json['fault'] as String?;
+
+  /// Fresh, stale or neither (not a query, or no data yet).
+  String? get freshness {
+    final ms = staleInMs;
+    if (ms == null) return null;
+    if (invalidated || ms <= 0) return 'stale';
+    return 'fresh for ${formatDuration(ms)}';
+  }
+}
+
+/// A helper in the query inspector: an offline queue.
+final class ToolInfo {
+  const ToolInfo(this.json);
+
+  final Map<String, Object?> json;
+
+  String get id => json['id']! as String;
+  String get kind => json['kind']! as String;
+  String get label => json['label']! as String;
+  List<String> get calls => (json['calls'] as List? ?? const []).cast();
+  bool get replaying => json['replaying'] as bool? ?? false;
+  bool get blocked => json['blocked'] as bool? ?? false;
+  String? get error => json['error'] as String?;
+}
+
+/// The `ext.orvo.queries` response.
+typedef QueriesData = ({
+  bool online,
+  List<QueryInfo> queries,
+  List<ToolInfo> tools,
+});
+
+const QueriesData emptyQueries = (
+  online: true,
+  queries: <QueryInfo>[],
+  tools: <ToolInfo>[],
+);
+
+/// Parses the `ext.orvo.queries` response (and the action responses).
+QueriesData parseQueries(Map<String, Object?> json) => (
+  online: json['online'] as bool? ?? true,
+  queries: [
+    for (final q in (json['queries'] as List? ?? const []).cast<Map>())
+      QueryInfo(q.cast<String, Object?>()),
+  ],
+  tools: [
+    for (final t in (json['tools'] as List? ?? const []).cast<Map>())
+      ToolInfo(t.cast<String, Object?>()),
+  ],
+);
+
+/// `4 s`, `2 min 5 s`.
+String formatDuration(int ms) {
+  final s = (ms / 1000).ceil();
+  if (s < 60) return '$s s';
+  final m = s ~/ 60;
+  return s % 60 == 0 ? '$m min' : '$m min ${s % 60} s';
+}
+
+/// Why [node] (a widget watcher, an effect or a derived node) last ran: the
+/// most recent change, among the recorded [events], of a node it depends
+/// on, with that change's cause chain, oldest first. Empty if no such
+/// change was recorded.
+List<EventData> lastRunCause(NodeData node, List<EventData> events) {
+  final deps = node.deps.toSet();
+  for (final e in events.reversed) {
+    if (e.type == 'changed' && deps.contains(e.nodeId)) {
+      return causeChain(e, events);
+    }
+  }
+  return const [];
+}
+
+/// Recorded work of one node, for the performance view.
+final class NodeCost {
+  NodeCost(this.id, this.label, this.kind);
+
+  final int id;
+  final String label;
+  final String kind;
+  int runs = 0;
+  int micros = 0;
+  int maxMicros = 0;
+
+  /// Average time per run, in microseconds.
+  double get average => runs == 0 ? 0 : micros / runs;
+}
+
+/// Computations and effect runs per node in [events], most total time
+/// first.
+List<NodeCost> costs(List<EventData> events) {
+  final byNode = <int, NodeCost>{};
+  for (final e in events) {
+    if (e.type != 'computed' && e.type != 'effect') continue;
+    final id = e.nodeId;
+    if (id == null) continue;
+    final cost = byNode[id] ??= NodeCost(
+      id,
+      e.nodeLabel ?? '#$id',
+      e.nodeKind ?? e.type,
+    );
+    final us = e.micros ?? 0;
+    cost
+      ..runs += 1
+      ..micros += us
+      ..maxMicros = us > cost.maxMicros ? us : cost.maxMicros;
+  }
+  return byNode.values.toList()..sort((a, b) => b.micros.compareTo(a.micros));
 }
