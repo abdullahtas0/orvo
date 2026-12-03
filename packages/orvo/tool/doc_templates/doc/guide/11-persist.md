@@ -49,7 +49,18 @@ If the stored text cannot be read, decoded or migrated (a missing step, a codec 
 
 {{persist_test}}
 
+## Coming back after the OS killed the app: `restorable`
+
+Android and iOS kill apps in the background to free memory, and start them again when the user comes back. The user expects to find the screen as they left it: the open tab, the selected item, the search they were typing. That is what `restorable` keeps, from `package:orvo/restore.dart` ([ADR-0029](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0029-surec-olumunden-sonra-geri-yukleme.md)):
+
+{{restore_basic}}
+
+- **Turn it on** with `OrvoScope(restorationId: ...)`. The scope keeps restorable values in Flutter's restoration data and restores them before the first frame, so nothing flashes from the initial value.
+- **Only Android and iOS** restore apps. On the web and on desktop, and when the user closes the app themselves, a restorable state starts from its initial value, without an error.
+- **Keep it small:** an id, a page, a filter, not the data itself. Android advises keeping saved state under 50 KB, and debug builds warn when one value is larger. Load the data itself from a `query` or a `persisted` state.
+- **`persisted` or `restorable`?** `persisted` is for what must outlive any restart: settings, drafts, bookmarks. `restorable` is for where the user was when the OS stopped the app.
+- `version`, `migrate` and `onError` work as for `persisted`.
+
 ## Not in this version
 
 - **An offline queue** that stores actions while offline and replays them later.
-- **State restoration** after the OS kills the app in the background.
