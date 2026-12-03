@@ -1,5 +1,5 @@
 // ADR-0029: restorable states and OrvoScope(restorationId:), INV-46.
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orvo/orvo.dart';
 import 'package:orvo/restore.dart';
