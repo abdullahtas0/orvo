@@ -644,11 +644,27 @@ final class OrvoContainer implements Ref {
     };
   }
 
+  /// Runs [callback] when this container is disposed, before its nodes
+  /// go: for helpers that keep timers or listeners per container (the
+  /// offline queue, ADR-0030).
+  @internal
+  void addDisposer(void Function() callback) => _disposers.add(callback);
+
+  final List<void Function()> _disposers = [];
+
+  /// Whether [dispose] was called.
+  @internal
+  bool get isDisposed => _disposed;
+
   /// Stops every listener and releases every node. The container cannot be
   /// used afterwards.
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    for (final callback in _disposers) {
+      callback();
+    }
+    _disposers.clear();
     // No timer outlives the container (widget tests check for pending
     // timers when the tree is disposed).
     _releaseTimer?.cancel();

@@ -124,6 +124,58 @@ void main() => runApp(
 - **`persisted` or `restorable`?** `persisted` is for what must outlive any restart: settings, drafts, bookmarks. `restorable` is for where the user was when the OS stopped the app.
 - `version`, `migrate` and `onError` work as for `persisted`.
 
-## Not in this version
+## Calls made while offline: `offlineQueue`
 
-- **An offline queue** that stores actions while offline and replays them later.
+A user adds a todo on the train with no connection. The app must not lose it, must send it when the connection is back, also after a restart, and must keep the order: an "add" sent after the "edit" of the same todo fails. `offlineQueue` does that ([ADR-0030](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0030-offline-kuyruk.md)):
+
+```dart
+final addTodo = action(
+  (ref, ({String id, String title}) todo) =>
+      ref.read(todoApi).add(todo.id, todo.title),
+  name: 'addTodo',
+);
+final deleteTodo = action(
+  (ref, String id) => ref.read(todoApi).delete(id),
+  name: 'deleteTodo',
+);
+
+final todoQueue = offlineQueue(
+  key: 'todos.queue',
+  actions: [
+    addTodo.queued(
+      id: 'addTodo',
+      codec: PersistCodec.json((todo) => {'id': todo.id, 'title': todo.title}, (
+        json,
+      ) {
+        final map = json! as Map<String, Object?>;
+        return (id: map['id']! as String, title: map['title']! as String);
+      }),
+    ),
+    deleteTodo.queued(id: 'deleteTodo', codec: PersistCodec.string),
+  ],
+);
+
+// The id is made on the device, so a call that runs twice adds one todo.
+Future<void> add(Ref ref, String title) => ref.enqueue(todoQueue, addTodo, (
+  id: '${DateTime.now().microsecondsSinceEpoch}',
+  title: title,
+));
+
+class PendingBadge extends OrvoWidget {
+  const PendingBadge({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final status = ref.watch(todoQueue.status);
+    if (status.pending.isEmpty) return const SizedBox.shrink();
+    return Text('${status.pending.length} waiting to sync');
+  }
+}
+```
+
+- **`ref.enqueue`** stores the call (in `persistStore`, at once) and returns when it is stored. The call runs when the device is `online`, after every call queued before it.
+- **One at a time, in order.** A failure while offline waits for the connection. A failure while online is retried with the queue's `retry` policy.
+- **When the policy gives up**, the queue stops, because later calls may depend on this one. `status.isBlocked` and `status.lastError` show it; `ref.retryQueue` tries again, `ref.discardHead` drops the call.
+- **At least once.** A call leaves the queue only after it succeeded. If the app dies after the server applied a call but before it left the queue, it is sent again on the next start. So make queued actions safe to repeat: create ids on the device, as above.
+- **Start it.** Calls left by an earlier session start when the queue is first read: watch `status` somewhere (the badge above), or read it at startup.
+- **`queued` names the action in storage.** Keep the `id` when you rename the action.

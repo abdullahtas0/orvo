@@ -103,3 +103,55 @@ class Home extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const SizedBox();
 }
+
+class TodoApi {
+  Future<void> add(String id, String title) async {}
+  Future<void> delete(String id) async {}
+}
+
+final todoApi = state((ref) => TodoApi(), name: 'todoApi');
+
+// #region offline_queue
+final addTodo = action(
+  (ref, ({String id, String title}) todo) =>
+      ref.read(todoApi).add(todo.id, todo.title),
+  name: 'addTodo',
+);
+final deleteTodo = action(
+  (ref, String id) => ref.read(todoApi).delete(id),
+  name: 'deleteTodo',
+);
+
+final todoQueue = offlineQueue(
+  key: 'todos.queue',
+  actions: [
+    addTodo.queued(
+      id: 'addTodo',
+      codec: PersistCodec.json((todo) => {'id': todo.id, 'title': todo.title}, (
+        json,
+      ) {
+        final map = json! as Map<String, Object?>;
+        return (id: map['id']! as String, title: map['title']! as String);
+      }),
+    ),
+    deleteTodo.queued(id: 'deleteTodo', codec: PersistCodec.string),
+  ],
+);
+
+// The id is made on the device, so a call that runs twice adds one todo.
+Future<void> add(Ref ref, String title) => ref.enqueue(todoQueue, addTodo, (
+  id: '${DateTime.now().microsecondsSinceEpoch}',
+  title: title,
+));
+
+class PendingBadge extends OrvoWidget {
+  const PendingBadge({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final status = ref.watch(todoQueue.status);
+    if (status.pending.isEmpty) return const SizedBox.shrink();
+    return Text('${status.pending.length} waiting to sync');
+  }
+}
+// #endregion offline_queue

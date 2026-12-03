@@ -1,0 +1,357 @@
+/// The offline queue (ADR-0030).
+library;
+
+import 'dart:async';
+
+import 'package:meta/meta.dart';
+
+import 'container.dart';
+import 'defs.dart';
+import 'persist.dart';
+
+/// An action the queue can replay, with a stable [id] and a [codec] for its
+/// argument, so a call stored before a restart finds its action again.
+final class QueuedAction<A> {
+  const QueuedAction._(this.action, this.id, this.codec);
+
+  /// The action.
+  final ActionDef<A, Object?> action;
+
+  /// Its stable name in storage. Keep it when you rename the action.
+  final String id;
+
+  /// Turns its argument into text and back.
+  final PersistCodec<A> codec;
+
+  Future<String> _encode(Object? argument) async => codec.encode(argument as A);
+
+  Future<void> _run(Ref ref, String argument) async {
+    final decoded = await codec.decode(argument);
+    await ref.runOrThrow(action, decoded);
+  }
+}
+
+/// Makes an action replayable by an [offlineQueue] (ADR-0030).
+extension QueueableAction<A> on ActionDef<A, Object?> {
+  /// This action for [offlineQueue]: [id] names it in storage (keep it when
+  /// the action is renamed), [codec] stores its argument.
+  ///
+  /// An extension, not a function taking the action: the argument type
+  /// comes from the action, so [codec]'s functions are typed by it.
+  QueuedAction<A> queued({
+    required String id,
+    required PersistCodec<A> codec,
+  }) => QueuedAction._(this, id, codec);
+}
+
+/// A call waiting in an [OfflineQueue]: the action's id and its encoded
+/// argument.
+@immutable
+final class PendingCall {
+  /// A call to the action [action] with the encoded [argument].
+  const PendingCall(this.action, this.argument);
+
+  /// The id the action was queued under.
+  final String action;
+
+  /// The argument, as its codec encoded it.
+  final String argument;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PendingCall &&
+      other.action == action &&
+      other.argument == argument;
+
+  @override
+  int get hashCode => Object.hash(action, argument);
+
+  @override
+  String toString() => 'PendingCall($action, $argument)';
+}
+
+/// What an [OfflineQueue] is doing.
+@immutable
+final class QueueStatus {
+  const QueueStatus._(
+    this.pending, {
+    this.isReplaying = false,
+    this.isBlocked = false,
+    this.lastError,
+  });
+
+  /// The calls not yet done, oldest first.
+  final List<PendingCall> pending;
+
+  /// Whether the oldest call is running now.
+  final bool isReplaying;
+
+  /// Whether the queue stopped after its retry policy gave up on the oldest
+  /// call. `ref.retryQueue` tries it again; `ref.discardHead` drops it.
+  final bool isBlocked;
+
+  /// The last failure of the oldest call, or null.
+  final Object? lastError;
+
+  @override
+  String toString() =>
+      'QueueStatus(${pending.length} pending'
+      '${isReplaying ? ', replaying' : ''}'
+      '${isBlocked ? ', blocked' : ''}'
+      '${lastError != null ? ', error: $lastError' : ''})';
+}
+
+/// Calls made while offline, stored and replayed in order when the device
+/// is online (ADR-0030). Made with [offlineQueue].
+final class OfflineQueue {
+  OfflineQueue._(this.key, List<QueuedAction<Object?>> actions, this.retry)
+    : _byId = {for (final a in actions) a.id: a},
+      _byAction = {for (final a in actions) a.action: a} {
+    if (_byId.length != actions.length) {
+      throw ArgumentError('Two queued actions share an id');
+    }
+  }
+
+  /// The storage key.
+  final String key;
+
+  /// How a failure while online is retried.
+  final RetryPolicy retry;
+
+  final Map<String, QueuedAction<Object?>> _byId;
+  final Map<ActionDef<Object?, Object?>, QueuedAction<Object?>> _byAction;
+
+  late final StateDef<List<PendingCall>> _calls = persisted<List<PendingCall>>(
+    (ref) => const [],
+    key: key,
+    codec: PersistCodec.json(
+      (calls) => [
+        for (final c in calls) {'a': c.action, 'x': c.argument},
+      ],
+      (json) => [
+        for (final c in (json! as List<Object?>).cast<Map<String, Object?>>())
+          PendingCall(c['a']! as String, c['x']! as String),
+      ],
+    ),
+    // A call queued while offline must survive the app being killed right
+    // after: stored at once (ADR-0030).
+    debounce: Duration.zero,
+    name: '$key (calls)',
+  );
+
+  late final StateDef<QueueStatus> _status = state(
+    // Starts from the stored calls, so the first read after a restart
+    // shows them.
+    (ref) => QueueStatus._(List.unmodifiable(ref.read(_calls))),
+    name: '$key (status)',
+  );
+
+  /// The queue's engine in a container: created on first use, replays
+  /// what an earlier session left.
+  late final StateDef<_Engine> _engine = state(
+    (ref) => _Engine(ref.container, this),
+    name: '$key (engine)',
+  );
+
+  /// What the queue is doing. Watching it also starts replaying calls left
+  /// from an earlier session.
+  late final DerivedDef<QueueStatus> status = derived((ref) {
+    ref.read(_engine);
+    return ref.watch(_status);
+  }, name: '$key (queue)');
+}
+
+/// Defines an offline queue (ADR-0030).
+///
+/// ```dart
+/// final todoQueue = offlineQueue(
+///   key: 'todos.queue',
+///   actions: [
+///     addTodo.queued(id: 'addTodo', codec: PersistCodec.json(...)),
+///     deleteTodo.queued(id: 'deleteTodo', codec: PersistCodec.string),
+///   ],
+/// );
+///
+/// // Instead of ref.run(addTodo, todo):
+/// await ref.enqueue(todoQueue, addTodo, todo);
+/// ```
+///
+/// - `ref.enqueue` stores the call; it runs at once when online, otherwise
+///   when [online] turns true, also after a restart.
+/// - Calls run one at a time, in the order they were queued. A failure
+///   while offline waits for the connection; a failure while online is
+///   retried with [retry]. When [retry] gives up, the queue stops so later
+///   calls do not run before the one they may depend on:
+///   `ref.retryQueue` tries again, `ref.discardHead` drops the call.
+/// - A call leaves the queue only after it succeeded, so a call may run
+///   twice if the app dies right after the server applied it: make queued
+///   actions safe to repeat (for example, with ids the client creates).
+/// - [actions] lists what the queue can replay. [QueuedAction.id] names an
+///   action in storage, so keep it when the action is renamed.
+/// - The queue is stored with [persistStore] under [key].
+OfflineQueue offlineQueue({
+  required String key,
+  required List<QueuedAction<Object?>> actions,
+  RetryPolicy retry = const RetryPolicy.exponential(),
+}) => OfflineQueue._(key, actions, retry);
+
+/// Runs one queue in one container.
+final class _Engine {
+  _Engine(this.container, this.queue) {
+    _stopOnline = container.listen<bool>(online, (previous, next) {
+      if (next) _pump();
+    });
+    container.addDisposer(_dispose);
+    // Not during the read that created it: a derived computation may be
+    // running, and it may not write.
+    scheduleMicrotask(_pump);
+  }
+
+  final OrvoContainer container;
+  final OfflineQueue queue;
+  late final void Function() _stopOnline;
+  bool _running = false;
+  bool _blocked = false;
+  bool _disposed = false;
+  int _attempt = 0;
+  Object? _lastError;
+  Timer? _retryTimer;
+
+  List<PendingCall> get _calls => container.read(queue._calls);
+
+  void _publish() {
+    if (_disposed) return;
+    container.set(
+      queue._status.to(
+        QueueStatus._(
+          List.unmodifiable(_calls),
+          isReplaying: _running,
+          isBlocked: _blocked,
+          lastError: _lastError,
+        ),
+      ),
+    );
+  }
+
+  Future<void> enqueue(QueuedAction<Object?> action, Object? argument) async {
+    final text = await action._encode(argument);
+    if (_disposed) return;
+    container.update(
+      queue._calls,
+      (calls) => [...calls, PendingCall(action.id, text)],
+    );
+    _publish();
+    _pump();
+  }
+
+  void _pump() {
+    if (_disposed || _running || _blocked) return;
+    _publish();
+    final calls = _calls;
+    if (calls.isEmpty || !container.read(online)) return;
+    final head = calls.first;
+    final action = queue._byId[head.action];
+    _running = true;
+    _publish();
+    final Future<void> run = action == null
+        ? Future.error(StateError('No queued action with id "${head.action}"'))
+        : action._run(container, head.argument);
+    run.then(
+      (_) {
+        if (_disposed) return;
+        _running = false;
+        _attempt = 0;
+        _lastError = null;
+        // The head may have been discarded meanwhile; remove it only if it
+        // is still first.
+        final now = _calls;
+        if (now.isNotEmpty && identical(now.first, head)) {
+          container.set(queue._calls.to(now.sublist(1)));
+        }
+        _pump();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (_disposed) return;
+        _running = false;
+        _lastError = error;
+        if (!container.read(online)) {
+          // Waits for the connection (the online listener).
+          _publish();
+          return;
+        }
+        final delay = action == null
+            ? null
+            : queue.retry.delayFor(_attempt, error);
+        if (delay == null) {
+          _blocked = true;
+          _publish();
+          return;
+        }
+        _attempt++;
+        _publish();
+        _retryTimer = Timer(delay, () {
+          _retryTimer = null;
+          _pump();
+        });
+      },
+    );
+  }
+
+  void retry() {
+    _blocked = false;
+    _attempt = 0;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _pump();
+  }
+
+  void discardHead() {
+    if (_running) return;
+    final calls = _calls;
+    if (calls.isNotEmpty) container.set(queue._calls.to(calls.sublist(1)));
+    _blocked = false;
+    _attempt = 0;
+    _lastError = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _pump();
+  }
+
+  void _dispose() {
+    _disposed = true;
+    _retryTimer?.cancel();
+    _stopOnline();
+  }
+}
+
+/// Runs actions through an [OfflineQueue] (ADR-0030).
+extension OfflineQueueing on Ref {
+  /// Adds a call of [action] with [argument] to [queue]. Completes once the
+  /// call is handed to the store; it runs when the device is online, in
+  /// order after the calls queued before it. Throws an [ArgumentError] if
+  /// [queue] does not list [action].
+  Future<void> enqueue<A>(
+    OfflineQueue queue,
+    ActionDef<A, Object?> action,
+    A argument,
+  ) {
+    final queued = queue._byAction[action];
+    if (queued == null) {
+      throw ArgumentError.value(
+        action,
+        'action',
+        'is not one of the queue\'s actions (action.queued(...))',
+      );
+    }
+    return container.read(queue._engine).enqueue(queued, argument);
+  }
+
+  /// After the queue stopped on a call its retry policy gave up on, tries
+  /// that call again.
+  void retryQueue(OfflineQueue queue) => container.read(queue._engine).retry();
+
+  /// Drops the oldest call (for example one the server rejects for good)
+  /// and goes on with the next. Does nothing while that call is running.
+  void discardHead(OfflineQueue queue) =>
+      container.read(queue._engine).discardHead();
+}
