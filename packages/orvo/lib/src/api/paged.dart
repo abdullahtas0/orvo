@@ -63,6 +63,25 @@ final class PagedList<T> {
   /// The cursor of the next page.
   final Object? _next;
 
+  /// The same list with its items replaced by [update]'s result: for an
+  /// optimistic change to one row (`ref.optimisticAll`, ADR-0034). Pages,
+  /// cursor and loading state are kept.
+  ///
+  /// ```dart
+  /// feed.change((page) => page.withItems(
+  ///   (items) => [for (final s in items) s.id == id ? s.liked() : s],
+  /// ))
+  /// ```
+  PagedList<T> withItems(List<T> Function(List<T> items) update) => PagedList._(
+    List.unmodifiable(update(items)),
+    pageCount,
+    _next,
+    hasMore,
+    isLoadingMore: isLoadingMore,
+    loadMoreError: loadMoreError,
+    loadMoreStackTrace: loadMoreStackTrace,
+  );
+
   PagedList<T> _copy({
     bool isLoadingMore = false,
     Object? error,

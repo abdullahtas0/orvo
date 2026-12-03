@@ -587,6 +587,7 @@ NodeSnapshot _snapshotOf(Object item) {
             : '${error.runtimeType}: $error',
         dependencies: refs(item._dependencyList),
         dependents: refs(item._subscriberList),
+        runs: item.computeCount,
       );
     case EffectNode():
       return NodeSnapshot(
@@ -596,6 +597,7 @@ NodeSnapshot _snapshotOf(Object item) {
         value: null,
         dependencies: refs(item._dependencyList),
         dependents: const [],
+        runs: item.runCount,
       );
     case WatcherNode():
       return NodeSnapshot(
@@ -605,6 +607,7 @@ NodeSnapshot _snapshotOf(Object item) {
         value: null,
         dependencies: refs(item._dependencyList),
         dependents: const [],
+        runs: item.trackCount,
       );
   }
   throw ArgumentError.value(item);
@@ -1558,6 +1561,9 @@ final class EffectNode with _Computation {
 /// Tracks what an external body reads and reports, once, when any of it
 /// changes. See [Graph.watcher].
 final class WatcherNode with _Computation {
+  /// How many times [track] ran: a widget's builds. For diagnostics.
+  int trackCount = 0;
+
   WatcherNode._(this._graph, this._onInvalidate, String? label)
     : _label = label,
       id = _graph._nextId() {
@@ -1599,6 +1605,7 @@ final class WatcherNode with _Computation {
   /// dependencies (replacing the previous ones), and re-arms invalidation.
   T track<T>(T Function() body) {
     if (_disposed) throw DisposedNodeError(label);
+    trackCount++;
     _state = _State.clean;
     final writesBefore = _graph._writeCounter;
     final result = _track(body);

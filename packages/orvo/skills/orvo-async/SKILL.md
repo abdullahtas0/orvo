@@ -95,3 +95,5 @@ class StoryTitle extends OrvoWidget {
       Text(ref.watch(story(id)).valueOrNull?.title ?? '…');
 }
 ```
+- One tap changing several server values (list, detail, counter): `ref.optimisticAll([todos.change(...), todo.changeEach(...), count.change(...)], () => api.call())` from `package:orvo/query.dart`; all are undone together on failure. Rows of a `paged` list: `page.withItems(...)`.
+- Dio: `ref.cancelSignal.onCancel(token.cancel)`; package:http: `abortTrigger: ref.cancelSignal.whenCancelled`.

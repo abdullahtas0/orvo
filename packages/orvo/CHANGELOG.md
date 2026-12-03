@@ -1,4 +1,13 @@
-## Unreleased
+## 1.5.0
+
+- DevTools, in the **orvo** tab:
+  - **History:** every state write; click one to take the app back to that moment, then **Back to now** (time travel, [ADR-0032](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0032-zamanda-gezinme-ve-history.md)).
+  - **Queries:** every query, paged list and async value with its freshness and remaining cache time; invalidate, refetch, and inject a failure, a delay or a lost connection; offline queues with retry and discard ([ADR-0033](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0033-query-inspector.md)).
+  - **Why it rebuilt:** a widget's last rebuild followed back to the write that caused it; **Performance:** the most expensive computations and the most rebuilt widgets ([ADR-0035](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0035-neden-yeniden-cizildi-ve-performans.md)).
+- `history` (`package:orvo/history.dart`): undo and redo for any states. Changes in one event are one step ([ADR-0032](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0032-zamanda-gezinme-ve-history.md)).
+- `ref.optimisticAll` (`package:orvo/query.dart`): one optimistic transaction over several targets, undone together if the request fails. `def.change`, `family.changeEach`, and `PagedList.withItems` for a row of a paged list ([ADR-0034](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0034-cok-hedefli-optimistic.md)).
+- `ref.listenable(def)`: a definition as a `ValueListenable`, for GoRouter's `refreshListenable` and any Flutter API that takes a `Listenable`. Recipes for GoRouter, Dio and `http` ([ADR-0036](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0036-listenable-ve-entegrasyonlar.md)).
+- `NodeSnapshot.runs`: computations, effect runs and widget builds.
 
 ## 1.4.0
 

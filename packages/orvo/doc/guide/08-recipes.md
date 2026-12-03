@@ -52,6 +52,110 @@ The count changes at once; if the request fails, it goes back and the error land
 
 This is for local state. For server data loaded with `query`, use `ref.optimistic`: it keeps the change as a layer on top of the server's data, so a failure undoes only its own change, and the old value does not flash back after success ([guide](09-query.md#showing-a-write-before-the-server-confirms-it-optimistic)).
 
+## Routing with GoRouter
+
+```dart
+/// The signed-in user, or null.
+final session = state<User?>((ref) => null, name: 'session');
+final isSignedIn = derived((ref) => ref.watch(session) != null);
+
+/// Data that belongs to the signed-in user.
+final inbox = query((ref) async {
+  final user = ref.watch(session);
+  return user == null ? <String>[] : ['Welcome, ${user.name}'];
+}, name: 'inbox');
+
+final signOut = action((ref, Object? _) {
+  ref.set(session.to(null));
+  // Queries that read `session` reload by themselves; anything cached
+  // for the old user that does not read it is dropped here.
+  ref.invalidate(inbox);
+});
+
+GoRouter appRouter(OrvoContainer container) => GoRouter(
+  // GoRouter re-runs redirect when this notifies: sign in and sign out
+  // move the user at once, from anywhere in the app.
+  refreshListenable: container.listenable(isSignedIn),
+  redirect: (context, state) {
+    final signedIn = container.read(isSignedIn);
+    final atSignIn = state.matchedLocation == '/sign-in';
+    if (!signedIn) return atSignIn ? null : '/sign-in';
+    return atSignIn ? '/' : null;
+  },
+  routes: [
+    GoRoute(path: '/', builder: (context, state) => const InboxPage()),
+    GoRoute(path: '/sign-in', builder: (context, state) => const SignInPage()),
+  ],
+);
+
+class RouterApp extends StatefulWidget {
+  const RouterApp({super.key});
+
+  @override
+  State<RouterApp> createState() => _RouterAppState();
+}
+
+class _RouterAppState extends State<RouterApp> {
+  GoRouter? _router;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _router ??= appRouter(OrvoScope.containerOf(context));
+  }
+
+  @override
+  void dispose() {
+    _router?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      MaterialApp.router(routerConfig: _router);
+}
+```
+
+`ref.listenable(def)` turns any definition into a `ValueListenable`, which GoRouter's `refreshListenable` (and `ValueListenableBuilder`, `AnimatedBuilder`) takes. `redirect` reads the session without a `BuildContext`. Signing out clears the session; queries that read it reload by themselves, and `invalidate` drops what was cached for the old user ([ADR-0036](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0036-listenable-ve-entegrasyonlar.md)).
+
+## Cancelling Dio and http requests
+
+When a query is replaced or nothing watches it any more, its `cancelSignal` fires. Hand it to your HTTP client:
+
+```dart
+final userById = family(
+  (int id) => query((ref) async {
+    // One line: orvo's cancel signal cancels Dio's request.
+    final token = CancelToken();
+    ref.cancelSignal.onCancel(token.cancel);
+    final response = await ref
+        .watch(dio)
+        .get<Map<String, Object?>>('/users/$id', cancelToken: token);
+    return User(response.data!['name']! as String);
+  }),
+);
+```
+
+```dart
+final userByIdHttp = family(
+  (int id) => query((ref) async {
+    // package:http aborts the request when the signal fires.
+    final request = http.AbortableRequest(
+      'GET',
+      Uri.parse('https://example.com/users/$id'),
+      abortTrigger: ref.cancelSignal.whenCancelled,
+    );
+    final response = await http.Response.fromStream(
+      await ref.watch(httpClient).send(request),
+    );
+    final json = jsonDecode(response.body) as Map<String, Object?>;
+    return User(json['name']! as String);
+  }),
+);
+```
+
+No adapter package needed: `onCancel` and `whenCancelled` are all it takes.
+
 ## Pull to refresh
 
 `RefreshIndicator` wants a `Future` that ends when the refresh is done. Refresh, then await the definition's future, as in the async guide's `ProfileScreen` ([Async data](02-async.md#3-refreshing-and-waiting-for-it)). On desktop and the web, add a refresh button too: a mouse does not drag scroll views by default, so pull to refresh is touch-only.

@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:orvo/orvo.dart';
 
+import 'client.dart';
 import 'model.dart';
 import 'state.dart';
 
@@ -52,38 +53,456 @@ class _InspectorPageState extends State<InspectorPage> {
   @override
   Widget build(BuildContext context) {
     return const Material(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Toolbar(),
-          Divider(height: 1),
-          Expanded(
-            flex: 3,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: GraphView()),
-                VerticalDivider(width: 1),
-                SizedBox(width: 320, child: NodeDetails()),
+      child: DefaultTabController(
+        length: 4,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Toolbar(),
+            TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [
+                Tab(key: Key('tabGraph'), text: 'Graph'),
+                Tab(key: Key('tabHistory'), text: 'History'),
+                Tab(key: Key('tabQueries'), text: 'Queries'),
+                Tab(key: Key('tabPerformance'), text: 'Performance'),
               ],
             ),
-          ),
-          Divider(height: 1),
-          Expanded(
-            flex: 2,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: Timeline()),
-                VerticalDivider(width: 1),
-                SizedBox(width: 320, child: CausePanel()),
-              ],
+            Divider(height: 1),
+            Expanded(
+              child: _TabBody(
+                children: [
+                  GraphTab(),
+                  HistoryPanel(),
+                  QueriesPanel(),
+                  PerformancePanel(),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
+
+/// The selected tab's page. Not a TabBarView: that is a page view, which
+/// scrolling into view inside a page would move sideways.
+class _TabBody extends StatelessWidget {
+  const _TabBody({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = DefaultTabController.of(context);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) =>
+          IndexedStack(index: controller.index, children: children),
+    );
+  }
+}
+
+/// Queries, paged lists and other async nodes with their freshness and
+/// cache time, offline queues, and tools to invalidate, refetch and inject
+/// failures, delays or a lost connection (ADR-0033).
+class QueriesPanel extends StatefulWidget {
+  const QueriesPanel({super.key});
+
+  /// Its tab, for refreshing only while it is shown.
+  static const int tabIndex = 2;
+
+  @override
+  State<QueriesPanel> createState() => _QueriesPanelState();
+}
+
+class _QueriesPanelState extends State<QueriesPanel> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Countdowns move: refresh every second while the tab is shown.
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final tabs = DefaultTabController.maybeOf(context);
+      if (tabs != null && tabs.index != QueriesPanel.tabIndex) return;
+      OrvoScope.containerOf(context).update(queriesTick, (t) => t + 1);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const _QueriesView();
+}
+
+class _QueriesView extends OrvoWidget {
+  const _QueriesView();
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final data = ref.watch(queryList).valueOrNull ?? emptyQueries;
+    void act(Future<Object?> Function(InspectorClient app, int id) run) =>
+        ref.run(inspectorAction, run);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              Text('${data.queries.length} async nodes'),
+              const Spacer(),
+              const Text('Simulate offline'),
+              Switch(
+                key: const Key('offline'),
+                value: !data.online,
+                onChanged: (offline) =>
+                    act((app, id) => app.setOnline(id, !offline)),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: data.queries.isEmpty && data.tools.isEmpty
+              ? const Center(child: Text('No queries or async values yet.'))
+              : ListView(
+                  children: [
+                    for (final q in data.queries)
+                      _QueryTile(query: q, act: act),
+                    for (final t in data.tools) _ToolTile(tool: t, act: act),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+typedef _Act = void Function(
+  Future<Object?> Function(InspectorClient app, int id) run,
+);
+
+class _QueryTile extends StatelessWidget {
+  const _QueryTile({required this.query, required this.act});
+
+  final QueryInfo query;
+  final _Act act;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final q = query;
+    final color = switch (q.status) {
+      'error' => scheme.error,
+      'loading' || 'refreshing' => Colors.orange,
+      _ when q.freshness == 'stale' => scheme.outline,
+      _ => Colors.green,
+    };
+    final facts = [
+      q.kind,
+      if (q.freshness != null) q.freshness!,
+      if (q.cacheEndsInMs != null)
+        'released in ${formatDuration(q.cacheEndsInMs!)}',
+      q.watched ? 'watched' : 'not watched',
+      if (q.retryCount > 0) 'retry ${q.retryCount}',
+      if (q.optimisticLayers > 0) '${q.optimisticLayers} optimistic',
+      if (q.scoped) 'in a scope',
+      if (q.fault != null) q.fault!,
+    ];
+    void run(String action) =>
+        act((app, id) => app.queryAction(id, q.id, action));
+    return Card(
+      key: Key('query-${q.id}'),
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.circle, size: 10, color: color),
+                const SizedBox(width: 6),
+                Text(
+                  '${q.label}${q.key == null ? '' : '(${q.key})'}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(width: 8),
+                Text(q.status, key: Key('status-${q.id}')),
+              ],
+            ),
+            Text(facts.join(' · '), style: TextStyle(color: scheme.outline)),
+            if (q.error != null)
+              Text(q.error!, style: TextStyle(color: scheme.error)),
+            if (q.value != null)
+              Text(q.value!, maxLines: 2, overflow: TextOverflow.ellipsis),
+            Wrap(
+              spacing: 4,
+              children: [
+                TextButton(
+                  key: Key('invalidate-${q.id}'),
+                  onPressed: () => run('invalidate'),
+                  child: const Text('Invalidate'),
+                ),
+                TextButton(
+                  key: Key('refetch-${q.id}'),
+                  onPressed: () => run('refetch'),
+                  child: const Text('Refetch'),
+                ),
+                TextButton(
+                  key: Key('failNext-${q.id}'),
+                  onPressed: () => run('failNext'),
+                  child: const Text('Fail next'),
+                ),
+                TextButton(
+                  key: Key('delayNext-${q.id}'),
+                  onPressed: () => run('delayNext:3000'),
+                  child: const Text('Delay next 3 s'),
+                ),
+                if (q.fault != null)
+                  TextButton(
+                    onPressed: () => run('clearFault'),
+                    child: const Text('Clear fault'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolTile extends StatelessWidget {
+  const _ToolTile({required this.tool, required this.act});
+
+  final ToolInfo tool;
+  final _Act act;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final t = tool;
+    void run(String action) =>
+        act((app, id) => app.toolAction(id, t.id, action));
+    return Card(
+      key: Key('tool-${t.id}'),
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Offline queue ${t.label}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            Text(
+              [
+                '${t.calls.length} pending',
+                if (t.replaying) 'replaying',
+                if (t.blocked) 'blocked',
+              ].join(' · '),
+              style: TextStyle(color: scheme.outline),
+            ),
+            if (t.calls.isNotEmpty) Text(t.calls.join(' → ')),
+            if (t.error != null)
+              Text(t.error!, style: TextStyle(color: scheme.error)),
+            Wrap(
+              spacing: 4,
+              children: [
+                TextButton(
+                  onPressed: () => run('retry'),
+                  child: const Text('Retry'),
+                ),
+                TextButton(
+                  key: Key('discardHead-${t.id}'),
+                  onPressed: t.calls.isEmpty ? null : () => run('discardHead'),
+                  child: const Text('Discard head'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Where the time goes: the most expensive computations and effects in the
+/// recorded events, and the most rebuilt widgets.
+class PerformancePanel extends OrvoWidget {
+  const PerformancePanel({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final theme = Theme.of(context);
+    final work = ref.watch(costList);
+    final widgets = ref.watch(rebuildList);
+    Widget header(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
+      child: Text(text, style: theme.textTheme.titleSmall),
+    );
+    return ListView(
+      key: const Key('performance'),
+      children: [
+        header('Computations and effects (recorded events)'),
+        if (work.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text('Record events, then use the app.'),
+          ),
+        for (final c in work.take(50))
+          ListTile(
+            key: Key('cost-${c.id}'),
+            dense: true,
+            title: Text('${c.label} (${c.kind})'),
+            subtitle: Text(
+              '${c.runs} runs · ${c.micros} µs total · '
+              '${c.average.toStringAsFixed(0)} µs average · '
+              '${c.maxMicros} µs slowest',
+            ),
+            onTap: () => ref.set(selectedNode.to(c.id)),
+          ),
+        header('Widgets, most builds first'),
+        for (final w in widgets.take(50))
+          ListTile(
+            key: Key('rebuilds-${w.id}'),
+            dense: true,
+            title: Text(w.label),
+            subtitle: Text('built ${w.runs}×'),
+            onTap: () => ref.set(selectedNode.to(w.id)),
+          ),
+      ],
+    );
+  }
+}
+
+/// The dependency graph with node details, the event timeline and the
+/// cause of the selected event.
+class GraphTab extends StatelessWidget {
+  const GraphTab({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(
+        flex: 3,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: GraphView()),
+            VerticalDivider(width: 1),
+            SizedBox(width: 320, child: NodeDetails()),
+          ],
+        ),
+      ),
+      Divider(height: 1),
+      Expanded(
+        flex: 2,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: Timeline()),
+            VerticalDivider(width: 1),
+            SizedBox(width: 320, child: CausePanel()),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+/// Every recorded state write; click one to take the app back to it
+/// (ADR-0032).
+class HistoryPanel extends OrvoWidget {
+  const HistoryPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final data = ref.watch(history).valueOrNull ?? emptyHistory;
+    final cursor = data.cursor;
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  cursor == null
+                      ? 'Showing the latest state. Click a write to go back '
+                            'to the moment right after it.'
+                      : 'Showing the app right after write #$cursor. A new '
+                            'change in the app drops the writes after it.',
+                ),
+              ),
+              FilledButton.tonalIcon(
+                key: const Key('travelNow'),
+                onPressed: cursor == null
+                    ? null
+                    : () => ref.run(travelTo, null),
+                icon: const Icon(Icons.fast_forward),
+                label: const Text('Back to now'),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: data.entries.isEmpty
+              ? const Center(
+                  child: Text(
+                    'No state writes yet. Press Record events, then use the '
+                    'app.',
+                  ),
+                )
+              : ListView.builder(
+                  itemCount: data.entries.length,
+                  itemBuilder: (context, i) {
+                    final e = data.entries[i];
+                    final isCursor = e.index == cursor;
+                    final isFuture = cursor != null && e.index > cursor;
+                    return ListTile(
+                      key: Key('history-${e.index}'),
+                      dense: true,
+                      selected: isCursor,
+                      selectedTileColor: scheme.primaryContainer,
+                      leading: Text('#${e.index}'),
+                      title: Text(
+                        '${e.label}${e.scoped ? ' (scope)' : ''}: '
+                        '${e.previous} → ${e.next}',
+                        style: isFuture
+                            ? TextStyle(color: scheme.outline)
+                            : null,
+                      ),
+                      subtitle: Text(_time(e.at)),
+                      onTap: () => ref.run(travelTo, e.index),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  static String _time(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:'
+      '${t.minute.toString().padLeft(2, '0')}:'
+      '${t.second.toString().padLeft(2, '0')}.'
+      '${t.millisecond.toString().padLeft(3, '0')}';
 }
 
 /// Container picker, record and refresh buttons, and counts.
@@ -373,6 +792,42 @@ class _EdgePainter extends CustomPainter {
 }
 
 /// Everything about the selected node.
+/// Why a widget rebuilt (or an effect or derived node ran last): the latest
+/// recorded change among its dependencies, back to the write that started
+/// it.
+class _WhyRan extends OrvoWidget {
+  const _WhyRan({required this.node});
+
+  final NodeData node;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final theme = Theme.of(context);
+    final chain = lastRunCause(node, ref.watch(events));
+    final title = node.kind == 'watcher' ? 'Why it rebuilt' : 'Why it ran last';
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        key: const Key('whyRan'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: theme.textTheme.labelLarge),
+          if (chain.isEmpty)
+            const Text('Record events, then change something in the app.')
+          else
+            for (final (i, e) in chain.indexed)
+              Text(
+                '${i == 0 ? '' : '→ '}${e.nodeLabel} ${e.summary}',
+                key: Key('why-$i'),
+              ),
+          if (chain.isNotEmpty)
+            Text('→ ${node.label}', style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
 class NodeDetails extends OrvoWidget {
   const NodeDetails({super.key});
 
@@ -403,7 +858,21 @@ class NodeDetails extends OrvoWidget {
       children: [
         Text(node.label, style: theme.textTheme.titleMedium),
         const SizedBox(height: 4),
-        Text('${node.kind} · ${node.state} · version ${node.version}'),
+        Text(
+          [
+            node.kind,
+            node.state,
+            if (node.kind != 'watcher' && node.kind != 'effect')
+              'version ${node.version}',
+            if (node.runs > 0)
+              switch (node.kind) {
+                'watcher' => 'built ${node.runs}×',
+                'effect' => 'ran ${node.runs}×',
+                _ => 'computed ${node.runs}×',
+              },
+          ].join(' · '),
+        ),
+        if (node.kind != 'source') _WhyRan(node: node),
         const SizedBox(height: 8),
         if (node.value != null) SelectableText('Value: ${node.value}'),
         if (node.value == '<redacted>')

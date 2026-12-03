@@ -131,6 +131,10 @@ class CatalogRow extends OrvoWidget {
 
 The page reads its products before it returns, so the rows find them loaded. A keyed `query` is kept for its cache time after nothing watches it, so the row's watch is served from the cache. A product that reloads anywhere, for example on its detail page, updates in the list too, and the list keeps its pages. orvo news builds its feed this way.
 
+## Changing a row before the server confirms it
+
+`ref.optimisticAll` changes a row of a loaded list together with the other places the item appears: `feed.change((page) => page.withItems(...))` replaces the rows and keeps the pages, the cursor and the loading state. A failure undoes it ([guide](09-query.md#several-places-at-once-optimisticall)).
+
 ## Testing
 
 An override replaces the first page only; the next pages still come from the definition's function. To fake a backend, override the service the function watches:

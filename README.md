@@ -210,6 +210,25 @@ class TodoTitle extends OrvoWidget {
 
 A `query` is an async definition that knows how old its data may be. Fresh data is never fetched again; stale data stays on screen and reloads when the screen comes back, when the app becomes visible, and when the device comes back online. Failures retry with backoff, and `ref.invalidate(todo)` after a write reloads what is on screen. It comes from `package:orvo/query.dart` ([guide](packages/orvo/doc/guide/09-query.md)).
 
+When one tap changes several places (the list, the item's detail, a counter), `ref.optimisticAll` shows them all at once and undoes them all together if the request fails:
+
+```dart
+/// The list, every cached todo with this id, and the counter change at
+/// once; a failure undoes all three.
+final markDoneEverywhere = action(
+  (ref, int id) => ref.optimisticAll([
+    todos.change(
+      (list) => [
+        for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+      ],
+    ),
+    todo.changeEach((t) => t.id == id ? Todo(t.id, t.title, done: true) : t),
+    doneCount.change((n) => n + 1),
+  ], () => ref.read(todoApi).complete(id)),
+  name: 'markDoneEverywhere',
+);
+```
+
 ### `paged`: a list that grows
 
 ```dart
@@ -352,6 +371,34 @@ class TodoTile extends OrvoWidget {
 
 An `OrvoScope` inside another one replaces definitions for the widgets below it. You do not list what belongs to the scope: orvo follows what each definition reads. `isSelected` and `author` read the row's todo, so each row computes its own; `todos` reads nothing a row overrides, so all rows share one request and one cache; `selectedId` is not overridden, so a row writes the app's. When a definition starts reading an override later (a branch flips, an `await` returns), it moves into the scope before the scope sees a wrong value. riverpod needs a hand-kept `dependencies` list on every provider in that chain for the same thing. With 1000 row scopes, keeping every row current through 100 selection changes took 17.5 ms in orvo and 558 ms with riverpod 3.5.0's scoped providers ([benchmark](packages/orvo/benchmark/RESULTS.md), [guide](packages/orvo/doc/guide/12-scopes.md)).
 
+### `history`: a fact you can take back
+
+```dart
+final title = state((ref) => '', name: 'title');
+final body = state((ref) => '', name: 'body');
+final editor = history([title, body], limit: 100);
+
+class EditorToolbar extends OrvoWidget {
+  const EditorToolbar({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => Row(
+    children: [
+      IconButton(
+        onPressed: ref.watch(editor.canUndo) ? () => ref.undo(editor) : null,
+        icon: const Icon(Icons.undo),
+      ),
+      IconButton(
+        onPressed: ref.watch(editor.canRedo) ? () => ref.redo(editor) : null,
+        icon: const Icon(Icons.redo),
+      ),
+    ],
+  );
+}
+```
+
+Changes made in the same event are one step; undo and redo are not steps; a new change drops the redo. It works on any `state`, several at once, from `package:orvo/history.dart` ([guide](packages/orvo/doc/guide/13-history.md)).
+
 ### `action`: a thing that happens
 
 ```dart
@@ -463,10 +510,10 @@ Every number comes from a benchmark in this repository, run with the same code a
   <img alt="Benchmark overview: orvo next to preact_signals, MobX and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-light.png" width="100%">
 </picture>
 
-- **Write + read against preact_signals**: diamond 1.34× faster, chain of 1000 level (0.96× its time); 3.9–5.2× faster than MobX, 34× faster than riverpod.
-- **Keyed data**: releasing 10k watched keys takes 4.11 ms, 48× less than riverpod; a chain of three async values that wait for each other updates 2.1× faster.
+- **Write + read against preact_signals**: diamond 1.24× faster, chain of 1000 level (1.00× its time); 3.1–4.1× faster than MobX, 28–30× faster than riverpod.
+- **Keyed data**: releasing 10k watched keys takes 3.83 ms, 47× less than riverpod; a chain of three async values that wait for each other updates 2.2× faster.
 
-<sub>Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-03. All tables, the method and how to reproduce them: [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark).</sub>
+<sub>Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-04. All tables, the method and how to reproduce them: [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark).</sub>
 
 bloc and provider need Flutter, so they are measured in a Flutter app: 1000 cells, each library written the way its docs model a list.
 
@@ -508,7 +555,15 @@ void main() {
 
 ## See it think
 
-In debug builds every `OrvoScope` appears in the **orvo** tab of Flutter DevTools: the live dependency graph, including which widgets watch what; each value; and a timeline where any event can be followed back to the write that caused it, even across an `await`. Values show only their type unless you ask for more, nodes marked `sensitive` are always redacted, and release builds contain none of it. [DevTools guide](packages/orvo/doc/guide/07-devtools.md).
+In debug builds every `OrvoScope` appears in the **orvo** tab of Flutter DevTools:
+
+- **Graph:** the live dependency graph, including which widgets watch what, and each value.
+- **Why it rebuilt:** select a widget and follow its last rebuild back to the write that caused it, even across an `await`.
+- **History:** every state write; click one to take the app back to that moment, then back to now.
+- **Queries:** every query and paged list, fresh or stale, when it will be released; invalidate, refetch, and inject a failure, a delay or a lost connection to see your error and loading screens without touching the server.
+- **Performance:** the most expensive computations and the most rebuilt widgets.
+
+Values show only their type unless you ask for more, nodes marked `sensitive` are always redacted, and release builds contain none of it. [DevTools guide](packages/orvo/doc/guide/07-devtools.md).
 
 ## Errors that teach
 
@@ -523,17 +578,18 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 5. [The app lifecycle](packages/orvo/doc/guide/05-lifecycle.md): saving on time, on every platform
 6. [Testing](packages/orvo/doc/guide/06-testing.md)
 7. [DevTools and debugging](packages/orvo/doc/guide/07-devtools.md)
-8. [Recipes](packages/orvo/doc/guide/08-recipes.md): search, settings, optimistic updates of local state, pull to refresh
+8. [Recipes](packages/orvo/doc/guide/08-recipes.md): search, settings, optimistic updates of local state, GoRouter, cancelling Dio and http requests, pull to refresh
 9. [Server data with `query`](packages/orvo/doc/guide/09-query.md): freshness, cache time, refetch on return and reconnect, retry, invalidation
 10. [Lists that grow with `paged`](packages/orvo/doc/guide/10-paged.md): pages, loading more, starting over, items that change on their own
 11. [Saved state with `persisted`](packages/orvo/doc/guide/11-persist.md): stores, codecs, versions and migrations, failures, and `restorable` after the OS killed the app
 12. [Scopes](packages/orvo/doc/guide/12-scopes.md): a value per list row, a preview with fake data, what a scope shares and what it computes
+13. [Undo and redo with `history`](packages/orvo/doc/guide/13-history.md)
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time. For AI coding agents, `dart run skills@ get` installs orvo's skills in your project.
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): time travel in DevTools. Each addition is optional and comes with its own design record.
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): `orvo_lint` with quick fixes. Each addition is optional and comes with its own design record.
 
 ## This repository
 

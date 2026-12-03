@@ -10,6 +10,26 @@ In debug builds, every `OrvoScope` appears in the **orvo** tab of Flutter DevToo
 
 Nothing is recorded until you press **Record events**, and release and profile builds contain none of this code.
 
+## Time travel
+
+The **History** tab lists every state write while recording: which state, its value before and after, when. Click one and the app goes back to the moment right after it: every recorded state takes the value it had then, and everything computed from them follows. **Back to now** returns to the latest state. A change made in the app while you are in the past drops the writes after it, as undo does in an editor ([ADR-0032](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0032-zamanda-gezinme-ve-history.md)).
+
+States are what travels; computed and async values are computed again from them. For undo and redo inside your app, see [History](13-history.md).
+
+## Queries
+
+The **Queries** tab shows every `query`, `paged` list and async value: loading, refreshing, data or error; fresh for how long, or stale; when a released key will be dropped; retries, optimistic changes, the current value. Per query: **Invalidate**, **Refetch**, and fault injection:
+
+- **Fail next:** the next load fails, so you see your error screen and your retry policy at work, without touching the server.
+- **Delay next 3 s:** the next result arrives late, so you see your loading and refreshing states.
+- **Simulate offline:** the app sees the connection drop; refetch on reconnect and offline queues react as on a device.
+
+Offline queues are listed with their pending calls, **Retry** and **Discard head** ([ADR-0033](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0033-query-inspector.md)).
+
+## Why did this rebuild?
+
+Select a widget, effect or derived value in the graph: **Why it rebuilt** follows its latest change back to the write that started it (`count written: 21 → doubled changed to 42 → label changed → CounterText`). The **Performance** tab lists the most expensive computations and effects of the recording (runs, total, average and slowest time) and the most rebuilt widgets; a click selects it in the graph ([ADR-0035](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0035-neden-yeniden-cizildi-ve-performans.md)).
+
 ```dart
 void runDebuggable(Widget app) => runApp(
   OrvoScope(
@@ -61,7 +81,7 @@ Pass it as `OrvoScope(observer: PrintWrites())`. `container.inspect()` returns a
 | OV007 | `MissingScopeError` | a widget needs an `OrvoScope` above it |
 | OV008 | `ActionCancelled` | an action did not run (dropped, superseded, debounced, disposed) |
 | OV009 | `ActionDuringComputeError` | an action was run inside a computation |
-| OV010 | `NestedScopeError` | an `OrvoScope` inside another one |
+| OV010 | `NestedScopeError` | a nested `OrvoScope` set a root-only option |
 
 Each has a page with the cause and the fix: [error reference](https://github.com/abdullahtas0/orvo/blob/main/docs/errors.md).
 

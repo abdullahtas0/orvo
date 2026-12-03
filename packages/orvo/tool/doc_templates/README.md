@@ -90,6 +90,10 @@ Each key is its own node. The page for story 2 never shows story 1 while it load
 
 A `query` is an async definition that knows how old its data may be. Fresh data is never fetched again; stale data stays on screen and reloads when the screen comes back, when the app becomes visible, and when the device comes back online. Failures retry with backoff, and `ref.invalidate(todo)` after a write reloads what is on screen. It comes from `package:orvo/query.dart` ([guide](doc/guide/09-query.md)).
 
+When one tap changes several places (the list, the item's detail, a counter), `ref.optimisticAll` shows them all at once and undoes them all together if the request fails:
+
+{{query_optimistic_all}}
+
 ### `paged`: a list that grows
 
 {{paged_basic}}
@@ -107,6 +111,12 @@ A `persisted` state is saved after it changes and restored when the app starts. 
 {{scope_row}}
 
 An `OrvoScope` inside another one replaces definitions for the widgets below it. You do not list what belongs to the scope: orvo follows what each definition reads. `isSelected` and `author` read the row's todo, so each row computes its own; `todos` reads nothing a row overrides, so all rows share one request and one cache; `selectedId` is not overridden, so a row writes the app's. When a definition starts reading an override later (a branch flips, an `await` returns), it moves into the scope before the scope sees a wrong value. riverpod needs a hand-kept `dependencies` list on every provider in that chain for the same thing. With 1000 row scopes, keeping every row current through 100 selection changes took 17.5 ms in orvo and 558 ms with riverpod 3.5.0's scoped providers ([benchmark](benchmark/RESULTS.md), [guide](doc/guide/12-scopes.md)).
+
+### `history`: a fact you can take back
+
+{{history_editor}}
+
+Changes made in the same event are one step; undo and redo are not steps; a new change drops the redo. It works on any `state`, several at once, from `package:orvo/history.dart` ([guide](doc/guide/13-history.md)).
 
 ### `action`: a thing that happens
 
@@ -183,7 +193,15 @@ Every pull request runs the benchmarks again, and CI fails if orvo falls far beh
 
 ## See it think
 
-In debug builds every `OrvoScope` appears in the **orvo** tab of Flutter DevTools: the live dependency graph, including which widgets watch what; each value; and a timeline where any event can be followed back to the write that caused it, even across an `await`. Values show only their type unless you ask for more, nodes marked `sensitive` are always redacted, and release builds contain none of it. [DevTools guide](doc/guide/07-devtools.md).
+In debug builds every `OrvoScope` appears in the **orvo** tab of Flutter DevTools:
+
+- **Graph:** the live dependency graph, including which widgets watch what, and each value.
+- **Why it rebuilt:** select a widget and follow its last rebuild back to the write that caused it, even across an `await`.
+- **History:** every state write; click one to take the app back to that moment, then back to now.
+- **Queries:** every query and paged list, fresh or stale, when it will be released; invalidate, refetch, and inject a failure, a delay or a lost connection to see your error and loading screens without touching the server.
+- **Performance:** the most expensive computations and the most rebuilt widgets.
+
+Values show only their type unless you ask for more, nodes marked `sensitive` are always redacted, and release builds contain none of it. [DevTools guide](doc/guide/07-devtools.md).
 
 ## Errors that teach
 
@@ -198,17 +216,18 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 5. [The app lifecycle](doc/guide/05-lifecycle.md): saving on time, on every platform
 6. [Testing](doc/guide/06-testing.md)
 7. [DevTools and debugging](doc/guide/07-devtools.md)
-8. [Recipes](doc/guide/08-recipes.md): search, settings, optimistic updates of local state, pull to refresh
+8. [Recipes](doc/guide/08-recipes.md): search, settings, optimistic updates of local state, GoRouter, cancelling Dio and http requests, pull to refresh
 9. [Server data with `query`](doc/guide/09-query.md): freshness, cache time, refetch on return and reconnect, retry, invalidation
 10. [Lists that grow with `paged`](doc/guide/10-paged.md): pages, loading more, starting over, items that change on their own
 11. [Saved state with `persisted`](doc/guide/11-persist.md): stores, codecs, versions and migrations, failures, and `restorable` after the OS killed the app
 12. [Scopes](doc/guide/12-scopes.md): a value per list row, a preview with fake data, what a scope shares and what it computes
+13. [Undo and redo with `history`](doc/guide/13-history.md)
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time. For AI coding agents, `dart run skills@ get` installs orvo's skills in your project.
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): time travel in DevTools. Each addition is optional and comes with its own design record.
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): `orvo_lint` with quick fixes. Each addition is optional and comes with its own design record.
 
 ## Contributing
 

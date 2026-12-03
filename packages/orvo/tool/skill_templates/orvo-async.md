@@ -32,3 +32,5 @@ A user loaded by id, shown with every state handled:
 Data per key; each story has its own node:
 
 {{keyed}}
+- One tap changing several server values (list, detail, counter): `ref.optimisticAll([todos.change(...), todo.changeEach(...), count.change(...)], () => api.call())` from `package:orvo/query.dart`; all are undone together on failure. Rows of a `paged` list: `page.withItems(...)`.
+- Dio: `ref.cancelSignal.onCancel(token.cancel)`; package:http: `abortTrigger: ref.cancelSignal.whenCancelled`.

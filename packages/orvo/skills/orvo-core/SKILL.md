@@ -50,3 +50,5 @@ class CounterPage extends OrvoWidget {
   }
 }
 ```
+- Undo/redo: `history([title, body])` from `package:orvo/history.dart`; `ref.watch(h.canUndo)`, `ref.undo(h)`, `ref.redo(h)`. Do not hand-roll undo stacks.
+- A definition as a Flutter `Listenable` (GoRouter `refreshListenable`, `ValueListenableBuilder`): `ref.listenable(def)`. Do not write a `ChangeNotifier` wrapper.

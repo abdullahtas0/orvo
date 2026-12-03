@@ -25,6 +25,12 @@ void main() {
       jsonEncode({'count': container.read(count)}),
     );
   });
+  registerExtension(
+    'ext.orvoTest.read',
+    (_, _) async => ServiceExtensionResponse.result(
+      jsonEncode({'count': container.read(count)}),
+    ),
+  );
   // An open port keeps the isolate alive until the test kills the process.
   ReceivePort();
   // The test waits for this line on stdout.

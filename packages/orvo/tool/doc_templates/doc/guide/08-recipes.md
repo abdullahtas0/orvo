@@ -24,6 +24,22 @@ The count changes at once; if the request fails, it goes back and the error land
 
 This is for local state. For server data loaded with `query`, use `ref.optimistic`: it keeps the change as a layer on top of the server's data, so a failure undoes only its own change, and the old value does not flash back after success ([guide](09-query.md#showing-a-write-before-the-server-confirms-it-optimistic)).
 
+## Routing with GoRouter
+
+{{router_auth}}
+
+`ref.listenable(def)` turns any definition into a `ValueListenable`, which GoRouter's `refreshListenable` (and `ValueListenableBuilder`, `AnimatedBuilder`) takes. `redirect` reads the session without a `BuildContext`. Signing out clears the session; queries that read it reload by themselves, and `invalidate` drops what was cached for the old user ([ADR-0036](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0036-listenable-ve-entegrasyonlar.md)).
+
+## Cancelling Dio and http requests
+
+When a query is replaced or nothing watches it any more, its `cancelSignal` fires. Hand it to your HTTP client:
+
+{{cancel_dio}}
+
+{{cancel_http}}
+
+No adapter package needed: `onCancel` and `whenCancelled` are all it takes.
+
 ## Pull to refresh
 
 `RefreshIndicator` wants a `Future` that ends when the refresh is done. Refresh, then await the definition's future, as in the async guide's `ProfileScreen` ([Async data](02-async.md#3-refreshing-and-waiting-for-it)). On desktop and the web, add a refresh button too: a mouse does not drag scroll views by default, so pull to refresh is touch-only.
