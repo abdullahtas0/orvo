@@ -2688,6 +2688,93 @@ Future<R> optimisticOf<T, R>(
   );
 }
 
+/// Applies every change of [changes] until [request] settles, as one
+/// transaction (ADR-0034): the layers go on together, are undone together
+/// if [request] fails, and settle together if it succeeds.
+@internal
+Future<R> optimisticAllOf<R>(
+  OrvoContainer container,
+  List<OptimisticChange<Object?>> changes,
+  Future<R> Function() request,
+) {
+  final layers = <(_AsyncRunner<Object?>, _Layer)>[];
+  container.batch(() {
+    for (final change in changes) {
+      for (final runner in change._runners(container)) {
+        layers.add((runner, runner.addLayer(change.update)));
+      }
+    }
+  });
+  return Future<R>.sync(request).then(
+    (result) {
+      container.batch(() {
+        for (final (runner, layer) in layers) {
+          runner.settleLayer(layer);
+        }
+      });
+      return result;
+    },
+    onError: (Object error, StackTrace stackTrace) {
+      container.batch(() {
+        for (final (runner, layer) in layers) {
+          runner.removeLayer(layer);
+        }
+      });
+      Error.throwWithStackTrace(error, stackTrace);
+    },
+  );
+}
+
+/// One change of an optimistic transaction (ADR-0034): to an async
+/// definition, or to every member of a family that has a node. Made with
+/// `def.change(update)` or `family.changeEach(update)` from
+/// `package:orvo/query.dart`.
+final class OptimisticChange<T> {
+  /// A change to [def].
+  OptimisticChange.of(AsyncDerivedDef<T> this.def, T Function(T current) apply)
+    : family = null,
+      update = ((current) => apply(current as T));
+
+  /// A change to every member of [family] that exists when the transaction
+  /// starts.
+  OptimisticChange.each(
+    Family<Object?, AsyncDerivedDef<T>> this.family,
+    T Function(T current) apply,
+  ) : def = null,
+      update = ((current) => apply(current as T));
+
+  /// The definition changed, or null for a family change.
+  final AsyncDerivedDef<T>? def;
+
+  /// The family changed, or null.
+  final Family<Object?, AsyncDerivedDef<T>>? family;
+
+  /// The change, untyped.
+  @internal
+  final Object? Function(Object? current) update;
+
+  Iterable<_AsyncRunner<Object?>> _runners(OrvoContainer container) {
+    final def = this.def;
+    if (def != null) return [container._runnerFor(def)!];
+    // Members with a node, in this container's view: its own and its
+    // ancestors' (shared members live in the ancestor).
+    final runners = <_AsyncRunner<Object?>>{};
+    for (OrvoContainer? c = container; c != null; c = c._parent) {
+      for (final entry in List.of(c._members.entries)) {
+        final value = entry.value;
+        if (!identical(entry.key.family, family) ||
+            value is! AsyncDerivedDef<Object?> ||
+            !c._nodes.containsKey(value)) {
+          continue;
+        }
+        final runner = container._runnerFor(value);
+        if (runner != null) runners.add(runner);
+      }
+    }
+    return runners;
+  }
+}
+
 /// Nothing was stored under the key.
 const Object _absent = Object();
 
