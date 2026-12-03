@@ -1,0 +1,92 @@
+# Daily: notices a new stable Flutter release, runs every check of the
+# repository on it, and opens a pull request that records the version
+# (.github/flutter-stable.txt and the environment line in CLAUDE.md) with
+# the result. CI on pull requests already uses the latest stable, so the
+# record is what changes; a failing check marks the pull request as
+# needing work instead.
+name: flutter release
+
+on:
+  schedule:
+    - cron: "30 6 * * *" # daily, 06:30 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Latest stable release
+        id: latest
+        run: |
+          json=$(curl -fsSL https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json)
+          hash=$(echo "$json" | jq -r .current_release.stable)
+          flutter=$(echo "$json" | jq -r --arg h "$hash" '.releases[] | select(.hash == $h) | .version')
+          dart=$(echo "$json" | jq -r --arg h "$hash" '.releases[] | select(.hash == $h) | .dart_sdk_version')
+          recorded=$(cat .github/flutter-stable.txt)
+          echo "flutter=$flutter" >> "$GITHUB_OUTPUT"
+          echo "dart=$dart" >> "$GITHUB_OUTPUT"
+          if [ "$flutter" = "$recorded" ]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "Flutter $flutter is recorded already."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "New stable: Flutter $flutter (recorded: $recorded)."
+          fi
+      - name: Already proposed
+        id: open
+        if: steps.latest.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="flutter-${{ steps.latest.outputs.flutter }}"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: subosito/flutter-action@v2
+        if: steps.latest.outputs.new == 'true' && steps.open.outputs.exists == 'false'
+        with:
+          flutter-version: ${{ steps.latest.outputs.flutter }}
+          channel: stable
+          cache: true
+      - name: Checks on the new release
+        id: checks
+        if: steps.latest.outputs.new == 'true' && steps.open.outputs.exists == 'false'
+        continue-on-error: true
+        run: .github/scripts/compat_check.sh
+      - name: Open a pull request
+        if: steps.latest.outputs.new == 'true' && steps.open.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLUTTER: ${{ steps.latest.outputs.flutter }}
+          DART: ${{ steps.latest.outputs.dart }}
+          BRANCH: ${{ steps.open.outputs.branch }}
+          OUTCOME: ${{ steps.checks.outcome }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          echo "$FLUTTER" > .github/flutter-stable.txt
+          sed -i -E "s/^- Güncel stabil Flutter: .*/- Güncel stabil Flutter: $FLUTTER, Dart $DART./" CLAUDE.md
+          git commit -am "Flutter $FLUTTER (Dart $DART)"
+          git push origin "$BRANCH"
+          if [ "$OUTCOME" = "success" ]; then
+            result="Every check passed on Flutter $FLUTTER: analysis, the VM, Chrome (dart2js and Wasm) and benchmark tests, and the Wasm web build."
+          else
+            result="**Some checks failed on Flutter $FLUTTER.** See the run before merging; orvo may need a change."
+          fi
+          gh pr create --base main --head "$BRANCH" \
+            --title "Flutter $FLUTTER (Dart $DART) is out" \
+            --body "$result
+
+          Run: $RUN
+
+          This records the version in \`.github/flutter-stable.txt\` and CLAUDE.md. CI on pull requests already uses the latest stable Flutter."

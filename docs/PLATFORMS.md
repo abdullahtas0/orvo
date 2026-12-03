@@ -136,6 +136,12 @@ Paket bir depolama motoru dayatmaz. `persist.dart` bir arayüz ve codec tanımla
 
 Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı.
 
+**Flutter ve Dart sürümleri:**
+- PR'lar ve gecelik e2e her zaman en son stabil Flutter'la koşar.
+- `compat.yml` her pazartesi tüm repoyu stable ve beta kanallarında dener (`.github/scripts/compat_check.sh`: analiz, VM, Chrome dart2js ve Wasm testleri, benchmark testleri, Wasm web derlemesi). Zamanlanmış bir çalışma başarısız olursa `compat` etiketli bir issue açılır ya da mevcut olana yorum eklenir.
+- `flutter-release.yml` her gün yeni bir stabil sürüm olup olmadığına bakar. Varsa aynı kontrolleri onunla koşar ve sürümü `.github/flutter-stable.txt` ile CLAUDE.md'ye yazan, sonucu gövdesinde taşıyan bir PR açar.
+- `dependabot.yml` GitHub Actions ve pub bağımlılıklarını haftalık, gruplanmış PR'larla günceller. Benchmark'lardaki rakip paketler ayrı bir grupta.
+
 **Her PR'da:**
 
 | Hedef | Komut | Kapsam |

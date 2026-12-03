@@ -1,0 +1,47 @@
+# Weekly: the whole repository against Flutter's stable and beta channels,
+# so a change in the next Flutter release is found before it ships. A
+# failure opens (or updates) an issue labelled `compat`.
+name: compat
+
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Mondays, 05:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: ${{ matrix.channel }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, beta]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ matrix.channel }}
+          cache: true
+      - name: Checks
+        run: .github/scripts/compat_check.sh
+      - name: Report a failure
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          version=$(flutter --version --machine | jq -r .frameworkVersion)
+          title="Compatibility: fails on Flutter $CHANNEL ($version)"
+          gh label create compat --color FBCA04 --description "Flutter/Dart compatibility" 2>/dev/null || true
+          existing=$(gh issue list --label compat --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          body="The weekly compatibility run failed on Flutter $CHANNEL $version: $RUN"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --label compat --body "$body"
+          fi

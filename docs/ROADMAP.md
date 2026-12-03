@@ -18,7 +18,13 @@ Details: [CHANGELOG](../packages/orvo/CHANGELOG.md).
 ## Next
 
 - **`orvo_lint`:** a separate analyzer plugin with quick fixes: turn a `StatelessWidget` into an `OrvoWidget`, pass a missing `cancelSignal`, flag `watch` in callbacks and definitions created in `build`.
-- **Compatibility tracking:** a weekly run against Flutter's stable and beta channels, so a new Flutter release finds orvo ready.
+
+## Staying current with Flutter and Dart
+
+- Every pull request runs on the latest stable Flutter.
+- Every week the whole repository runs on Flutter's stable and beta channels; a failure on beta shows a change in the next release before it ships.
+- When a new stable Flutter is released, every check runs on it the same day and a pull request records the version.
+- Dependencies, including the rival packages the benchmarks measure, are updated weekly.
 
 ## Not planned in 1.x
 

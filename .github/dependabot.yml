@@ -1,0 +1,44 @@
+# Weekly pull requests for GitHub Actions and for Dart dependencies,
+# including the rival packages the benchmarks measure, so comparisons stay
+# against their current versions. Updates are grouped to keep the noise
+# down.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pub
+    directories:
+      - /
+      - /packages/orvo
+      - /packages/orvo/example
+      - /packages/orvo_benchmarks
+      - /packages/orvo_flutter_benchmarks
+      - /packages/orvo_devtools_extension
+      - /apps/orvo_news
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      rivals:
+        patterns:
+          - riverpod
+          - flutter_riverpod
+          - bloc
+          - flutter_bloc
+          - hydrated_bloc
+          - bloc_concurrency
+          - provider
+          - mobx
+          - flutter_mobx
+          - preact_signals
+          - signals*
+          - alien_signals
+      dependencies:
+        patterns: ["*"]
