@@ -350,7 +350,7 @@ class TodoTile extends OrvoWidget {
 }
 ```
 
-An `OrvoScope` inside another one replaces definitions for the widgets below it. You do not list what belongs to the scope: orvo follows what each definition reads. `isSelected` and `author` read the row's todo, so each row computes its own; `todos` reads nothing a row overrides, so all rows share one request and one cache; `selectedId` is not overridden, so a row writes the app's. When a definition starts reading an override later (a branch flips, an `await` returns), it moves into the scope before the scope sees a wrong value. riverpod needs a hand-kept `dependencies` list on every provider in that chain for the same thing ([guide](doc/guide/12-scopes.md)).
+An `OrvoScope` inside another one replaces definitions for the widgets below it. You do not list what belongs to the scope: orvo follows what each definition reads. `isSelected` and `author` read the row's todo, so each row computes its own; `todos` reads nothing a row overrides, so all rows share one request and one cache; `selectedId` is not overridden, so a row writes the app's. When a definition starts reading an override later (a branch flips, an `await` returns), it moves into the scope before the scope sees a wrong value. riverpod needs a hand-kept `dependencies` list on every provider in that chain for the same thing. With 1000 row scopes, keeping every row current through 100 selection changes took 17.5 ms in orvo and 558 ms with riverpod 3.5.0's scoped providers ([benchmark](benchmark/RESULTS.md), [guide](doc/guide/12-scopes.md)).
 
 ### `action`: a thing that happens
 
@@ -463,8 +463,8 @@ Every number comes from a benchmark in this repository, run with the same code a
   <img alt="Benchmark overview: orvo next to preact_signals, MobX and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-light.png" width="100%">
 </picture>
 
-- **Write + read against preact_signals**: diamond 1.37× faster, chain of 1000 level (1.02× its time); 3.2–3.8× faster than MobX, 24–31× faster than riverpod.
-- **Keyed data**: releasing 10k watched keys takes 3.12 ms, 51× less than riverpod; a chain of three async values that wait for each other updates 2.1× faster.
+- **Write + read against preact_signals**: diamond 1.34× faster, chain of 1000 level (0.96× its time); 3.9–5.2× faster than MobX, 34× faster than riverpod.
+- **Keyed data**: releasing 10k watched keys takes 4.11 ms, 48× less than riverpod; a chain of three async values that wait for each other updates 2.1× faster.
 
 <sub>Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-03. All tables, the method and how to reproduce them: [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark).</sub>
 

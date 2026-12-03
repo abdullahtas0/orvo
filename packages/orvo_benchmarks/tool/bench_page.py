@@ -197,7 +197,8 @@ def page(compare, keyed, memory, date, machine):
         # Low to high over the two workloads.
         a, b = sorted([ratio(med(c, dia, lib), med(c, dia, o)),
                        ratio(med(c, chain, lib), med(c, chain, o))])
-        return f'{a:.{digits}f}–{b:.{digits}f}'
+        low, high = f'{a:.{digits}f}', f'{b:.{digits}f}'
+        return low if low == high else f'{low}–{high}'
 
     def versus(r, what):
         # Worded from the measured ratio, never fixed text: "level" only
