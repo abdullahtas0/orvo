@@ -182,7 +182,7 @@ Hepsi sahte saat (`FakeClock`) ve `simulateLifecycle` ile property testine uygun
 
 ## 1.4: alt ağaç scope'ları ([ADR-0005](adr/0005-hiyerarsik-scope-ve-ref.md))
 
-**Durum (03.12.2026): uygulandı, yayın bekliyor.** Kesin tasarım [ADR-0031](adr/0031-alt-agac-scope.md)'de: bildirim yok, scope hangi tanımı hesaplayacağını bağımlılıkları izleyerek kendisi buluyor.
+**Durum: 1.4.0 olarak yayınlandı (03.12.2026).** Kesin tasarım [ADR-0031](adr/0031-alt-agac-scope.md)'de: bildirim yok, scope hangi tanımı hesaplayacağını bağımlılıkları izleyerek kendisi buluyor.
 - **Kapı:**
   - INV-48 ve INV-49 yazıldı. 31 senaryo testi, 7 widget testi, örnek kod için 3 test ve iki property testi var. Property testlerinin oracle'ı her scope için bağımsız bir container.
     - Senkron property testi: dinamik bağımlılıklar, hatalar, bir family, üç seviyeye kadar scope'lar, dinleyiciler, override güncelleme, scope kaldırma.
