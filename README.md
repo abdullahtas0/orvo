@@ -403,8 +403,8 @@ Every number comes from a benchmark in this repository, run with the same code a
   <img alt="Benchmark overview: orvo next to preact_signals, MobX and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-light.png" width="100%">
 </picture>
 
-- **Write + read against preact_signals**: diamond 1.35× faster, chain of 1000 level (0.97× its time); 3.4–3.8× faster than MobX, 26–32× faster than riverpod.
-- **Keyed data**: releasing 10k watched keys takes 3.54 ms, 46× less than riverpod; a chain of three async values that wait for each other updates 2.1× faster.
+- **Write + read against preact_signals**: diamond 1.37× faster, chain of 1000 level (1.02× its time); 3.2–3.8× faster than MobX, 24–31× faster than riverpod.
+- **Keyed data**: releasing 10k watched keys takes 3.12 ms, 51× less than riverpod; a chain of three async values that wait for each other updates 2.1× faster.
 
 <sub>Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-03. All tables, the method and how to reproduce them: [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark).</sub>
 
@@ -472,7 +472,7 @@ Coming from provider, riverpod or bloc? The [migration guide](https://github.com
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable`. Not yet in orvo: scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`. Not yet in orvo: scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
 
 ## This repository
 
