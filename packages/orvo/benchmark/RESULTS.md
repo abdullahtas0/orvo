@@ -660,3 +660,19 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 **Chain of 1000:**
 - It reads as level with preact_signals (0.97×), and the README summary says so.
 - Both spreads are wide (±26%, ±53%). Round 7 measured 118.9 ms, so the chain is between 1.0's 105 ms and round 7's number, not clearly better.
+
+## Round 12 (2026-12-03): the 1.3.0 release measurement
+
+`tool/ci_bench.dart` on the release commit. It feeds the README chart and the benchmark page.
+
+**Environment:** Apple M1, macOS 27.0.1, Dart 3.14.0, AOT, median of 7 rounds, load average 1.8 (quiet, no emulator).
+
+**Results** (1.3.0 does not change the core; round 11 in brackets):
+- diamond 42.2 ms (42.9)
+- chain of 1000 108.5 ms (105.8)
+- creating 20k nodes 1153 µs (1124)
+- memory 373 bytes per node (375)
+- releasing 10k keys 3.1 ms (3.5)
+- async chain of 3 5.4 ms (5.5)
+
+**Against the others:** diamond 1.37× faster than preact_signals, 3.8× faster than MobX, 31× faster than riverpod. The chain of 1000 is level with preact_signals (1.02×, spreads ±14–15%).
