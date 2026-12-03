@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-03",
+  "machine": "Apple M1, macOS, profile mode",
+  "cells": 1000,
+  "results": {
+    "burst": {
+      "orvo": {
+        "writes_ms": 0.051,
+        "build_ms": 6.357,
+        "total_ms": 6.404,
+        "runs": 3
+      },
+      "riverpod": {
+        "writes_ms": 0.287,
+        "build_ms": 7.181,
+        "total_ms": 7.469,
+        "runs": 3
+      },
+      "bloc": {
+        "writes_ms": 6.182,
+        "build_ms": 8.135,
+        "total_ms": 14.328,
+        "runs": 3
+      },
+      "provider": {
+        "writes_ms": 0.027,
+        "build_ms": 7.764,
+        "total_ms": 7.791,
+        "runs": 3
+      },
+      "signals": {
+        "writes_ms": 0.064,
+        "build_ms": 6.653,
+        "total_ms": 6.718,
+        "runs": 3
+      }
+    },
+    "all": {
+      "orvo": {
+        "writes_ms": 0.314,
+        "build_ms": 31.898,
+        "total_ms": 32.226,
+        "runs": 3
+      },
+      "riverpod": {
+        "writes_ms": 2.094,
+        "build_ms": 35.262,
+        "total_ms": 37.404,
+        "runs": 3
+      },
+      "bloc": {
+        "writes_ms": 0.516,
+        "build_ms": 34.071,
+        "total_ms": 34.695,
+        "runs": 3
+      },
+      "provider": {
+        "writes_ms": 0.052,
+        "build_ms": 33.004,
+        "total_ms": 33.056,
+        "runs": 3
+      },
+      "signals": {
+        "writes_ms": 0.338,
+        "build_ms": 32.247,
+        "total_ms": 32.588,
+        "runs": 3
+      }
+    },
+    "one": {
+      "orvo": {
+        "writes_ms": 0.025,
+        "build_ms": 4.251,
+        "total_ms": 4.276,
+        "runs": 3
+      },
+      "riverpod": {
+        "writes_ms": 0.034,
+        "build_ms": 4.156,
+        "total_ms": 4.19,
+        "runs": 3
+      },
+      "bloc": {
+        "writes_ms": 0.686,
+        "build_ms": 4.113,
+        "total_ms": 4.818,
+        "runs": 3
+      },
+      "provider": {
+        "writes_ms": 0.02,
+        "build_ms": 4.569,
+        "total_ms": 4.589,
+        "runs": 3
+      },
+      "signals": {
+        "writes_ms": 0.023,
+        "build_ms": 4.188,
+        "total_ms": 4.21,
+        "runs": 3
+      }
+    }
+  }
+}
