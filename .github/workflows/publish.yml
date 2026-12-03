@@ -1,5 +1,5 @@
 # Publishes packages/orvo to pub.dev when a vX.Y.Z tag is pushed
-# (docs/RELEASE.md). Works only after the package exists on pub.dev and its
+# (the release steps). Works only after the package exists on pub.dev and its
 # owner has enabled automated publishing from this repository with the tag
 # pattern v{{version}}; the first version is published by hand.
 name: publish

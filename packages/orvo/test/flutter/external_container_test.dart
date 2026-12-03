@@ -1,6 +1,6 @@
 // A container created by the app and passed to OrvoScope.withContainer,
 // using only the public library (found while dogfooding: the scheduler the
-// docs asked for was not exported, docs/dogfood.md D1).
+// docs asked for was not exported).
 @Tags(['flutter'])
 library;
 

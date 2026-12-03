@@ -7,7 +7,7 @@
 ## Bağlam
 **Problem.** Android ve iOS arka plandaki uygulamayı bellek için öldürür, kullanıcı dönünce yeniden başlatır. Kullanıcı kaldığı yeri bekler: açık sekme, seçili öğe, yazdığı arama.
 
-**Rakipler** ([research/gap-matrix.md](../research/gap-matrix.md)): Beş rakibin hiçbiri desteklemiyor.
+**Rakipler:** Beş rakibin hiçbiri desteklemiyor.
 - riverpod'un bakıcısı reddetti (#1313).
 - provider'da #564 2020'den beri açık.
 - hydrated_bloc disk kalıcılığı, restoration değil (#2087).
@@ -57,7 +57,7 @@ Kullanıcı uygulamayı kendisi kapatırsa restoration verisi atılır (Flutter'
 - Saklı değer okunamazsa ADR-0028'in kuralı geçerli: `initial`, `PersistError`, veri ezilmez.
 
 ## Reddedilen seçenekler
-- **`state(..., restorable: codec)`:** plan-1x böyle önermişti. Codec'i ana kütüphaneye taşır, sürüm ve migrasyon seçeneklerini `state`'e ekler. `persisted` ile aynı şekilde ayrı bir tanım daha tutarlı.
+- **`state(..., restorable: codec)`:** Codec'i ana kütüphaneye taşır, sürüm ve migrasyon seçeneklerini `state`'e ekler. `persisted` ile aynı şekilde ayrı bir tanım daha tutarlı.
 - **`RestorationMixin` ile bir widget:** restoration'ı bir widget'ın `State`'ine bağlar. orvo'nun state'i widget'tan bağımsız; bucket widget'sız kullanılabiliyor.
 - **Restoration verisini persist deposuna da yazmak:** kullanıcı uygulamayı kendisi kapattığında kaldığı yer geri gelmemeli. İki mekanizma ayrı kalmalı.
 

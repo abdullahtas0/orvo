@@ -21,7 +21,7 @@ Hedef: kullanıcı uygulamayı arka plana attığında ve tekrar açtığında h
 - Restoration 1.3 hedefi ve yalnızca Android/iOS özelliği. Ama çekirdek şimdiden node durumunun serileştirilebileceği bir kanca bırakır. Restoration verisi için bütçe: Android'de 50 KB'ın altı.
 
 ## Kanıt
-- Rakipler: [gap-matrix](../research/gap-matrix.md). Hiçbiri arka planda duraklatma ve dönüşte tazeleme yapmıyor; hiçbiri restoration desteklemiyor.
+- Rakipler: hiçbiri arka planda duraklatma ve dönüşte tazeleme yapmıyor; hiçbiri restoration desteklemiyor.
 - Platform davranışları: [PLATFORMS.md](../PLATFORMS.md) (Flutter 3.50 SDK kaynağından).
 
 ## Açık sorular

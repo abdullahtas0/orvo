@@ -47,7 +47,7 @@ void main() {
   });
 
   testWidgets('bookmarking one story rebuilds only its rows (one node per '
-      'story, ADR-0021; it was every built row, docs/dogfood.md D3)', (
+      'story, ADR-0021; it was every built row)', (
     tester,
   ) async {
     await pumpApp(tester);

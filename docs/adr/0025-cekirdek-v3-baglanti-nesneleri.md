@@ -15,7 +15,7 @@ ADR-0024 ile her türetilmiş node bağımlılıklarına bağlı kaldı. Bunun m
 - Bir bağımlıdan çıkmak listede arama ve kaydırma demekti.
 - Her listenin kendi ayırma ve büyüme maliyeti vardı.
 
-**Rakip durumu.** 03.12.2026'da kullanıcı kararı: orvo'nun rakipleri riverpod, bloc, mobx ve provider. Önceki hedef alien_signals'ı geçmekti (plan-1x); bu hedef kaldırıldı. Bu değişiklik o hedef için başladı. Gerekçesi bellek ve zincir gerilemeleri olduğu için hedef değişikliğinden bağımsız olarak geçerli.
+**Rakipler:** riverpod, bloc, mobx ve provider. Bu değişikliğin gerekçesi bellek ve zincir gerilemeleri.
 
 ## Karar
 1. **Her bağımlılık ilişkisi tek bir `_Link` nesnesidir.** Bir bağlantı:

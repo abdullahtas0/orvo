@@ -1,5 +1,5 @@
 // The schedulers OrvoContainer accepts are reachable from the pure Dart
-// library (docs/dogfood.md D1).
+// library.
 import 'package:orvo/core.dart';
 import 'package:test/test.dart';
 

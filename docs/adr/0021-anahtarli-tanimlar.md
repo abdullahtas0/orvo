@@ -3,7 +3,7 @@
 - Tarih: 2026-12-02
 
 ## Bağlam
-Dogfood bulguları D3 ve D4 ([dogfood.md](../dogfood.md)):
+orvo news'te çıkan iki ihtiyaç:
 - Hikâye sayfası, yanıtlar ve satır başına "yer imli mi?" bilgisi id'ye bağlı durumlar. orvo'da bir tanım tek bir node.
 - Uygulama, açık olan hikâye için tek bir node kullanmak zorunda kaldı. Bu node yüklenirken önceki veriyi koruduğu için (INV-30) B hikâyesinin sayfasında A'nın yorumları göründü.
 - Satırlar bütün yer imi kümesini izlediği için tek bir yer imi 10 satırı yeniden çizdi; doğru sayı 2.
@@ -53,4 +53,4 @@ Riverpod'da karşılığı `family` (`riverpod@3.5.0:lib/src/providers/future_pr
   - dispose'da timer iptal edilmiyor;
   - `read` işareti konmuyor.
 - **Benchmark:** karşılaştırma benchmark'ında fark, çalışmalar arasındaki oynamanın içinde kalıyor.
-- **Dogfood:** `apps/orvo_news` `family` ile yeniden yazıldı ([dogfood.md](../dogfood.md), D3 ve D4).
+- **Dogfood:** `apps/orvo_news` `family` ile yeniden yazıldı.

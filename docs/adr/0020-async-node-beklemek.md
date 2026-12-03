@@ -3,7 +3,7 @@
 - Tarih: 2026-12-02
 
 ## Bağlam
-Dogfood bulgusu D2 ([dogfood.md](../dogfood.md)): iki aşamalı yükleme (önce id listesi, sonra öğeler) iki `asyncDerived` ile yazılamıyordu. `ref.watch(feedIds)` bir `AsyncValue` döndürüyor ve verinin gelmesini beklemenin yolu yoktu. Uygulama iki adımı tek node'da birleştirip elle bir Future önbelleği yazmak zorunda kaldı. Önbellek elle temizleniyordu, paylaşılan istekler iptal edilemiyordu ve id listesi DevTools'ta ayrı bir node olarak görünmüyordu.
+orvo news'te çıkan bir ihtiyaç: iki aşamalı yükleme (önce id listesi, sonra öğeler) iki `asyncDerived` ile yazılamıyordu. `ref.watch(feedIds)` bir `AsyncValue` döndürüyor ve verinin gelmesini beklemenin yolu yoktu. Uygulama iki adımı tek node'da birleştirip elle bir Future önbelleği yazmak zorunda kaldı. Önbellek elle temizleniyordu, paylaşılan istekler iptal edilemiyordu ve id listesi DevTools'ta ayrı bir node olarak görünmüyordu.
 
 Aynı eksik widget tarafında da çıktı. `RefreshIndicator.onRefresh` yenilemenin bitmesini beklemek için `container.listen` ile elle bir `Completer` kurmak zorunda kaldı.
 
