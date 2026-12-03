@@ -107,6 +107,26 @@ void main() {
     }
   });
 
+  test('llms.txt lists every guide and llms-full.txt is current', () {
+    final index = File('../../llms.txt').readAsStringSync();
+    final full = File('../../llms-full.txt').readAsStringSync();
+    final guides = Directory('doc/guide')
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.md'));
+    for (final guide in guides) {
+      final name = guide.uri.pathSegments.last;
+      expect(index, contains('doc/guide/$name'), reason: name);
+      expect(
+        full,
+        contains(guide.readAsStringSync().trim()),
+        reason:
+            '$name changed: run python3 tool/gen_docs.py tool/doc_templates',
+      );
+    }
+    expect(full, contains(File('README.md').readAsStringSync().trim()));
+  });
+
   test('skills follow the package-skills layout', () {
     final frontmatter = RegExp(
       r'^---\nname: (\S+)\ndescription: >-\n((?:  .+\n)+)---\n',

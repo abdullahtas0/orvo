@@ -8,6 +8,7 @@
 - `ref.optimisticAll` (`package:orvo/query.dart`): one optimistic transaction over several targets, undone together if the request fails. `def.change`, `family.changeEach`, and `PagedList.withItems` for a row of a paged list ([ADR-0034](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0034-cok-hedefli-optimistic.md)).
 - `ref.listenable(def)`: a definition as a `ValueListenable`, for GoRouter's `refreshListenable` and any Flutter API that takes a `Listenable`. Recipes for GoRouter, Dio and `http` ([ADR-0036](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0036-listenable-ve-entegrasyonlar.md)).
 - `NodeSnapshot.runs`: computations, effect runs and widget builds.
+- For AI coding agents: `llms.txt` and `llms-full.txt` (the whole documentation in one file) at the repository root, and a step-by-step migration procedure in the `orvo-migrate` skill.
 
 ## 1.4.0
 

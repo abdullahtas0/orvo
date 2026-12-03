@@ -1,0 +1,2638 @@
+# orvo: everything in one file
+
+Generated from the README, the guides, the migration guide, the agent skills and the error reference.
+
+
+---
+
+<!-- packages/orvo/README.md -->
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/brand/logo-dark.png">
+    <img alt="orvo" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/brand/logo-light.png" width="340">
+  </picture>
+</p>
+
+<h3 align="center">State that tells the truth.</h3>
+
+<p align="center">
+  Reactive state, async data, actions and the app lifecycle for Flutter,<br>
+  correct at every moment, on every platform Flutter runs on.
+</p>
+
+<p align="center">
+  <a href="https://pub.dev/packages/orvo"><img alt="pub" src="https://img.shields.io/pub/v/orvo?color=FF6B35&label=pub.dev"></a>
+  <a href="https://github.com/abdullahtas0/orvo/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/abdullahtas0/orvo/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/abdullahtas0/orvo/actions/workflows/e2e.yml"><img alt="e2e" src="https://github.com/abdullahtas0/orvo/actions/workflows/e2e.yml/badge.svg"></a>
+  <img alt="platforms" src="https://img.shields.io/badge/Android%20·%20iOS%20·%20web%20·%20Wasm%20·%20macOS%20·%20Windows%20·%20Linux-14B8A6">
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-1B1F2A">
+</p>
+
+---
+
+Most state bugs are not logic bugs. They are **timing** bugs:
+
+- the total that is wrong for one frame, because half of what it depends on has updated and half has not ([test](test/core/graph_property_test.dart));
+- the search results for *"flu"* that arrive after the results for *"flutter"*, and win ([test](test/api/async_property_test.dart));
+- the payment that runs twice because the button was tapped twice ([test](test/api/action_test.dart));
+- the `setState()` called during build ([test](test/flutter/build_property_test.dart));
+- the draft that was never saved, because the app was closed from the task switcher and `paused` never came ([test](test/core/lifecycle_test.dart)).
+
+You can write each of these correctly by hand, every time, in every screen. orvo's job is to make the correct version **the only one you can write**. Each line above links to the test that holds orvo to it.
+
+```sh
+flutter pub add orvo
+```
+
+## Thirty seconds
+
+```dart
+final counter = state((ref) => 0, name: 'counter');
+final doubled = derived((ref) => ref.watch(counter) * 2, name: 'doubled');
+
+void main() => runApp(const OrvoScope(child: MaterialApp(home: CounterPage())));
+
+class CounterPage extends OrvoWidget {
+  const CounterPage({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    return Scaffold(
+      body: Center(
+        child: Text('${ref.watch(counter)} × 2 = ${ref.watch(doubled)}'),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => ref.update(counter, (c) => c + 1),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+```
+
+Three things to notice. There is no class for the state, and no code generation. `ref.watch` works in `build` without a `BuildContext` lookup chain. And `doubled` is not stored anywhere: it is computed when someone reads it, and recomputed only when `counter` changes.
+
+## The whole language
+
+orvo has one way to declare things and one way to read them. Everything else is a consequence.
+
+### `state`: a fact you can change
+
+```dart
+final cart = state((ref) => <String>[], name: 'cart');
+
+void addToCart(Ref ref, String item) =>
+    ref.update(cart, (items) => [...items, item]);
+```
+
+Writes are checked against the type at compile time: `cart.to(42)` does not compile.
+
+### `derived`: a fact that follows
+
+```dart
+final cartCount = derived((ref) => ref.watch(cart).length, name: 'cartCount');
+final cartIsEmpty = derived((ref) => ref.watch(cartCount) == 0);
+```
+
+A derived value recomputes only when something it read has changed, and each affected value recomputes **once** per change, never with half-updated inputs. That is the glitch from the list above, gone ([property tests on thousands of random graphs](test/core/graph_property_test.dart)).
+
+```dart
+class CartBadge extends OrvoWidget {
+  const CartBadge({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    // Rebuilds when the count changes, not when the cart's contents do.
+    return Badge(
+      label: Text('${ref.watch(cartCount)}'),
+      child: const Icon(Icons.shopping_cart),
+    );
+  }
+}
+```
+
+A widget rebuilds when a value it watched changes, and only then. `CartBadge` above does not rebuild when an item is renamed, because the count did not change.
+
+### `asyncDerived`: a fact that arrives
+
+```dart
+final weatherApi = state((ref) => WeatherApi(), name: 'weatherApi');
+final city = state((ref) => 'Istanbul', name: 'city');
+
+final weather = asyncDerived((ref) async {
+  final name = ref.watch(city);
+  return ref.watch(weatherApi).forecast(name, cancel: ref.cancelSignal);
+}, name: 'weather');
+```
+
+Change `city` while a request is in flight and the old request receives a cancel signal, and its result is ignored even if it arrives last ([race tests](test/api/async_property_test.dart)). The value is an `AsyncValue`, a sealed type with four states that a `switch` covers completely:
+
+```dart
+class HeadlineText extends OrvoWidget {
+  const HeadlineText({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => switch (ref.watch(headline)) {
+    AsyncData(:final value) => Text(value),
+    AsyncError(:final error) => Text('Could not load: $error'),
+    AsyncLoading(:final valueOrNull?) => Text('$valueOrNull …'),
+    AsyncLoading() || AsyncIdle() => const CircularProgressIndicator(),
+  };
+}
+```
+
+Loading and error states keep the previous data (`valueOrNull`), so a refresh never blanks the screen.
+
+### `.future`: a fact that waits for another
+
+```dart
+final headline = asyncDerived((ref) async {
+  final forecast = await ref.watch(weather.future);
+  return '${ref.watch(city)}: ${forecast.high}° / ${forecast.low}°';
+}, name: 'headline');
+```
+
+`headline` reloads when `weather` reloads, keeps its previous text meanwhile, and its future always completes, even if the run it was waiting for was replaced ([ADR-0020](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0020-async-node-beklemek.md)).
+
+### `family`: a fact per id
+
+```dart
+class Story {
+  const Story(this.title);
+  final String title;
+}
+
+class StoriesApi {
+  Future<Story> fetch(int id, {required CancelSignal cancel}) async =>
+      Story('story $id');
+}
+
+final storiesApi = state((ref) => StoriesApi(), name: 'storiesApi');
+
+final story = family(
+  (int id) => asyncDerived(
+    (ref) => ref.watch(storiesApi).fetch(id, cancel: ref.cancelSignal),
+    name: 'story($id)',
+  ),
+);
+
+class StoryTitle extends OrvoWidget {
+  const StoryTitle(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) =>
+      Text(ref.watch(story(id)).valueOrNull?.title ?? '…');
+}
+```
+
+Each key is its own node. The page for story 2 never shows story 1 while it loads. When nothing watches a key any more, it is released after the current event and its request is cancelled.
+
+### `query`: a fact from a server
+
+```dart
+final todo = family(
+  (int id) => query(
+    (ref) => ref.watch(todoApi).todo(id, cancel: ref.cancelSignal),
+    staleTime: const Duration(minutes: 1),
+    cacheTime: const Duration(minutes: 10),
+    name: 'todo($id)',
+  ),
+);
+
+class TodoTitle extends OrvoWidget {
+  const TodoTitle(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) => switch (ref.watch(todo(id))) {
+    AsyncData(:final value) => Text(value.title),
+    AsyncLoading(retryCount: > 0) => const Text('Reconnecting…'),
+    AsyncError(:final error) => Text('Could not load: $error'),
+    _ => const Text('…'),
+  };
+}
+```
+
+A `query` is an async definition that knows how old its data may be. Fresh data is never fetched again; stale data stays on screen and reloads when the screen comes back, when the app becomes visible, and when the device comes back online. Failures retry with backoff, and `ref.invalidate(todo)` after a write reloads what is on screen. It comes from `package:orvo/query.dart` ([guide](doc/guide/09-query.md)).
+
+When one tap changes several places (the list, the item's detail, a counter), `ref.optimisticAll` shows them all at once and undoes them all together if the request fails:
+
+```dart
+/// The list, every cached todo with this id, and the counter change at
+/// once; a failure undoes all three.
+final markDoneEverywhere = action(
+  (ref, int id) => ref.optimisticAll([
+    todos.change(
+      (list) => [
+        for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+      ],
+    ),
+    todo.changeEach((t) => t.id == id ? Todo(t.id, t.title, done: true) : t),
+    doneCount.change((n) => n + 1),
+  ], () => ref.read(todoApi).complete(id)),
+  name: 'markDoneEverywhere',
+);
+```
+
+### `paged`: a list that grows
+
+```dart
+final results = family(
+  (String term) => paged<int, Product>(
+    (ref, offset) async {
+      final page = await ref
+          .watch(shopApi)
+          .search(term, offset: offset, cancel: ref.cancelSignal);
+      return PageResult(page, next: page.length < 20 ? null : offset + 20);
+    },
+    first: 0,
+    name: 'results($term)',
+  ),
+);
+
+class Results extends OrvoWidget {
+  const Results(this.term, {super.key});
+
+  final String term;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final value = ref.watch(results(term));
+    final list = value.valueOrNull; // kept while a new search loads
+    if (list == null) {
+      return value is AsyncError
+          ? Text('Could not search: ${value.error}')
+          : const CircularProgressIndicator();
+    }
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n.metrics.extentAfter < 500) ref.loadMore(results(term));
+        return false;
+      },
+      child: ListView(
+        children: [
+          for (final product in list.items) Text(product.name),
+          if (list.isLoadingMore) const LinearProgressIndicator(),
+          if (list.loadMoreError != null)
+            TextButton(
+              onPressed: () => ref.loadMore(results(term)),
+              child: const Text('Could not load more. Retry'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+```
+
+`paged` loads a list one page at a time. `ref.loadMore` asks for the next page and does nothing while one loads or at the end, so it is safe to call on every scroll event. A failed page keeps the list on screen with `loadMoreError`, and calling `loadMore` again retries it. When a value the first page watched changes, or on `refresh`, the list starts again from the first page, and the old pages stay on screen until it arrives. It comes from `package:orvo/collection.dart` ([guide](doc/guide/10-paged.md)).
+
+### `persisted`: a fact that survives a restart
+
+```dart
+final themeMode = persisted<ThemeMode>(
+  (ref) => ThemeMode.system,
+  key: 'theme',
+  codec: PersistCodec.enumByName(ThemeMode.values),
+);
+
+final notes = persisted<List<Note>>(
+  (ref) => const [],
+  key: 'notes',
+  codec: PersistCodec.json(
+    (list) => [for (final note in list) note.toJson()],
+    (json) => [for (final note in json! as List<Object?>) Note.fromJson(note)],
+  ),
+  version: 2,
+  // Version 1 stored notes without tags.
+  migrate: {1: addEmptyTags},
+);
+
+String addEmptyTags(String v1) => jsonEncode([
+  for (final note in jsonDecode(v1) as List<Object?>)
+    {...note! as Map<String, Object?>, 'tags': <String>[]},
+]);
+```
+
+A `persisted` state is saved after it changes and restored when the app starts. Every save is debounced, and pending saves run at once when the app is hidden. The stored value carries its version, and `migrate` brings old data up to date. If stored data cannot be read, the state starts from its initial value and the data is kept until the user changes something, so a bug in a new version does not erase it. You bring the storage (shared_preferences, hive, a file) through a two-method interface. It comes from `package:orvo/persist.dart` ([guide](doc/guide/11-persist.md)). Its sibling `restorable` brings back where the user was after Android or iOS killed the app in the background, which none of riverpod, bloc or provider support.
+
+### `OrvoScope`: a different fact for one part of the tree
+
+```dart
+/// The todo a row shows. Each row's scope gives its own.
+final currentTodo = state<Todo>(
+  (ref) => throw StateError('currentTodo is set by the row scope'),
+  name: 'currentTodo',
+);
+
+/// Depends on the row: each row computes its own.
+final isSelected = derived(
+  (ref) => ref.watch(selectedId) == ref.watch(currentTodo).id,
+  name: 'isSelected',
+);
+
+/// Depends on the row through an await: also per row.
+final author = asyncDerived((ref) async {
+  final todo = ref.watch(currentTodo);
+  return ref.watch(todoApi).author(todo.id, cancel: ref.cancelSignal);
+}, name: 'author');
+
+class TodoList extends OrvoWidget {
+  const TodoList({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final list = ref.watch(todos).valueOrNull ?? const <Todo>[];
+    return ListView(
+      children: [
+        for (final todo in list)
+          OrvoScope(
+            key: ValueKey(todo.id),
+            overrides: [currentTodo.overrideWithValue(todo)],
+            child: const TodoTile(),
+          ),
+      ],
+    );
+  }
+}
+
+class TodoTile extends OrvoWidget {
+  const TodoTile({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final todo = ref.watch(currentTodo);
+    return ListTile(
+      title: Text(todo.title),
+      subtitle: Text(ref.watch(author).valueOrNull ?? '…'),
+      selected: ref.watch(isSelected),
+      // A state the row does not override is the app's: this selects the
+      // todo for every widget that watches selectedId.
+      onTap: () => ref.set(selectedId.to(todo.id)),
+    );
+  }
+}
+```
+
+An `OrvoScope` inside another one replaces definitions for the widgets below it. You do not list what belongs to the scope: orvo follows what each definition reads. `isSelected` and `author` read the row's todo, so each row computes its own; `todos` reads nothing a row overrides, so all rows share one request and one cache; `selectedId` is not overridden, so a row writes the app's. When a definition starts reading an override later (a branch flips, an `await` returns), it moves into the scope before the scope sees a wrong value. riverpod needs a hand-kept `dependencies` list on every provider in that chain for the same thing. With 1000 row scopes, keeping every row current through 100 selection changes took 17.5 ms in orvo and 558 ms with riverpod 3.5.0's scoped providers ([benchmark](benchmark/RESULTS.md), [guide](doc/guide/12-scopes.md)).
+
+### `history`: a fact you can take back
+
+```dart
+final title = state((ref) => '', name: 'title');
+final body = state((ref) => '', name: 'body');
+final editor = history([title, body], limit: 100);
+
+class EditorToolbar extends OrvoWidget {
+  const EditorToolbar({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => Row(
+    children: [
+      IconButton(
+        onPressed: ref.watch(editor.canUndo) ? () => ref.undo(editor) : null,
+        icon: const Icon(Icons.undo),
+      ),
+      IconButton(
+        onPressed: ref.watch(editor.canRedo) ? () => ref.redo(editor) : null,
+        icon: const Icon(Icons.redo),
+      ),
+    ],
+  );
+}
+```
+
+Changes made in the same event are one step; undo and redo are not steps; a new change drops the redo. It works on any `state`, several at once, from `package:orvo/history.dart` ([guide](doc/guide/13-history.md)).
+
+### `action`: a thing that happens
+
+```dart
+class Note {
+  const Note(this.text);
+  final String text;
+}
+
+class NotesApi {
+  Future<Note> save(Note note, {required CancelSignal cancel}) async => note;
+}
+
+final notesApi = state((ref) => NotesApi(), name: 'notesApi');
+
+final saveNote = action(
+  (ref, Note note) => ref.read(notesApi).save(note, cancel: ref.cancelSignal),
+  concurrency: Concurrency.restart,
+  name: 'saveNote',
+);
+
+class SaveButton extends OrvoWidget {
+  const SaveButton({required this.note, super.key});
+
+  final Note note;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final saving = ref.watch(saveNote).isLoading;
+    return ElevatedButton(
+      onPressed: saving ? null : () => ref.run(saveNote, note),
+      child: Text(saving ? 'Saving…' : 'Save'),
+    );
+  }
+}
+```
+
+The policy is part of the definition, not of every call site:
+
+| Policy | What a second call does while the first runs |
+|---|---|
+| `Concurrency.concurrent` | runs as well (the default) |
+| `Concurrency.drop` | is ignored: a double tap pays once |
+| `Concurrency.restart` | cancels the first: its cancel signal fires, its result is ignored |
+| `Concurrency.queue` | waits its turn |
+| `Concurrency.debounce(d)` | replaces the first, until calls pause for `d` |
+
+`ref.run` never throws, so it is safe in `onPressed`; the error is in the action's state. `ref.runOrThrow` gives you the error when you want it.
+
+### The app's own weather
+
+React to the lifecycle like any other value: `polling` is true while the app is visible.
+
+```dart
+final polling = derived((ref) => ref.watch(appLifecycle).visible);
+```
+
+Or act on a transition, synchronously, the moment it happens:
+
+```dart
+final draft = state((ref) => '', name: 'draft');
+
+void saveDraftOnHide(OrvoContainer container, void Function(String) persist) {
+  // `hidden` is the last reliable signal on every platform: Android, iOS,
+  // web, macOS, Windows and Linux.
+  container.lifecycle.on(LifecycleTransition.hidden, () {
+    persist(container.read(draft));
+  });
+}
+```
+
+The lifecycle is normalized across platforms, because the platforms do not agree. `paused` never arrives on desktop or the web; `detached` is not guaranteed anywhere. `hidden` is the one signal that arrives everywhere before the app can disappear, so that is where saving belongs ([the platform contract, with sources](https://github.com/abdullahtas0/orvo/blob/main/docs/PLATFORMS.md)).
+
+## Less code, same behavior
+
+The same feature, a debounced search where a newer query aborts the request in flight, written with each library in the idiom its own documentation recommends, and checked by **one behavior test that runs against all three**:
+
+```dart
+final searchApi = state((ref) => FakeSearchApi());
+final query = state((ref) => '');
+
+final typeQuery = action(
+  (ref, String text) => ref.set(query.to(text)),
+  concurrency: const Concurrency.debounce(debounce),
+);
+
+final results = asyncDerived((ref) async {
+  final text = ref.watch(query);
+  if (text.isEmpty) return const <String>[];
+  return ref
+      .watch(searchApi)
+      .search(text, abort: ref.cancelSignal.whenCancelled);
+});
+```
+
+| | Lines | Types you write | Extra packages |
+|---|---|---|---|
+| **orvo** | **13** | **0** | **0** |
+| riverpod 3.5.0 | 22 | 1 | 0 |
+| bloc 9.2.1 | 41 | 3 | 1 |
+
+The two other implementations follow riverpod's debounce recipe and bloc's search example, both cited by commit. The comparison, its limits, and the code: [benchmark/RESULTS.md](benchmark/RESULTS.md#simplicity-one-feature-in-three-libraries-2026-12-02).
+
+## Numbers, not adjectives
+
+Every number comes from a benchmark in this repository, run with the same code against each library, and regenerated with this chart on every release.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-dark.png">
+  <img alt="Benchmark overview: orvo next to preact_signals, MobX and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-light.png" width="100%">
+</picture>
+
+- **Write + read against preact_signals**: diamond 1.24× faster, chain of 1000 level (1.00× its time); 3.1–4.1× faster than MobX, 28–30× faster than riverpod.
+- **Keyed data**: releasing 10k watched keys takes 3.83 ms, 47× less than riverpod; a chain of three async values that wait for each other updates 2.2× faster.
+
+<sub>Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-04. All tables, the method and how to reproduce them: [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark).</sub>
+
+bloc and provider need Flutter, so they are measured in a Flutter app: 1000 cells, each library written the way its docs model a list.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-dark.png">
+  <img alt="Flutter benchmark: orvo next to riverpod, bloc, provider and signals, frame cost for three workloads" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-light.png" width="100%">
+</picture>
+
+- **100 separate writes per frame:** bloc takes 2.2× orvo's time, provider 1.22× and riverpod 1.17×. Each bloc emit copies the list and runs every `BlocSelector`; each provider notification rebuilds every `Selector`.
+- **Every cell, or one cell, per frame:** laying out the widgets dominates the frame, and the libraries are within a few percent of each other (orvo 3–16% below bloc, provider and riverpod in the first; riverpod and signals 1–2% below orvo in the second).
+
+Every pull request runs the benchmarks again, and CI fails if orvo falls far behind preact_signals or riverpod measured on the same machine.
+
+## Tested like it matters
+
+- **Every behavioural invariant** of the core (glitch-freedom, laziness, cancellation, lifecycle order, privacy, releasing unused nodes, …) has a scenario test and a **property test**: random inputs, thousands of seeds, checked against a model ([invariants](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md), [coverage table](https://github.com/abdullahtas0/orvo/blob/main/docs/TESTING.md)). Each property test was checked to fail when its rule is broken on purpose.
+- **Every platform:** end-to-end tests on Android, iOS, macOS, Windows, Linux, and in Chrome, Firefox and Safari, in debug and in AOT builds (the iOS simulator runs debug only), for an example app and for a real app.
+- **The real app** is [orvo news](https://github.com/abdullahtas0/orvo/tree/main/apps/orvo_news), a Hacker News reader against the live API. Writing it surfaced eight issues: five were fixed in orvo before 1.0, two were kept as deliberate choices, and one was a bug in the app itself ([the dogfood log](https://github.com/abdullahtas0/orvo/blob/main/docs/dogfood.md)).
+- **Every code block** in this README and in the guides is compiled and analyzed in CI.
+
+## Testing your code
+
+```dart
+final counter = state((ref) => 0, name: 'counter');
+final doubled = derived((ref) => ref.watch(counter) * 2, name: 'doubled');
+
+void main() {
+  test('doubled follows counter', () {
+    final container = testContainer(overrides: [counter.overrideWithValue(2)]);
+    addTearDown(container.dispose);
+    final values = record(container, doubled);
+    container.set(counter.to(5));
+    expect(values.values, [4, 10]);
+  });
+}
+```
+
+`package:orvo/testing.dart` has no dependency on `flutter_test`, so the same tests run on the VM, in Chrome with dart2js, and with dart2wasm. It also has a fake clock, an event recorder and the lifecycle sequences of each platform. [Testing guide](doc/guide/06-testing.md).
+
+## See it think
+
+In debug builds every `OrvoScope` appears in the **orvo** tab of Flutter DevTools:
+
+- **Graph:** the live dependency graph, including which widgets watch what, and each value.
+- **Why it rebuilt:** select a widget and follow its last rebuild back to the write that caused it, even across an `await`.
+- **History:** every state write; click one to take the app back to that moment, then back to now.
+- **Queries:** every query and paged list, fresh or stale, when it will be released; invalidate, refetch, and inject a failure, a delay or a lost connection to see your error and loading screens without touching the server.
+- **Performance:** the most expensive computations and the most rebuilt widgets.
+
+Values show only their type unless you ask for more, nodes marked `sensitive` are always redacted, and release builds contain none of it. [DevTools guide](doc/guide/07-devtools.md).
+
+## Errors that teach
+
+Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that explains why it happened and what to do ([error reference](https://github.com/abdullahtas0/orvo/blob/main/docs/errors.md)).
+
+## Guides
+
+1. [Thinking in orvo](doc/guide/01-thinking-in-orvo.md): definitions, containers, the one reading rule
+2. [Async data](doc/guide/02-async.md): cancellation, `.future`, refresh, combining sources
+3. [Actions](doc/guide/03-actions.md): the five policies and when to use each
+4. [Data per key](doc/guide/04-keyed-data.md): `family` and when keys are released
+5. [The app lifecycle](doc/guide/05-lifecycle.md): saving on time, on every platform
+6. [Testing](doc/guide/06-testing.md)
+7. [DevTools and debugging](doc/guide/07-devtools.md)
+8. [Recipes](doc/guide/08-recipes.md): search, settings, optimistic updates of local state, GoRouter, cancelling Dio and http requests, pull to refresh
+9. [Server data with `query`](doc/guide/09-query.md): freshness, cache time, refetch on return and reconnect, retry, invalidation
+10. [Lists that grow with `paged`](doc/guide/10-paged.md): pages, loading more, starting over, items that change on their own
+11. [Saved state with `persisted`](doc/guide/11-persist.md): stores, codecs, versions and migrations, failures, and `restorable` after the OS killed the app
+12. [Scopes](doc/guide/12-scopes.md): a value per list row, a preview with fake data, what a scope shares and what it computes
+13. [Undo and redo with `history`](doc/guide/13-history.md)
+
+Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time.
+
+## With an AI coding agent
+
+Give your agent one link, and it has the whole of orvo: API, guides, migration and rules.
+
+- **Everything in one file:** `https://raw.githubusercontent.com/abdullahtas0/orvo/main/llms-full.txt`
+- **An index of the documents** ([llms.txt](https://llmstxt.org) standard): `https://raw.githubusercontent.com/abdullahtas0/orvo/main/llms.txt`
+- **Skills in your project:** `dart run skills@ get` installs orvo's rules for agents (core, async, actions, migration, testing).
+
+For example: *"Read https://raw.githubusercontent.com/abdullahtas0/orvo/main/llms-full.txt, then migrate the search feature in lib/search from bloc to orvo, one feature at a time, and move its tests."*
+
+## What 1.x is, and is not
+
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): `orvo_lint` with quick fixes. Each addition is optional and comes with its own design record.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](https://github.com/abdullahtas0/orvo/blob/main/CONTRIBUTING.md) first: decisions go through design records, behavior through tests, and performance claims through benchmarks. MIT licensed.
+
+
+---
+
+<!-- docs/migration.md -->
+
+# Migrating to orvo
+
+orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one feature at a time: an `OrvoScope` can sit next to a `ProviderScope`, a `MultiProvider` or a `BlocProvider`, and the libraries do not interfere.
+
+## Concept map
+
+| You use | In orvo |
+|---|---|
+| **provider:** `ChangeNotifierProvider` + `ChangeNotifier` | `state(...)` for each piece of data, `derived(...)` for computed values, actions for methods with side effects |
+| **provider:** `context.watch<T>()` | `ref.watch(def)` in an `OrvoWidget` or `OrvoBuilder` (no `BuildContext` needed, also in dialogs and new routes) |
+| **provider:** `context.read<T>()` | `ref.read(def)` |
+| **provider:** `Selector` / `context.select` | a `derived` value; widgets rebuild only when its result changes |
+| **riverpod:** `ProviderScope` | `OrvoScope` |
+| **riverpod:** `StateProvider` / `NotifierProvider` (synchronous state) | `state((ref) => initial)`; write with `ref.set(def.to(value))` / `ref.update(def, (old) => new)` |
+| **riverpod:** `Provider((ref) => ...)` | `derived((ref) => ...)` |
+| **riverpod:** `FutureProvider` / `AsyncNotifier` build | `asyncDerived((ref) async => ...)`, same `AsyncValue` idea (`AsyncData`, `AsyncLoading`, `AsyncError`, plus `AsyncIdle`) |
+| **riverpod:** `.family` (`FutureProvider.family`, ...) | `family((K key) => definition)`; call it with the key: `ref.watch(story(id))` |
+| **riverpod:** `autoDispose` | automatic for keyed definitions: released when nothing watches them; global definitions live with the scope |
+| **riverpod:** `ref.watch(provider.future)` | `await ref.watch(def.future)` |
+| **riverpod:** `ref.invalidate` / `ref.refresh` on a future | `container.refresh(asyncDef)` (keeps the previous data while loading) |
+| **riverpod:** `ConsumerWidget` / `Consumer` | `OrvoWidget` / `OrvoBuilder` |
+| **riverpod:** `ProviderContainer` in tests | `testContainer()` from `package:orvo/testing.dart` |
+| **riverpod:** `overrideWith` / `overrideWithValue` | the same names on orvo definitions |
+| **riverpod:** nested `ProviderScope(overrides:)` with `dependencies: [...]` | a nested `OrvoScope(overrides:)`; drop the `dependencies` lists: what reads an override is computed per scope automatically (ADR-0031) |
+| **provider:** a `Provider.value` per list item | a nested `OrvoScope` per item overriding a definition with `overrideWithValue(item)` |
+| **riverpod:** experimental mutations | `action(...)` with a concurrency policy |
+| **bloc:** `Cubit` state + methods | `state(...)` + actions |
+| **bloc:** `Bloc` events + `on<Event>` handlers | one action per event type |
+| **bloc:** `droppable()` / `restartable()` / `sequential()` (bloc_concurrency) | `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`; plus `Concurrency.debounce` |
+| **bloc:** `emit.isDone` checks after `await` | `ref.cancelSignal.isCancelled`, or `ref.cancelSignal.onCancel(...)` to abort I/O immediately |
+| **bloc:** `BlocBuilder` / `BlocSelector` | `OrvoBuilder` reading a `derived` value |
+| **replay_bloc:** `ReplayCubit` / `undo()` / `redo()` | `history([states])` with `ref.undo` / `ref.redo` (`package:orvo/history.dart`), for any states |
+| **riverpod:** a `ChangeNotifier` written for GoRouter's `refreshListenable` | `ref.listenable(def)` |
+| **bloc:** `BlocObserver` | a `GraphObserver` passed to `OrvoScope(observer: ...)`; events carry the cause of each change |
+| **bloc:** `blocTest` | `testContainer()`, `record()`, `FakeClock`, `settle()` |
+
+## Things that work differently
+
+- **One reading rule.** `ref.watch` tracks during build, layout and paint, and only reads in event handlers. There is no separate `listen` in widgets; use `container.listen` or an action.
+- **Lifecycle is built in.** Save state in a `LifecycleTransition.hidden` hook; it fires on every platform. Do not rely on `paused` or `detached` (they never arrive on desktop, nor on the web except when the last view of a multi-view app is removed).
+- **Equality.** Values change when `==` says so. Lists, maps and sets compare by identity, so write a new list to change one, or pass `equals:` to `state(...)`.
+- **No code generation** and no annotations.
+
+An agent skill with these rules ships with the package: run `dart run skills@ get` and look for `orvo-migrate`.
+
+
+---
+
+<!-- packages/orvo/doc/guide/01-thinking-in-orvo.md -->
+
+# Thinking in orvo
+
+Three ideas carry the whole package. Once they click, the rest is details.
+
+## 1. A definition is a recipe, not a value
+
+`state`, `derived`, `asyncDerived`, `action` and `family` do not create anything. They describe a value: how to start it, what it depends on, how it may change. They are top-level `final`s, and they are cheap.
+
+The value lives in a **container**. Each container builds, on first use, one node per definition it is asked about, and keeps it to itself:
+
+```dart
+final greeting = state((ref) => 'hello', name: 'greeting');
+final shout = derived((ref) => ref.watch(greeting).toUpperCase());
+
+List<String> twoContainers() {
+  final a = OrvoContainer();
+  final b = OrvoContainer();
+  a.set(greeting.to('hi'));
+  final seen = [a.read(shout), b.read(shout)]; // ['HI', 'HELLO']
+  a.dispose();
+  b.dispose();
+  return seen;
+}
+```
+
+In an app, `OrvoScope` creates the container for you, connects it to Flutter's frames and the app lifecycle, and disposes it with the widget tree. In tests you create one per test. That is why tests never leak state into each other, and why overriding a definition (`overrideWithValue`, `overrideWith`) affects one container only.
+
+## 2. One reading rule
+
+There is one way to read and depend on a value, `ref.watch`, and one way to read without depending, `ref.read`. The same `Ref` is used everywhere: in `derived`, in `asyncDerived`, in actions, in widgets.
+
+```dart
+final total = derived((ref) {
+  final items = ref.watch(prices); // a dependency: total follows it
+  final rate = ref.read(taxRate); // read once, not followed
+  return items.fold(0.0, (sum, p) => sum + p) * (1 + rate);
+});
+```
+
+- **Inside `derived` and `asyncDerived`**, `watch` records a dependency. When it changes, the value is recomputed. In `asyncDerived`, reads after an `await` count too, as long as that run is still the latest.
+- **Inside a widget's `build`**, `watch` makes the widget rebuild when the value changes.
+- **In callbacks and actions**, use `read`: a tap handler has nothing to recompute.
+
+Writing is just as uniform: `ref.set(def.to(value))` and `ref.update(def, (old) => next)`. A derived computation is not allowed to write (OV003): it describes a value, it does not cause effects.
+
+## 3. A change travels through a graph, once
+
+Definitions that watch each other form a graph. Here is the smallest graph that breaks naive implementations:
+
+```dart
+final first = state((ref) => 'Ada');
+final last = state((ref) => 'Lovelace');
+final full = derived((ref) => '${ref.watch(first)} ${ref.watch(last)}');
+final initials = derived(
+  (ref) => '${ref.watch(first)[0]}${ref.watch(last)[0]}',
+);
+final card = derived((ref) => '${ref.watch(full)} (${ref.watch(initials)})');
+```
+
+`card` depends on `first` twice, through `full` and through `initials`. When `first` changes, a naive push model recomputes `card` twice, and the first time with a new `full` and an old `initials`: a glitch, a value that never existed. orvo marks what might be stale first, then recomputes on demand, in order. Each value is computed once per change, from consistent inputs, and only if someone needs it. If `full` recomputes to the same string, nothing below it runs at all.
+
+This is checked, not hoped for: a property test builds thousands of random graphs, writes to them at random, and compares every observable value with a reference model ([graph property tests](../../test/core/graph_property_test.dart)).
+
+## What orvo does not do
+
+- **No code generation, no reflection.** What you read is what runs ([ADR-0003](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0003-codegen-yok.md)).
+- **No `BuildContext` for state.** Dialogs, new routes and services read the same way widgets do.
+- **No platform branches in your code.** The same definitions run on Android, iOS, the web (JS and Wasm), macOS, Windows and Linux; where platforms differ (the lifecycle, isolates), orvo hides the difference behind one behavior ([platform contract](https://github.com/abdullahtas0/orvo/blob/main/docs/PLATFORMS.md)).
+
+Next: [Async data](02-async.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/02-async.md -->
+
+# Async data
+
+`asyncDerived` is a derived value whose computation returns a `Future`. Everything that is true of `derived` is true of it, and four more things are true on top.
+
+## 1. Only the latest run lands
+
+Each time a dependency changes, a new run starts. The previous run is not left to finish and overwrite the new one: its result is ignored, and its **cancel signal** fires so that real I/O can stop:
+
+```dart
+final profile = asyncDerived((ref) async {
+  final id = ref.watch(userId);
+  final body = await ref
+      .watch(http)
+      .get(
+        Uri.parse('https://api.example.com/users/$id'),
+        // A newer run (or the container going away) aborts this request.
+        abort: ref.cancelSignal.whenCancelled,
+      );
+  final json = jsonDecode(body) as Map<String, Object?>;
+  return Profile('${json['name']}', '${json['avatar']}');
+}, name: 'profile');
+```
+
+`ref.cancelSignal` offers both styles: poll `isCancelled` after an `await`, or react immediately with `onCancel(callback)` or `whenCancelled` (a `Future` to hand to an HTTP client's abort hook). The signal also fires when the container is disposed.
+
+Whether the request really stops depends on the client: a cancel signal can only abort what accepts an abort. Results of cancelled runs are ignored in every case ([INV-22](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## 2. The value is a sealed `AsyncValue`
+
+| State | Meaning | `valueOrNull` |
+|---|---|---|
+| `AsyncIdle` | nothing started yet (actions before their first run) | `null` |
+| `AsyncLoading` | a run is in progress | the previous data, if any |
+| `AsyncData` | the latest run succeeded; carries `updatedAt` | the data |
+| `AsyncError` | the latest run failed; carries the error and stack | the previous data, if any |
+
+Keeping the previous data in `AsyncLoading` and `AsyncError` is the reason a refresh does not blank the screen. `isRefreshing` tells you there is data *and* a run in progress. Use an exhaustive `switch`; the compiler tells you when you forgot a state.
+
+## 3. Refreshing, and waiting for it
+
+`container.refresh(def)` runs the computation again even though nothing it watched changed. To wait for that run, read `def.future`:
+
+```dart
+class ProfileScreen extends OrvoWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final value = ref.watch(profile);
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.container.refresh(profile);
+        // Completes when the new load ends; earlier data stays on screen.
+        await ref.read(profile.future).then<void>((_) {}, onError: (_) {});
+      },
+      child: ListView(
+        children: [
+          if (value.valueOrNull case final p?) Text(p.name),
+          if (value case AsyncError(:final error)) Text('Error: $error'),
+        ],
+      ),
+    );
+  }
+}
+```
+
+`def.future` is the result of the current **loading period**: it completes with the first data or error after loading started, even if runs in between were superseded, so nobody awaiting it is ever left hanging ([INV-32](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## 4. Async values build on async values
+
+Watch another async value's `future` and await it. Several at once? A record's `.wait` keeps the types and collects every error:
+
+```dart
+final dashboard = asyncDerived((ref) async {
+  final (who, forecast) = await (
+    ref.watch(profile.future),
+    ref.watch(weatherFor.future),
+  ).wait;
+  return '${who.name}, it is ${forecast.high}° today';
+}, name: 'dashboard');
+```
+
+`dashboard` reloads when either source reloads, keeps its previous data while it does, and fails with a `ParallelWaitError` that carries each failure if a source fails.
+
+## Things to know
+
+- **Async values start on first read.** Defining one does nothing; reading or watching it starts the first run. A test that waits without reading first will wait for nothing.
+- **Reads are never stale.** Read an async value right after a change and you see the new run, not the previous result, even in Flutter, where effects are scheduled with the frame ([ADR-0007](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0007-phase-aware-scheduler.md)).
+- **Do not start loads from `build`.** That is what `asyncDerived` is for: it starts when watched and stops being relevant when nothing watches it.
+
+Next: [Actions](03-actions.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/03-actions.md -->
+
+# Actions
+
+An action is something that happens: a save, a payment, an analytics event. It takes an argument, may be async, and has a **concurrency policy** that decides what happens when it is called again before the previous call finished.
+
+## The five policies
+
+```dart
+// A double tap pays once.
+final pay = action(
+  (ref, int cents) =>
+      ref.read(payments).pay(cents, abort: ref.cancelSignal.whenCancelled),
+  concurrency: Concurrency.drop,
+  name: 'pay',
+);
+
+// Every event is sent, one after another, in order.
+final track = action(
+  (ref, String event) => ref.read(payments).track(event),
+  concurrency: Concurrency.queue,
+  name: 'track',
+);
+
+// Only what the user typed last, after a pause.
+final rename = action(
+  (ref, String name) => ref.set(displayName.to(name)),
+  concurrency: const Concurrency.debounce(Duration(milliseconds: 400)),
+  name: 'rename',
+);
+```
+
+Picture two calls, `A` then `B`, with `B` arriving while `A` still runs:
+
+```
+concurrent   A ━━━━━━━━━━━┫        both run; the action's state shows the latest
+             B     ━━━━━━━━━━━┫
+
+drop         A ━━━━━━━━━━━┫        B is ignored (run completes with null)
+             B     ✕
+
+restart      A ━━━━━✕              A's cancel signal fires, its result is ignored
+             B     ━━━━━━━━━━━┫
+
+queue        A ━━━━━━━━━━━┫        B starts when A ends, in call order
+             B             ━━━━━━━━━━━┫
+
+debounce     A ┄┄✕                 only the last call of a burst runs,
+             B     ┄┄┄┄━━━━━━━━┫   after the quiet period
+```
+
+| Use | Policy |
+|---|---|
+| Buttons that must not double-submit (pay, send, create) | `drop` |
+| "Latest wins" requests (load the selected tab) | `restart` |
+| Writes that must keep their order (analytics, sync) | `queue` |
+| Reacting to typing or sliders | `debounce` |
+| Independent work | `concurrent` (the default) |
+
+bloc offers similar policies for events through bloc_concurrency, but not for Cubit methods, and its `restartable()` cannot abort the superseded handler's I/O. riverpod's mutations have no policy at all. These differences are tested side by side in [async_scenarios_test.dart](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo_benchmarks/test/async_scenarios_test.dart).
+
+## Running an action
+
+`ref.run(action, argument)` returns a `Future<T?>` and **never throws**: an error goes into the action's state, and a call that did not run (dropped, superseded, debounced, or the container is gone) completes with `null`. That makes it safe to call from `onPressed` without `await`.
+
+When the caller needs the outcome, `ref.runOrThrow` completes with the error, or with `ActionCancelled` and the reason it did not run:
+
+```dart
+Future<void> checkout(BuildContext context, Ref ref) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await ref.runOrThrow(pay, 4990);
+    messenger.showSnackBar(const SnackBar(content: Text('Paid')));
+  } on ActionCancelled catch (e) {
+    // dropped, superseded, debounced or disposed: nothing to report
+    debugPrint('pay did not run: ${e.reason.name}');
+  } on Object catch (error) {
+    messenger.showSnackBar(SnackBar(content: Text('Payment failed: $error')));
+  }
+}
+```
+
+## Watching an action
+
+`ref.watch(action)` gives the latest call's `AsyncValue`: `AsyncIdle` before the first call, then loading, data or error. A button can disable itself while its action runs, as in the README's `SaveButton`.
+
+Actions are not allowed inside derived computations (OV009): computing a value must not cause effects.
+
+Next: [Data per key](04-keyed-data.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/04-keyed-data.md -->
+
+# Data per key
+
+A product page, a chat thread, a row in a list: most apps have values that exist once per id. `family` turns a definition into one definition per key.
+
+```dart
+final product = family(
+  (int id) => asyncDerived(
+    (ref) =>
+        ref.watch(catalog).product(id, abort: ref.cancelSignal.whenCancelled),
+    name: 'product($id)',
+  ),
+  name: 'product',
+);
+
+// Keyed definitions compose like any other.
+final inCart = family(
+  (int id) =>
+      derived((ref) => ref.watch(cartIds).contains(id), name: 'inCart($id)'),
+  name: 'inCart',
+);
+```
+
+`product(42)` is an ordinary definition. Watch it, refresh it, await `product(42).future`, override it. Equal keys share one node in a container, so every widget that shows product 42 shows the same value, loaded once ([INV-33](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+```dart
+class ProductRow extends OrvoWidget {
+  const ProductRow(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final item = ref.watch(product(id)).valueOrNull;
+    // Only this row rebuilds when this product enters or leaves the cart.
+    final added = ref.watch(inCart(id));
+    return ListTile(
+      title: Text(item?.name ?? '…'),
+      trailing: Icon(added ? Icons.check_circle : Icons.add_circle_outline),
+    );
+  }
+}
+```
+
+`ProductRow` watches `inCart(id)`, a boolean for one id, not the whole cart. Adding product 7 to the cart rebuilds the row for product 7 and nothing else. In the dogfood app, moving from "every row watches the set" to "every row watches its own key" took a bookmark tap from 10 row rebuilds to 2.
+
+## Keys
+
+Keys must compare by value: `int`, `String`, enums, records, or classes that implement `==` and `hashCode`.
+
+```dart
+final cell = family(
+  ((int, int) at) => state((ref) => 0, name: 'cell(${at.$1},${at.$2})'),
+);
+
+void paint(Ref ref) => ref.set(cell((3, 4)).to(1));
+```
+
+## When keys go away
+
+A keyed node lives while something watches it: a widget, a derived value, an effect, a `listen`. When the last watcher goes away, the node is released after the current event, and a running async computation is cancelled ([INV-34](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). Scroll a product off screen for good, and its request stops and its memory goes.
+
+Three details make this safe:
+
+- **A re-run does not let go of its keys.** An async value that re-runs watches its keys again only after its own `await`s, which can take a request's time. Until the new run settles, it keeps what the previous run watched after an `await`, so those keys survive the re-run instead of being fetched again. (1.0 let them go during that time; 1.1 fixes it.)
+- **"After the current event", not immediately.** A key nothing watches is released at the end of the event, not in a microtask.
+- **A key that is only read is released too.** `ref.read(product(1))` in a callback creates the node and lets it go after the event. If you need a key to stay, watch it.
+- **An awaited future is honored.** If `ref.read(product(1).future)` is being awaited, the key is kept until that load completes, so the awaiting code gets its result instead of an error.
+
+Global definitions (not keyed) are never released: they live as long as their container.
+
+## Overriding a family
+
+`product.overrideWith((id) => asyncDerived((ref) async => fakeProduct(id)))` replaces every key in one container, which is what tests usually want.
+
+Actions are not keyed (`family` rejects them): an action already takes an argument, so pass the key as the argument.
+
+Next: [The app lifecycle](05-lifecycle.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/05-lifecycle.md -->
+
+# The app lifecycle
+
+Flutter reports lifecycle states, but platforms deliver different sequences of them. A mobile app going to the background passes through `inactive`, `hidden`, `paused`. A browser tab being hidden goes to `hidden` and stops. A desktop window being minimized never reaches `paused` at all. And `detached`, the state many apps save in, is not guaranteed to arrive anywhere before the process ends.
+
+orvo normalizes this into one model, `AppLifecycle` (visible, focused, suspended), and four transitions: `hidden`, `visible`, `suspended`, `resumedFromSuspension` ([ADR-0012](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0012-uygulama-yasam-dongusu-cekirdekte.md)).
+
+## Saving: on `hidden`
+
+`hidden` is the one transition that happens on every platform before the app can disappear. Save there, synchronously:
+
+```dart
+void Function() bindDraftSaving(OrvoContainer container) {
+  final hook = container.lifecycle.on(LifecycleTransition.hidden, () {
+    // Synchronous on purpose: on some platforms this is the last moment.
+    container.read(storage).write('draft', container.read(draft));
+  });
+  return hook.cancel;
+}
+```
+
+Hooks run in registration order, every hook runs even if one throws, and an error is reported rather than lost (`LifecycleHookErrors`, OV006). The order of transitions is fixed: hide, then suspend; resume, then show. A property test feeds random raw sequences, in any order and with skipped states, and checks that `hidden` runs exactly when the app stops being visible and always before suspension ([lifecycle property](../../test/core/invariant_property_test.dart)).
+
+## Reacting: watch `appLifecycle`
+
+For behavior that depends on the state, rather than work that must run on a transition, watch it like any value:
+
+```dart
+class LiveClock extends OrvoWidget {
+  const LiveClock({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final visible = ref.watch(appLifecycle).visible;
+    return Text(visible ? 'live' : 'paused while hidden');
+  }
+}
+```
+
+The dogfood app uses both: a hook that writes bookmarks when the app is hidden, and a check on becoming visible that reloads a feed older than five minutes or one whose last load failed.
+
+## Platforms at a glance
+
+| | Going away | Coming back |
+|---|---|---|
+| Android, iOS | `inactive` → `hidden` → `paused` | `hidden` → `inactive` → `resumed` |
+| Web | `inactive` → `hidden` (tab hidden or closing) | `inactive` → `resumed` |
+| macOS, Windows, Linux | `inactive` → `hidden` (minimized) | `inactive` → `resumed` |
+
+The sequences, with the Flutter and engine sources they come from: [PLATFORMS.md](https://github.com/abdullahtas0/orvo/blob/main/docs/PLATFORMS.md). `package:orvo/testing.dart` contains each one, so you can test your saving logic for every platform without a device ([Testing](06-testing.md)).
+
+Next: [Testing](06-testing.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/06-testing.md -->
+
+# Testing
+
+State that lives in definitions is easy to test: create a container, override what talks to the outside world, write, read, assert. `package:orvo/testing.dart` adds the few helpers that make the async and time-dependent parts as easy, and it does not depend on `flutter_test`, so your state tests run with `package:test` on the VM, with dart2js and with dart2wasm.
+
+## Containers and overrides
+
+`testContainer()` is an `OrvoContainer` with synchronous effects: a listener sees a write before `set` returns. Override the edges, never the logic:
+
+```dart
+final greetingText = asyncDerived(
+  (ref) => ref.watch(api).greet(ref.watch(name)),
+  name: 'greetingText',
+);
+
+class FakeApi implements Api {
+  @override
+  Future<String> greet(String name) async => 'hi $name';
+}
+
+void asyncTests() {
+  test('greets with the overridden api', () async {
+    final container = testContainer(
+      overrides: [api.overrideWithValue(FakeApi())],
+    );
+    addTearDown(container.dispose);
+    expect(await container.read(greetingText.future), 'hi ada');
+    container.set(name.to('grace'));
+    expect(await container.read(greetingText.future), 'hi grace');
+  });
+}
+```
+
+Await `def.future` to wait for an async value. For other async work, `settle()` lets pending microtasks and zero-delay timers run.
+
+## Time
+
+Pass a `FakeClock` and move it by hand. `AsyncData.updatedAt` comes from the container's clock, so "is this data stale?" is testable without waiting:
+
+```dart
+void clockTests() {
+  test('freshness is measured with a clock you control', () async {
+    final clock = FakeClock(DateTime.utc(2026, 1, 1, 9));
+    final container = testContainer(clock: clock);
+    addTearDown(container.dispose);
+    await container.read(greetingText.future);
+    final loaded = container.read(greetingText) as AsyncData<String>;
+    clock.advance(const Duration(minutes: 10));
+    expect(clock.now().difference(loaded.updatedAt).inMinutes, 10);
+  });
+}
+```
+
+## The lifecycle, per platform
+
+`LifecycleScript` holds the raw sequences each platform delivers; `simulateLifecycle` feeds them to a container:
+
+```dart
+void lifecycleTests() {
+  test('saves when the app goes to the background, on every platform', () {
+    for (final script in [
+      LifecycleScript.mobileToBackground,
+      LifecycleScript.webTabHidden,
+      LifecycleScript.desktopMinimized,
+    ]) {
+      final container = testContainer();
+      var saved = 0;
+      container.lifecycle.on(LifecycleTransition.hidden, () => saved++);
+      simulateLifecycle(container, script);
+      expect(saved, 1);
+      container.dispose();
+    }
+  });
+}
+```
+
+## Why something happened
+
+An `EventRecorder` captures graph events: writes, recomputations, effect runs, each with its cause. Assert on behavior, not just on results:
+
+```dart
+final celsius = state((ref) => 20, name: 'celsius');
+final fahrenheit = derived((ref) => ref.watch(celsius) * 9 / 5 + 32);
+
+void causeTests() {
+  test('knows why a value changed', () {
+    final events = EventRecorder();
+    final container = testContainer(observer: events);
+    addTearDown(container.dispose);
+    container.listen(fahrenheit, (_, _) {});
+    events.clear();
+    container.set(celsius.to(25));
+    final written = events.of<SourceWritten>().single;
+    expect(written.node?.label, 'celsius');
+    expect(container.read(fahrenheit), 77);
+  });
+}
+```
+
+## Recording values over time
+
+`record(container, def)` collects every value a definition takes, which turns "it updated in this order" into one assertion. The README's testing example uses it.
+
+## Widget tests
+
+Widgets are tested with `flutter_test` as usual, wrapped in an `OrvoScope` with overrides. Two flutter_test details matter:
+
+- After a write, `pump()` twice: the first runs the scheduled flush (which marks widgets dirty), the second builds the frame.
+- Keyed nodes are released by a zero-duration timer, which flutter_test runs only when time advances: use `pump(Duration.zero)` to see a release.
+
+Next: [DevTools and debugging](07-devtools.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/07-devtools.md -->
+
+# DevTools and debugging
+
+## The orvo tab
+
+In debug builds, every `OrvoScope` appears in the **orvo** tab of Flutter DevTools:
+
+- **Graph:** every node, its dependencies and dependents, and which widgets watch what.
+- **Values:** each node's value, version, and for async values, freshness.
+- **Timeline:** recomputations, effect runs and writes. Select one to see its **cause chain**: which write, through which dependency, made it run. The chain continues across `await`: the result of an async load links back to the change that started the load ([ADR-0015](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0015-gozlemci-api-cekirdekle-birlikte.md)).
+
+Nothing is recorded until you press **Record events**, and release and profile builds contain none of this code.
+
+## Time travel
+
+The **History** tab lists every state write while recording: which state, its value before and after, when. Click one and the app goes back to the moment right after it: every recorded state takes the value it had then, and everything computed from them follows. **Back to now** returns to the latest state. A change made in the app while you are in the past drops the writes after it, as undo does in an editor ([ADR-0032](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0032-zamanda-gezinme-ve-history.md)).
+
+States are what travels; computed and async values are computed again from them. For undo and redo inside your app, see [History](13-history.md).
+
+## Queries
+
+The **Queries** tab shows every `query`, `paged` list and async value: loading, refreshing, data or error; fresh for how long, or stale; when a released key will be dropped; retries, optimistic changes, the current value. Per query: **Invalidate**, **Refetch**, and fault injection:
+
+- **Fail next:** the next load fails, so you see your error screen and your retry policy at work, without touching the server.
+- **Delay next 3 s:** the next result arrives late, so you see your loading and refreshing states.
+- **Simulate offline:** the app sees the connection drop; refetch on reconnect and offline queues react as on a device.
+
+Offline queues are listed with their pending calls, **Retry** and **Discard head** ([ADR-0033](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0033-query-inspector.md)).
+
+## Why did this rebuild?
+
+Select a widget, effect or derived value in the graph: **Why it rebuilt** follows its latest change back to the write that started it (`count written: 21 → doubled changed to 42 → label changed → CounterText`). The **Performance** tab lists the most expensive computations and effects of the recording (runs, total, average and slowest time) and the most rebuilt widgets; a click selects it in the graph ([ADR-0035](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0035-neden-yeniden-cizildi-ve-performans.md)).
+
+```dart
+void runDebuggable(Widget app) => runApp(
+  OrvoScope(
+    name: 'shop',
+    // Show values in DevTools (debug builds only); the default shows types.
+    describeValue: (value) => '$value',
+    child: app,
+  ),
+);
+```
+
+## Privacy
+
+By default DevTools and observers see only the **type** of a value. `describeValue` opts in to more. A node created with `sensitive: true` is always redacted, whatever `describeValue` does, including in error messages and snapshots:
+
+```dart
+final authToken = state<String?>((ref) => null, sensitive: true, name: 'token');
+```
+
+A property test writes random secrets into random sensitive nodes and checks that no event and no snapshot ever contains them ([INV-51](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## Observers
+
+The same events DevTools uses are available to your code, for logging or analytics:
+
+```dart
+final class PrintWrites implements GraphObserver {
+  @override
+  void onEvent(GraphEvent event) {
+    if (event is SourceWritten) {
+      debugPrint('${event.node?.label} = ${event.value}');
+    }
+  }
+}
+```
+
+Pass it as `OrvoScope(observer: PrintWrites())`. `container.inspect()` returns a snapshot of the whole graph without computing anything.
+
+## Error codes
+
+| Code | Error | Usually means |
+|---|---|---|
+| OV001 | `CycleError` | two values depend on each other |
+| OV002 | `DisposedNodeError` | a node was used after its container was disposed |
+| OV003 | `WriteDuringComputeError` | a `derived` computation tried to write |
+| OV004 | `EffectLoopError` | effects kept triggering each other |
+| OV005 | `EffectErrors` | several effects failed in one flush |
+| OV006 | `LifecycleHookErrors` | lifecycle hooks failed |
+| OV007 | `MissingScopeError` | a widget needs an `OrvoScope` above it |
+| OV008 | `ActionCancelled` | an action did not run (dropped, superseded, debounced, disposed) |
+| OV009 | `ActionDuringComputeError` | an action was run inside a computation |
+| OV010 | `NestedScopeError` | a nested `OrvoScope` set a root-only option |
+
+Each has a page with the cause and the fix: [error reference](https://github.com/abdullahtas0/orvo/blob/main/docs/errors.md).
+
+Next: [Recipes](08-recipes.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/08-recipes.md -->
+
+# Recipes
+
+Patterns from real code. Each one is compiled in CI, and most come from [orvo news](https://github.com/abdullahtas0/orvo/tree/main/apps/orvo_news), the Hacker News reader written to put orvo to work.
+
+## Search as you type
+
+```dart
+final query = state((ref) => '', name: 'query');
+
+final typeQuery = action(
+  (ref, String text) => ref.set(query.to(text.trim())),
+  concurrency: const Concurrency.debounce(Duration(milliseconds: 300)),
+  name: 'typeQuery',
+);
+
+final results = asyncDerived((ref) async {
+  final text = ref.watch(query);
+  if (text.isEmpty) return const <String>[];
+  return ref
+      .watch(searchApi)
+      .search(text, abort: ref.cancelSignal.whenCancelled);
+}, name: 'results');
+```
+
+In the text field: `onChanged: (text) => ref.run(typeQuery, text)`. The query is stored once typing pauses, a new query aborts the request in flight, and the previous results stay visible while the next ones load. An empty query sends nothing.
+
+## Infinite scroll
+
+Use `paged` from `package:orvo/collection.dart`: it tracks the next page, whether one is loading, the end of the list and a failed page, and starts over when the list's inputs change. See [Lists that grow with `paged`](10-paged.md); orvo news builds its feed with it.
+
+## Saving settings
+
+Use `persisted` from `package:orvo/persist.dart`. It saves after changes, right away when the app is hidden, and in order, with versions and migrations. See [Saved state with `persisted`](11-persist.md). orvo news stores its bookmarks, read stories and theme with it.
+
+## Optimistic updates
+
+```dart
+final likes = family((int postId) => state((ref) => 0, name: 'likes($postId)'));
+
+final like = action((ref, int postId) async {
+  ref.update(likes(postId), (n) => n + 1); // show it now
+  try {
+    await ref.read(payments).track('like $postId');
+  } catch (_) {
+    ref.update(likes(postId), (n) => n - 1); // roll back
+    rethrow;
+  }
+}, name: 'like');
+```
+
+The count changes at once; if the request fails, it goes back and the error lands in the action's state. Each post has its own count, so a like rebuilds one row.
+
+This is for local state. For server data loaded with `query`, use `ref.optimistic`: it keeps the change as a layer on top of the server's data, so a failure undoes only its own change, and the old value does not flash back after success ([guide](09-query.md#showing-a-write-before-the-server-confirms-it-optimistic)).
+
+## Routing with GoRouter
+
+```dart
+/// The signed-in user, or null.
+final session = state<User?>((ref) => null, name: 'session');
+final isSignedIn = derived((ref) => ref.watch(session) != null);
+
+/// Data that belongs to the signed-in user.
+final inbox = query((ref) async {
+  final user = ref.watch(session);
+  return user == null ? <String>[] : ['Welcome, ${user.name}'];
+}, name: 'inbox');
+
+final signOut = action((ref, Object? _) {
+  ref.set(session.to(null));
+  // Queries that read `session` reload by themselves; anything cached
+  // for the old user that does not read it is dropped here.
+  ref.invalidate(inbox);
+});
+
+GoRouter appRouter(OrvoContainer container) => GoRouter(
+  // GoRouter re-runs redirect when this notifies: sign in and sign out
+  // move the user at once, from anywhere in the app.
+  refreshListenable: container.listenable(isSignedIn),
+  redirect: (context, state) {
+    final signedIn = container.read(isSignedIn);
+    final atSignIn = state.matchedLocation == '/sign-in';
+    if (!signedIn) return atSignIn ? null : '/sign-in';
+    return atSignIn ? '/' : null;
+  },
+  routes: [
+    GoRoute(path: '/', builder: (context, state) => const InboxPage()),
+    GoRoute(path: '/sign-in', builder: (context, state) => const SignInPage()),
+  ],
+);
+
+class RouterApp extends StatefulWidget {
+  const RouterApp({super.key});
+
+  @override
+  State<RouterApp> createState() => _RouterAppState();
+}
+
+class _RouterAppState extends State<RouterApp> {
+  GoRouter? _router;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _router ??= appRouter(OrvoScope.containerOf(context));
+  }
+
+  @override
+  void dispose() {
+    _router?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      MaterialApp.router(routerConfig: _router);
+}
+```
+
+`ref.listenable(def)` turns any definition into a `ValueListenable`, which GoRouter's `refreshListenable` (and `ValueListenableBuilder`, `AnimatedBuilder`) takes. `redirect` reads the session without a `BuildContext`. Signing out clears the session; queries that read it reload by themselves, and `invalidate` drops what was cached for the old user ([ADR-0036](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0036-listenable-ve-entegrasyonlar.md)).
+
+## Cancelling Dio and http requests
+
+When a query is replaced or nothing watches it any more, its `cancelSignal` fires. Hand it to your HTTP client:
+
+```dart
+final userById = family(
+  (int id) => query((ref) async {
+    // One line: orvo's cancel signal cancels Dio's request.
+    final token = CancelToken();
+    ref.cancelSignal.onCancel(token.cancel);
+    final response = await ref
+        .watch(dio)
+        .get<Map<String, Object?>>('/users/$id', cancelToken: token);
+    return User(response.data!['name']! as String);
+  }),
+);
+```
+
+```dart
+final userByIdHttp = family(
+  (int id) => query((ref) async {
+    // package:http aborts the request when the signal fires.
+    final request = http.AbortableRequest(
+      'GET',
+      Uri.parse('https://example.com/users/$id'),
+      abortTrigger: ref.cancelSignal.whenCancelled,
+    );
+    final response = await http.Response.fromStream(
+      await ref.watch(httpClient).send(request),
+    );
+    final json = jsonDecode(response.body) as Map<String, Object?>;
+    return User(json['name']! as String);
+  }),
+);
+```
+
+No adapter package needed: `onCancel` and `whenCancelled` are all it takes.
+
+## Pull to refresh
+
+`RefreshIndicator` wants a `Future` that ends when the refresh is done. Refresh, then await the definition's future, as in the async guide's `ProfileScreen` ([Async data](02-async.md#3-refreshing-and-waiting-for-it)). On desktop and the web, add a refresh button too: a mouse does not drag scroll views by default, so pull to refresh is touch-only.
+
+---
+
+Back to the [README](../../README.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/09-query.md -->
+
+# Server data with `query`
+
+Most of what an app shows comes from a server. `asyncDerived` already loads it, cancels it, shares it and keeps the old data on screen while it reloads. A server adds questions `asyncDerived` does not answer: how old may the data be before it is fetched again, what happens when the user comes back to the app, or comes back online, how often to try again after a failure, and what to reload after a write. `query` answers them.
+
+```dart
+import 'package:orvo/query.dart';
+```
+
+```dart
+final todos = query(
+  (ref) => ref.watch(todoApi).todos(cancel: ref.cancelSignal),
+  staleTime: const Duration(minutes: 1),
+  name: 'todos',
+);
+```
+
+A query is an ordinary async definition (`AsyncDerivedDef`). Watch it, await `todos.future`, refresh it, put it in a `family`, override it in tests, see it in DevTools. Nothing else in your code changes ([ADR-0023](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0023-query.md)).
+
+## Fresh and stale
+
+Data is **fresh** for `staleTime` after it loaded (the container's clock, so tests can move it), then **stale**. Stale data stays on screen; it is reloaded in the background when one of these happens while the query is on screen:
+
+| Trigger | Option | Default |
+|---|---|---|
+| it is watched again after nothing watched it | always | |
+| the app becomes visible | `refetchOnVisible` | on |
+| the device comes back online | `refetchOnReconnect` | on |
+| a timer, while the app is visible | `refetchInterval` | off |
+
+Fresh data never goes to the network on any trigger ([INV-36](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A query that nothing watches never goes to the network on any trigger, and polling stops while the app is hidden ([INV-37](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+The default `staleTime` is zero: data is stale at once, but it is still only reloaded on a trigger. Set it to how long your data stays true.
+
+A change in what the query watches is not a trigger, it is a different query: if `todo` watches the signed-in user and the user changes, it loads again at once, watched or not, because showing the old user's data would be wrong.
+
+## Data per key, kept for a while
+
+```dart
+final todo = family(
+  (int id) => query(
+    (ref) => ref.watch(todoApi).todo(id, cancel: ref.cancelSignal),
+    staleTime: const Duration(minutes: 1),
+    cacheTime: const Duration(minutes: 10),
+    name: 'todo($id)',
+  ),
+);
+
+class TodoTitle extends OrvoWidget {
+  const TodoTitle(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) => switch (ref.watch(todo(id))) {
+    AsyncData(:final value) => Text(value.title),
+    AsyncLoading(retryCount: > 0) => const Text('Reconnecting…'),
+    AsyncError(:final error) => Text('Could not load: $error'),
+    _ => const Text('…'),
+  };
+}
+```
+
+A keyed query works like any `family` member, with one difference: when nothing watches a key, it is kept for `cacheTime` (default 5 minutes) instead of being released at once. Open todo 3, go back, open it again within a minute: no spinner, no request. After `cacheTime` with no watcher, it is released.
+
+If the last watcher leaves while the key is loading, the load is cancelled and the next watcher starts it again, unless someone awaits its `future`. Leaving a page stops its requests.
+
+## Trying again
+
+A failed load is retried, by default up to 3 times, 200 ms, 400 ms, then 800 ms apart (`RetryPolicy.exponential`). While retrying, the value is `AsyncLoading` with the previous data, the last error (`lastError`) and the attempt (`retryCount`), so the screen can say "reconnecting" instead of showing an error that may go away. When the last attempt fails, the value is `AsyncError` ([INV-38](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+Programming errors (subclasses of `Error`, such as a `TypeError` in your parsing) are not retried: trying again would fail the same way. A cancelled load is not retried either.
+
+```dart
+final serverStatus = query(
+  (ref) => ref.watch(todoApi).todos(cancel: ref.cancelSignal),
+  refetchInterval: const Duration(seconds: 30), // only while visible
+  retry: const RetryPolicy.exponential(maxRetries: 5),
+  name: 'serverStatus',
+);
+```
+
+`RetryPolicy((retryCount, error) => ...)` decides per error: return the wait before the next attempt, or null to stop. `RetryPolicy.none` turns retries off.
+
+## After a write: `invalidate`
+
+```dart
+final completeTodo = action((ref, int id) async {
+  await ref.read(todoApi).complete(id);
+  ref.invalidate(todo(id)); // reloads it if it is on screen
+  ref.invalidate(todos);
+}, name: 'completeTodo');
+```
+
+`ref.invalidate(query)` marks a query stale. If it is on screen it reloads now; otherwise on its next watch. `ref.invalidate(todo)`, with the family itself, does that for every key, and keys reloaded together recompute what depends on all of them once.
+
+## Showing a write before the server confirms it: `optimistic`
+
+```dart
+final markDone = action(
+  (ref, int id) => ref.optimistic(
+    todos,
+    // Shown at once. Applying it twice gives the same list: a reload can
+    // bring the server's copy while the change is still shown.
+    (list) => [
+      for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+    ],
+    () => ref.read(todoApi).complete(id),
+  ),
+  name: 'markDone',
+);
+```
+
+`ref.optimistic(target, update, request)` shows `update` applied to the query's data at once and runs `request` ([ADR-0027](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0027-iyimser-guncelleme.md)).
+
+- **A layer, not a snapshot.** The change sits on top of the server's data. Data that arrives while the request runs is shown with the change on top, and other optimistic changes keep theirs. Restoring a snapshot on failure, the usual recipe, would erase them ([INV-44](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+- **Failure:** only this change is undone, and the error is rethrown, so in an action it lands in the action's state.
+- **Success:** the query is invalidated and reloads if it is watched. The change stays until that reload's data arrives, so the old value never flashes back.
+- **Write the change so that applying it twice is harmless** ("mark done", "add if missing"). The server may already have the change when a reload arrives, while the change is still shown on top.
+
+It takes async definitions only. A plain `state` has no server copy to reconcile with; the [recipe](08-recipes.md#optimistic-updates) covers it.
+
+### Several places at once: `optimisticAll`
+
+A real "mark done" changes the list, the detail of that todo, and a counter. `ref.optimisticAll` does it in one transaction: one request, every change shown at once, all undone together if it fails ([ADR-0034](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0034-cok-hedefli-optimistic.md)).
+
+```dart
+/// The list, every cached todo with this id, and the counter change at
+/// once; a failure undoes all three.
+final markDoneEverywhere = action(
+  (ref, int id) => ref.optimisticAll([
+    todos.change(
+      (list) => [
+        for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+      ],
+    ),
+    todo.changeEach((t) => t.id == id ? Todo(t.id, t.title, done: true) : t),
+    doneCount.change((n) => n + 1),
+  ], () => ref.read(todoApi).complete(id)),
+  name: 'markDoneEverywhere',
+);
+```
+
+- `def.change(update)` changes one async definition; `family.changeEach(update)` changes every member of a family that has a node, so an item cached under several keys changes everywhere.
+- On a `paged` list, `page.withItems(...)` changes rows and keeps the pages, the cursor and the loading state.
+- Each change follows the rules above: a layer on top of the server's data, kept until the reload after success arrives ([INV-55](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## Online and offline
+
+orvo does not depend on a connectivity plugin. It has a definition, `online`, that starts as true; feed it from the plugin you use:
+
+```dart
+/// Feed `online` from any connectivity source, for example the
+/// connectivity_plus plugin's stream. Stale queries that are on screen
+/// reload when it turns true.
+void bindConnectivity(OrvoContainer container, Stream<bool> isOnline) {
+  isOnline.listen((value) => container.set(online.to(value)));
+}
+```
+
+When `online` turns from false to true, stale queries that are on screen reload.
+
+## Testing
+
+Tests usually want a failure to show at once. Turn retries off for the whole container; queries that set their own `retry` keep it:
+
+```dart
+void retryTests() {
+  test('a failure shows at once when retries are off', () async {
+    final container = testContainer(
+      overrides: [todoApi.overrideWithValue(FailingApi())],
+      retry: RetryPolicy.none,
+    );
+    addTearDown(container.dispose);
+    container.listen(todo(1), (_, _) {});
+    await settle();
+    expect(container.read(todo(1)).error, isA<FormatException>());
+  });
+}
+```
+
+`OrvoScope(retry: RetryPolicy.none, ...)` does the same in widget tests. Freshness follows the container's `clock`, so a `FakeClock` (or `fake_async` with `clock: () => start.add(async.elapsed)`) moves it without waiting.
+
+## Compared with the alternatives
+
+The same six scenarios run against riverpod 3.5.0, cached_query 3.7.1 and fquery_core 3.1.0 ([results, with sources](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/benchmark/RESULTS.md)):
+
+- riverpod has no stale time ([#1664](https://github.com/rrousselGit/riverpod/issues/1664)) and no reconnect trigger ([#1038](https://github.com/rrousselGit/riverpod/issues/1038)).
+- fquery has no visible or reconnect trigger.
+- cached_query has both, and keeps retrying after the last listener left.
+- cached_query and fquery compute freshness with `DateTime.now()`, so tests cannot move it with a fake clock.
+
+Next: [Recipes](08-recipes.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/10-paged.md -->
+
+# Lists that grow with `paged`
+
+A feed, search results, a catalog: lists too long to load at once are loaded a page at a time as the user scrolls. `paged` does the bookkeeping: which page comes next, whether one is loading, whether the end is reached, what failed, and when to start over.
+
+```dart
+import 'package:orvo/collection.dart';
+```
+
+```dart
+final results = family(
+  (String term) => paged<int, Product>(
+    (ref, offset) async {
+      final page = await ref
+          .watch(shopApi)
+          .search(term, offset: offset, cancel: ref.cancelSignal);
+      return PageResult(page, next: page.length < 20 ? null : offset + 20);
+    },
+    first: 0,
+    name: 'results($term)',
+  ),
+);
+
+class Results extends OrvoWidget {
+  const Results(this.term, {super.key});
+
+  final String term;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final value = ref.watch(results(term));
+    final list = value.valueOrNull; // kept while a new search loads
+    if (list == null) {
+      return value is AsyncError
+          ? Text('Could not search: ${value.error}')
+          : const CircularProgressIndicator();
+    }
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n.metrics.extentAfter < 500) ref.loadMore(results(term));
+        return false;
+      },
+      child: ListView(
+        children: [
+          for (final product in list.items) Text(product.name),
+          if (list.isLoadingMore) const LinearProgressIndicator(),
+          if (list.loadMoreError != null)
+            TextButton(
+              onPressed: () => ref.loadMore(results(term)),
+              child: const Text('Could not load more. Retry'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+```
+
+`paged` returns an ordinary async definition, so it works with `family` (one list per search term here), `ref.watch`, `refresh`, overrides and DevTools ([ADR-0026](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0026-sayfali-liste.md)).
+
+## The fetch and the cursor
+
+The function loads the page at a cursor and returns a `PageResult` with the page's items and the cursor of the next page, or `null` at the end. The first page is at `first`. The cursor can be anything the server uses: an offset (`int`), an opaque token (`String`), a page number.
+
+## The value
+
+The value is an `AsyncValue<PagedList<T>>`:
+
+- **First page:** the surrounding `AsyncValue` is its state: `AsyncLoading` while it loads, `AsyncError` if it failed, `AsyncData` once it is there.
+- **Later pages:** their state is in the `PagedList`: `isLoadingMore` and `loadMoreError`. The list stays on screen while the next page loads, and after it fails.
+- **`items`** holds every loaded item, page after page. `hasMore` tells whether a next page exists, and `pageCount` how many pages are loaded.
+
+## Loading more
+
+`ref.loadMore(def)` loads the next page. It does nothing before the first page, while a page loads, or at the end, so it can be called on every scroll event. After a failure, calling it again retries the same page. It never throws, and completes when the page is in the list, failed, or was not started.
+
+## Starting over
+
+The list starts again from its first page when:
+
+- a value the first page watched changes (the search term, the selected feed, the API client);
+- or `refresh` is called (pull to refresh).
+
+Until the new first page arrives, the old pages stay on screen in `AsyncLoading.previous`, so `valueOrNull` keeps the list (INV-30). A page load in progress is cancelled through `ref.cancelSignal`, and its result never enters the list ([INV-39](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+In later pages, `ref.watch` reads without depending: what the list starts over on is what its first page watched.
+
+## Items that change on their own
+
+When items change on their own (a product's price, a story's score), let the list hold ids and each row watch its item:
+
+```dart
+final product = family(
+  (int id) => query(
+    (ref) => ref.watch(shopApi).product(id, cancel: ref.cancelSignal),
+    staleTime: const Duration(minutes: 5),
+    name: 'product($id)',
+  ),
+);
+
+final productIds = query(
+  (ref) => ref.watch(shopApi).productIds(cancel: ref.cancelSignal),
+  name: 'productIds',
+);
+
+/// The list holds ids; each row watches its product, so a product that
+/// reloads anywhere updates in the list too.
+final catalog = paged<int, int>(
+  (ref, offset) async {
+    final ids = await ref.watch(productIds.future);
+    final end = math.min(offset + 20, ids.length);
+    final page = ids.sublist(offset, end);
+    // Load the page's products before it is shown. Read, not watched: one
+    // product reloading must not send the list back to its first page.
+    await Future.wait([for (final id in page) ref.read(product(id).future)]);
+    return PageResult(page, next: end < ids.length ? end : null);
+  },
+  first: 0,
+  name: 'catalog',
+);
+
+class CatalogRow extends OrvoWidget {
+  const CatalogRow(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) =>
+      Text(ref.watch(product(id)).valueOrNull?.name ?? '…');
+}
+```
+
+The page reads its products before it returns, so the rows find them loaded. A keyed `query` is kept for its cache time after nothing watches it, so the row's watch is served from the cache. A product that reloads anywhere, for example on its detail page, updates in the list too, and the list keeps its pages. orvo news builds its feed this way.
+
+## Changing a row before the server confirms it
+
+`ref.optimisticAll` changes a row of a loaded list together with the other places the item appears: `feed.change((page) => page.withItems(...))` replaces the rows and keeps the pages, the cursor and the loading state. A failure undoes it ([guide](09-query.md#several-places-at-once-optimisticall)).
+
+## Testing
+
+An override replaces the first page only; the next pages still come from the definition's function. To fake a backend, override the service the function watches:
+
+```dart
+final container = OrvoContainer(
+  overrides: [shopApi.overrideWithValue(FakeShopApi())],
+);
+```
+
+## What it does not do yet
+
+- **Reloading every loaded page on refresh** (TanStack Query does this): `refresh` starts again from the first page.
+- **Freshness and refetch triggers** like `query`'s: a `paged` list reloads only when its first page's inputs change or on `refresh`. Its items can be queries, as above.
+
+
+---
+
+<!-- packages/orvo/doc/guide/11-persist.md -->
+
+# Saved state with `persisted`
+
+Settings, drafts, bookmarks: some state should still be there after the app restarts. `persisted` saves a state when it changes and restores it when the app starts. It handles the parts that are easy to get wrong by hand: saving at the right time on every platform, writing in order, versions, and data that cannot be read.
+
+```dart
+import 'package:orvo/persist.dart';
+```
+
+```dart
+final themeMode = persisted<ThemeMode>(
+  (ref) => ThemeMode.system,
+  key: 'theme',
+  codec: PersistCodec.enumByName(ThemeMode.values),
+);
+
+final notes = persisted<List<Note>>(
+  (ref) => const [],
+  key: 'notes',
+  codec: PersistCodec.json(
+    (list) => [for (final note in list) note.toJson()],
+    (json) => [for (final note in json! as List<Object?>) Note.fromJson(note)],
+  ),
+  version: 2,
+  // Version 1 stored notes without tags.
+  migrate: {1: addEmptyTags},
+);
+
+String addEmptyTags(String v1) => jsonEncode([
+  for (final note in jsonDecode(v1) as List<Object?>)
+    {...note! as Map<String, Object?>, 'tags': <String>[]},
+]);
+```
+
+A `persisted` state is an ordinary `StateDef`: `ref.set`, `ref.update`, `family` and overrides work as for any state ([ADR-0028](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0028-kalicilik.md)).
+
+## The store
+
+orvo depends on no storage package. Implement `PersistStore` over the one you use, and give it to the app:
+
+```dart
+final class PrefsPersistStore implements PersistStore {
+  PrefsPersistStore(this.prefs);
+
+  final Prefs prefs;
+
+  @override
+  String? read(String key) => prefs.getString(key);
+
+  @override
+  Future<void> write(String key, String value) => prefs.setString(key, value);
+}
+
+Widget app(Prefs prefs, Widget child) => OrvoScope(
+  overrides: [persistStore.overrideWithValue(PrefsPersistStore(prefs))],
+  child: child,
+);
+```
+
+A store that answers `read` synchronously (like `SharedPreferencesWithCache`, or hive) restores values before anything reads them, so the first frame already shows the saved theme. An asynchronous store (secure storage) restores them a moment later: the state starts from its initial value, and the saved value replaces it when it arrives, unless the user changed it in the meantime.
+
+Without a store, the first persisted state read throws OV011: storing in memory silently would lose data in production.
+
+## The codec
+
+A `PersistCodec<T>` turns a value into text and back. Three are built in: `PersistCodec.json(toJson, fromJson)`, `PersistCodec.string`, and `PersistCodec.enumByName(values)`. Either side may return a `Future`, so a large value can be decoded in an isolate with Flutter's `compute`.
+
+## When it saves
+
+- **After a change:** `debounce` later (300 ms by default). A burst of changes is one write.
+- **In order:** a change made while a write runs is written after it, so the stored value is always the latest one.
+- **Right away when the app is hidden:** the one signal every platform sends before an app can disappear (INV-24). The same happens when a keyed state is released and when the container is disposed.
+- **After a failed write:** it is tried again on the next change, hide or dispose.
+
+Restoring a value is not a change: it is not written back.
+
+## Versions and migrations
+
+The stored text starts with its version (`orvo:v2`). When `version` goes up, give `migrate` a step for each older version: `migrate[n]` turns version n's text into version n + 1's, and the steps run in a chain. Text stored without orvo's header, for example by your own code before you used `persisted`, is version 0, so `migrate: {0: ...}` takes it over.
+
+## When it cannot read the data
+
+If the stored text cannot be read, decoded or migrated (a missing step, a codec that throws, data from a newer version of the app):
+
+- the state starts from its initial value;
+- a `PersistError` (OV012) goes to `onError`, or to the zone's error handler (in Flutter, `PlatformDispatcher.instance.onError`);
+- the stored text is **not** overwritten until the user changes the value, so a fix in the next version can still read it ([INV-45](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## Testing
+
+`MemoryPersistStore` keeps values in a map and counts writes:
+
+```dart
+final container = OrvoContainer(
+  overrides: [
+    persistStore.overrideWithValue(
+      MemoryPersistStore({'theme': 'orvo:v1\ndark'}),
+    ),
+  ],
+);
+```
+
+## Coming back after the OS killed the app: `restorable`
+
+Android and iOS kill apps in the background to free memory, and start them again when the user comes back. The user expects to find the screen as they left it: the open tab, the selected item, the search they were typing. That is what `restorable` keeps, from `package:orvo/restore.dart` ([ADR-0029](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0029-surec-olumunden-sonra-geri-yukleme.md)):
+
+```dart
+final selectedTab = restorable<int>(
+  (ref) => 0,
+  id: 'selectedTab',
+  codec: PersistCodec(encode: (tab) => '$tab', decode: int.parse),
+);
+
+void main() => runApp(
+  const OrvoScope(
+    restorationId: 'app',
+    child: MaterialApp(home: Home()),
+  ),
+);
+```
+
+- **Turn it on** with `OrvoScope(restorationId: ...)`. The scope keeps restorable values in Flutter's restoration data and restores them before the first frame, so nothing flashes from the initial value.
+- **Only Android and iOS** restore apps. On the web and on desktop, and when the user closes the app themselves, a restorable state starts from its initial value, without an error.
+- **Keep it small:** an id, a page, a filter, not the data itself. Android advises keeping saved state under 50 KB, and debug builds warn when one value is larger. Load the data itself from a `query` or a `persisted` state.
+- **`persisted` or `restorable`?** `persisted` is for what must outlive any restart: settings, drafts, bookmarks. `restorable` is for where the user was when the OS stopped the app.
+- `version`, `migrate` and `onError` work as for `persisted`.
+
+## Calls made while offline: `offlineQueue`
+
+A user adds a todo on the train with no connection. The app must not lose it, must send it when the connection is back, also after a restart, and must keep the order: an "add" sent after the "edit" of the same todo fails. `offlineQueue` does that ([ADR-0030](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0030-offline-kuyruk.md)):
+
+```dart
+final addTodo = action(
+  (ref, ({String id, String title}) todo) =>
+      ref.read(todoApi).add(todo.id, todo.title),
+  name: 'addTodo',
+);
+final deleteTodo = action(
+  (ref, String id) => ref.read(todoApi).delete(id),
+  name: 'deleteTodo',
+);
+
+final todoQueue = offlineQueue(
+  key: 'todos.queue',
+  actions: [
+    addTodo.queued(
+      id: 'addTodo',
+      codec: PersistCodec.json((todo) => {'id': todo.id, 'title': todo.title}, (
+        json,
+      ) {
+        final map = json! as Map<String, Object?>;
+        return (id: map['id']! as String, title: map['title']! as String);
+      }),
+    ),
+    deleteTodo.queued(id: 'deleteTodo', codec: PersistCodec.string),
+  ],
+);
+
+// The id is made on the device, so a call that runs twice adds one todo.
+Future<void> add(Ref ref, String title) => ref.enqueue(todoQueue, addTodo, (
+  id: '${DateTime.now().microsecondsSinceEpoch}',
+  title: title,
+));
+
+class PendingBadge extends OrvoWidget {
+  const PendingBadge({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final status = ref.watch(todoQueue.status);
+    if (status.pending.isEmpty) return const SizedBox.shrink();
+    return Text('${status.pending.length} waiting to sync');
+  }
+}
+```
+
+- **`ref.enqueue`** stores the call (in `persistStore`, at once) and returns when it is stored. The call runs when the device is `online`, after every call queued before it.
+- **One at a time, in order.** A failure while offline waits for the connection. A failure while online is retried with the queue's `retry` policy.
+- **When the policy gives up**, the queue stops, because later calls may depend on this one. `status.isBlocked` and `status.lastError` show it; `ref.retryQueue` tries again, `ref.discardHead` drops the call.
+- **At least once.** A call leaves the queue only after it succeeded. If the app dies after the server applied a call but before it left the queue, it is sent again on the next start. So make queued actions safe to repeat: create ids on the device, as above.
+- **Start it.** Calls left by an earlier session start when the queue is first read: watch `status` somewhere (the badge above), or read it at startup.
+- **`queued` names the action in storage.** Keep the `id` when you rename the action.
+
+
+---
+
+<!-- packages/orvo/doc/guide/12-scopes.md -->
+
+# Scopes: a different value for one part of the tree
+
+Some values belong to a part of the screen, not to the whole app: the todo a list row shows, the user a dialog edits, the fake data a preview runs on. An `OrvoScope` inside another one replaces definitions for the widgets below it and shares everything else with the scope above ([ADR-0031](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0031-alt-agac-scope.md)).
+
+## A value per row
+
+```dart
+/// The todo a row shows. Each row's scope gives its own.
+final currentTodo = state<Todo>(
+  (ref) => throw StateError('currentTodo is set by the row scope'),
+  name: 'currentTodo',
+);
+
+/// Depends on the row: each row computes its own.
+final isSelected = derived(
+  (ref) => ref.watch(selectedId) == ref.watch(currentTodo).id,
+  name: 'isSelected',
+);
+
+/// Depends on the row through an await: also per row.
+final author = asyncDerived((ref) async {
+  final todo = ref.watch(currentTodo);
+  return ref.watch(todoApi).author(todo.id, cancel: ref.cancelSignal);
+}, name: 'author');
+
+class TodoList extends OrvoWidget {
+  const TodoList({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final list = ref.watch(todos).valueOrNull ?? const <Todo>[];
+    return ListView(
+      children: [
+        for (final todo in list)
+          OrvoScope(
+            key: ValueKey(todo.id),
+            overrides: [currentTodo.overrideWithValue(todo)],
+            child: const TodoTile(),
+          ),
+      ],
+    );
+  }
+}
+
+class TodoTile extends OrvoWidget {
+  const TodoTile({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final todo = ref.watch(currentTodo);
+    return ListTile(
+      title: Text(todo.title),
+      subtitle: Text(ref.watch(author).valueOrNull ?? '…'),
+      selected: ref.watch(isSelected),
+      // A state the row does not override is the app's: this selects the
+      // todo for every widget that watches selectedId.
+      onTap: () => ref.set(selectedId.to(todo.id)),
+    );
+  }
+}
+```
+
+Each row is an `OrvoScope` that overrides `currentTodo`. The widgets below it read the row's todo with `ref.watch(currentTodo)`; nothing passes it down as a parameter.
+
+## What a scope shares, and what it computes
+
+You do not declare which definitions belong to a scope. orvo follows what each one reads:
+
+- **Overridden:** the scope's own. `currentTodo` above.
+- **A state that is not overridden:** the outer scope's. `selectedId` is the app's; a row that writes it selects the todo for everyone.
+- **A computed definition** (`derived`, `asyncDerived`, `query`, `paged`): computed by the scope if it depends on an override, directly or through other definitions; otherwise shared. `isSelected` and `author` read `currentTodo`, so each row computes its own. `todos` reads nothing a row overrides, so all rows share one request, one cache and one `invalidate`.
+- **An action:** shared, with its state and its concurrency policy. Its body reads and writes through the scope that ran it, so an action run from a row sees the row's todo.
+
+Dependencies change while the app runs: a definition can start reading an override after a branch flips or after an `await`. orvo notices at that moment and moves the definition into the scope, before anyone in the scope sees a value computed without the override. A definition that moved stays in the scope until the scope goes away.
+
+With riverpod 3.5, the same row needs `dependencies: [currentTodo]` on every provider that reads it, and on every provider that reads those, kept in sync by hand; a missing entry is caught by a debug assert when the read happens (sources in ADR-0031). orvo has no such list to forget.
+
+## A preview with fake data
+
+```dart
+/// A screen previewed with fake data: everything below sees the fake API,
+/// and what reads it (the todos query, every row's author) is computed
+/// for the preview. The rest of the app is untouched.
+class TodosPreview extends StatelessWidget {
+  const TodosPreview({super.key});
+
+  @override
+  Widget build(BuildContext context) => OrvoScope(
+    overrides: [todoApi.overrideWithValue(FakeTodoApi())],
+    child: const TodoList(),
+  );
+}
+```
+
+Everything that reads `todoApi` inside the preview (the `todos` query and every row's `author`) runs against the fake API. The real app next to it keeps its own data.
+
+## When the override changes
+
+A row that rebuilds with a different todo does not need a new scope: when the `overrideWithValue` value changes (by `==`), the scope writes it and what depends on it updates. Functions given with `overrideWith` are kept from the first build, since a new closure arrives on every build. The set of overridden definitions cannot change; give the `OrvoScope` a new `key` for a different set.
+
+A nested scope only takes `overrides`. The observer, the DevTools name, the retry policy, `describeValue` and `restorationId` belong to the root scope; setting one on a nested scope throws OV010.
+
+## Outside widgets
+
+```dart
+void rowOutsideWidgets() {
+  final app = OrvoContainer();
+  final row = app.scope(
+    overrides: [currentTodo.overrideWithValue(const Todo(1, 'Buy milk'))],
+  );
+  row.read(isSelected); // false: computed in the row's scope
+  row.set(selectedId.to(1)); // the app's state
+  row.read(isSelected); // true
+  row.dispose(); // releases what the row computed, nothing of the app's
+  app.dispose();
+}
+```
+
+`container.scope(overrides: ...)` is what a nested `OrvoScope` uses. Dispose the scope when its part of the app goes away. Disposing the outer container disposes its scopes.
+
+## Memory
+
+Removing a scope releases what it created: its overridden nodes, the values it computed for itself, its listeners. Nothing of the outer scope is disposed. A keyed value that only the removed scope watched is released by the outer scope, as when a widget stops watching it.
+
+## Costs
+
+- An app with no nested scope runs none of this: the core checks one null field when a computation reads something for the first time.
+- In a scope, reading a shared value goes through one extra node.
+- The first time a scope reads a computed definition, the outer scope computes it to see what it reads. If it turns out to depend on an override, that computation was not needed; for async work it is a request. An outer query that nothing watches is cancelled as usual.
+
+
+---
+
+<!-- packages/orvo/doc/guide/13-history.md -->
+
+# Undo and redo with `history`
+
+Editors, forms and drawing apps need undo. `history` records changes to a set of states and steps back and forth through them ([ADR-0032](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0032-zamanda-gezinme-ve-history.md)).
+
+```dart
+import 'package:orvo/history.dart';
+```
+
+```dart
+final title = state((ref) => '', name: 'title');
+final body = state((ref) => '', name: 'body');
+final editor = history([title, body], limit: 100);
+
+class EditorToolbar extends OrvoWidget {
+  const EditorToolbar({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => Row(
+    children: [
+      IconButton(
+        onPressed: ref.watch(editor.canUndo) ? () => ref.undo(editor) : null,
+        icon: const Icon(Icons.undo),
+      ),
+      IconButton(
+        onPressed: ref.watch(editor.canRedo) ? () => ref.redo(editor) : null,
+        icon: const Icon(Icons.redo),
+      ),
+    ],
+  );
+}
+```
+
+## What a step is
+
+- **States that change in the same event are one step.** An action that writes the title and the body is undone at once.
+- **A change undone within its event is no step:** writing a value and then the old value again records nothing.
+- **Undo and redo are not steps.** A new change after an undo drops what could be redone.
+- At most `limit` steps are kept; the oldest go first.
+
+## When recording starts
+
+The first time the history is used: watching `canUndo` or `canRedo`, or calling `ref.undo`, `ref.redo` or `ref.clearHistory`. A toolbar that shows the undo button starts it when it appears.
+
+## What it guarantees
+
+After any sequence of changes, undos and redos, the states have exactly the values a model undo stack gives. A property test runs random sequences, with the synchronous and the deferred scheduler, against that model ([INV-52](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## Compared with replay_bloc
+
+replay_bloc gives a `Bloc` or `Cubit` undo and redo. `history` works on any `state`, several at once, without changing how the state is defined. While debugging, the DevTools **History** tab travels through every state write of the app ([DevTools](07-devtools.md#time-travel)).
+
+Next: [Testing](06-testing.md).
+
+
+---
+
+<!-- skills/orvo-actions/SKILL.md -->
+
+---
+name: orvo-actions
+description: >-
+  Use when the user is working with orvo actions: action(), ref.run,
+  runOrThrow, concurrency policies (concurrent, drop, restart, queue,
+  debounce), ActionCancelled and button loading states.
+---
+
+# orvo actions
+
+## Guidelines
+
+- Put every side effect (save, submit, delete, navigate after a write) in an `action((ref, Arg arg) => ...)`. Run it with `ref.run(def, arg)` from a callback.
+- Choose a concurrency policy for what a second call should do while the first is running:
+  - `Concurrency.concurrent` (default): run both.
+  - `Concurrency.drop`: ignore the new call (double taps on submit).
+  - `Concurrency.restart`: cancel the old run, start the new one (search, save latest).
+  - `Concurrency.queue`: run one after another (ordered writes).
+  - `Concurrency.debounce(duration)`: run only after calls stop for `duration` (typing).
+- Pass `ref.cancelSignal` to I/O so a restarted or disposed run stops its request. Use `ref.cancelSignal.onCancel(...)` to abort immediately, `isCancelled` to check after an `await`.
+- `ref.watch(actionDef)` gives the latest run as an `AsyncValue`; use `.isLoading` to disable a button while saving.
+- `ref.run` never throws, so it is safe in `onPressed` without `await`. It returns the result, or `null` when the run failed (the error is in the action's state) or did not run (dropped, superseded, debounced, disposed). Use `ref.runOrThrow` when you need to know: it rethrows the error, or throws `ActionCancelled` (OV008) with a `reason`.
+- An action may read and write any state with `ref.read`, `ref.set` and `ref.update`, and run other actions.
+- Never run an action inside a `derived` computation: it throws `ActionDuringComputeError` (OV009).
+
+## Examples
+
+A save button that restarts on a new save and shows progress:
+
+```dart
+class Note {
+  const Note(this.text);
+  final String text;
+}
+
+class NotesApi {
+  Future<Note> save(Note note, {required CancelSignal cancel}) async => note;
+}
+
+final notesApi = state((ref) => NotesApi(), name: 'notesApi');
+
+final saveNote = action(
+  (ref, Note note) => ref.read(notesApi).save(note, cancel: ref.cancelSignal),
+  concurrency: Concurrency.restart,
+  name: 'saveNote',
+);
+
+class SaveButton extends OrvoWidget {
+  const SaveButton({required this.note, super.key});
+
+  final Note note;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final saving = ref.watch(saveNote).isLoading;
+    return ElevatedButton(
+      onPressed: saving ? null : () => ref.run(saveNote, note),
+      child: Text(saving ? 'Saving…' : 'Save'),
+    );
+  }
+}
+```
+
+
+---
+
+<!-- skills/orvo-async/SKILL.md -->
+
+---
+name: orvo-async
+description: >-
+  Use when the user is working with orvo APIs for asynchronous data:
+  asyncDerived(), AsyncValue (AsyncIdle, AsyncLoading, AsyncData, AsyncError),
+  refresh, cancelling stale requests with CancelSignal, awaiting one async
+  node from another with `.future`, and data per key with family().
+---
+
+# orvo async data
+
+## Guidelines
+
+- Load data with `asyncDerived((ref) async => ...)`. Values it reads with `ref.watch` before the first `await` are dependencies; when one changes, the load runs again.
+- Pass `ref.cancelSignal` to your I/O. When a newer load starts, the older one is cancelled and its result is ignored, so a slow old response never overwrites a newer one.
+- Watching an `asyncDerived` gives an `AsyncValue<T>`, a sealed type. Use an exhaustive `switch` over `AsyncData`, `AsyncError`, `AsyncLoading` and `AsyncIdle`.
+- `AsyncLoading(isRefreshing: true)` still carries the previous data in `valueOrNull`; show it instead of a spinner.
+- `container.refresh(def)` reloads and keeps the previous data while loading.
+- `valueOrNull` is the shortest way to use data in a `derived` value: `ref.watch(user).valueOrNull`.
+- Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
+- To build one async value on another, await it: `final ids = await ref.watch(storyIds.future);`. The dependent reloads when the source reloads, and keeps its previous data meanwhile.
+- In a callback, `await ref.read(def.future)` waits for the load in progress (for example in `RefreshIndicator.onRefresh` after `container.refresh(def)`).
+- For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.
+- A keyed node is released (and its request cancelled) after the current event when nothing watches it. A key that is only read is released too, so watch keys you want to keep.
+
+## Examples
+
+A user loaded by id, shown with every state handled:
+
+```dart
+class User {
+  const User(this.name);
+  final String name;
+}
+
+class Api {
+  Future<User> fetchUser(int id, {required CancelSignal cancel}) async =>
+      User('user $id');
+}
+
+final api = state((ref) => Api(), name: 'api');
+final userId = state((ref) => 1, name: 'userId');
+
+final user = asyncDerived((ref) async {
+  final id = ref.watch(userId);
+  return ref.watch(api).fetchUser(id, cancel: ref.cancelSignal);
+}, name: 'user');
+
+class UserName extends OrvoWidget {
+  const UserName({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    return switch (ref.watch(user)) {
+      AsyncData(:final value) => Text(value.name),
+      AsyncError(:final error) => Text('Error: $error'),
+      AsyncLoading(isRefreshing: true, :final valueOrNull) => Text(
+        '${valueOrNull?.name} (refreshing)',
+      ),
+      AsyncLoading() || AsyncIdle() => const CircularProgressIndicator(),
+    };
+  }
+}
+```
+
+Data per key; each story has its own node:
+
+```dart
+class Story {
+  const Story(this.title);
+  final String title;
+}
+
+class StoriesApi {
+  Future<Story> fetch(int id, {required CancelSignal cancel}) async =>
+      Story('story $id');
+}
+
+final storiesApi = state((ref) => StoriesApi(), name: 'storiesApi');
+
+final story = family(
+  (int id) => asyncDerived(
+    (ref) => ref.watch(storiesApi).fetch(id, cancel: ref.cancelSignal),
+    name: 'story($id)',
+  ),
+);
+
+class StoryTitle extends OrvoWidget {
+  const StoryTitle(this.id, {super.key});
+
+  final int id;
+
+  @override
+  Widget build(BuildContext context, Ref ref) =>
+      Text(ref.watch(story(id)).valueOrNull?.title ?? '…');
+}
+```
+- One tap changing several server values (list, detail, counter): `ref.optimisticAll([todos.change(...), todo.changeEach(...), count.change(...)], () => api.call())` from `package:orvo/query.dart`; all are undone together on failure. Rows of a `paged` list: `page.withItems(...)`.
+- Dio: `ref.cancelSignal.onCancel(token.cancel)`; package:http: `abortTrigger: ref.cancelSignal.whenCancelled`.
+
+
+---
+
+<!-- skills/orvo-core/SKILL.md -->
+
+---
+name: orvo-core
+description: >-
+  Use when the user is working with orvo APIs for synchronous state: state(),
+  derived(), OrvoScope, OrvoWidget, OrvoBuilder, ref.watch, ref.read, ref.set,
+  ref.update, overrides and equality.
+---
+
+# orvo core
+
+## Guidelines
+
+- Declare definitions as top-level `final` variables: `state((ref) => initial)` for data you write, `derived((ref) => ...)` for values computed from other values. Give each a `name:`; it shows up in errors and observer events.
+- Wrap the app once in `OrvoScope`. Without it, `OrvoWidget` and `OrvoBuilder` throw `MissingScopeError` (OV007).
+- In `build`, read with `ref.watch(def)`. The widget rebuilds only when that value changes. In callbacks (`onPressed`, `onChanged`), the same `ref.watch` only reads; `ref.read` is also fine there.
+- Write with `ref.set(def.to(value))` or `ref.update(def, (old) => new)`. There is no `ref.set(def, value)`: `def.to(value)` checks the value against the state's type at compile time, so `const []` for a `List<String>` state infers correctly and a `double` for an `int` state does not compile.
+- Never write inside a `derived` computation: it throws `WriteDuringComputeError` (OV003).
+- Keep `derived` computations pure. Put side effects in actions (see the orvo-actions skill).
+- A value changes when `==` says so. Lists, maps and sets compare by identity: write a new collection (`[...old, item]`) instead of mutating, or pass `equals:`.
+- Derived values read only when something needs them, and recompute only when a dependency really changed. Do not cache them by hand.
+- A derived value must not depend on itself; a cycle throws `CycleError` (OV001) with the path.
+- Replace a definition in tests or for a subtree with `def.overrideWithValue(v)` or `def.overrideWith((ref) => ...)` in `OrvoScope(overrides: [...])` or `testContainer(overrides: [...])`.
+- An `OrvoScope` inside another one is a subtree scope: it takes only `overrides`. Do not add `dependencies` lists (there are none): a definition that reads an override is computed per scope automatically, everything else is shared. A per-row value: `OrvoScope(key: ValueKey(item.id), overrides: [currentItem.overrideWithValue(item)], child: const ItemTile())`.
+- There is no code generation, no annotations and no `BuildContext` needed to read state.
+
+## Examples
+
+A counter and a derived value:
+
+```dart
+final counter = state((ref) => 0, name: 'counter');
+final doubled = derived((ref) => ref.watch(counter) * 2, name: 'doubled');
+
+void main() => runApp(const OrvoScope(child: MaterialApp(home: CounterPage())));
+
+class CounterPage extends OrvoWidget {
+  const CounterPage({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    return Scaffold(
+      body: Center(
+        child: Text('${ref.watch(counter)} × 2 = ${ref.watch(doubled)}'),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => ref.update(counter, (c) => c + 1),
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+```
+- Undo/redo: `history([title, body])` from `package:orvo/history.dart`; `ref.watch(h.canUndo)`, `ref.undo(h)`, `ref.redo(h)`. Do not hand-roll undo stacks.
+- A definition as a Flutter `Listenable` (GoRouter `refreshListenable`, `ValueListenableBuilder`): `ref.listenable(def)`. Do not write a `ChangeNotifier` wrapper.
+
+
+---
+
+<!-- skills/orvo-migrate/SKILL.md -->
+
+---
+name: orvo-migrate
+description: >-
+  Use when the user is migrating a feature from provider, riverpod or bloc to
+  orvo, or asks how a provider/riverpod/bloc concept maps to orvo.
+---
+
+# Migrating to orvo
+
+## Procedure, one feature at a time
+
+1. Add `orvo` to `pubspec.yaml` and wrap the app in `OrvoScope` (inside or next to the existing `ProviderScope` / `MultiBlocProvider`).
+2. Pick one feature. For its Cubit/Bloc/Notifier/ChangeNotifier:
+   - each field of its state → a top-level `state(...)`;
+   - each getter or value computed from other values → `derived(...)`;
+   - each load from a server → `query(...)` (or `asyncDerived(...)`), keyed loads → `family(...)`;
+   - each method or event handler → an `action(...)` with the same concurrency (`restartable()` → `Concurrency.restart`, ...).
+3. Replace `BlocBuilder` / `Consumer` / `context.watch` in that feature's widgets with `OrvoWidget` and `ref.watch`; button handlers call `ref.run(action, arg)`.
+4. Move its tests: `blocTest` / `ProviderContainer` → `testContainer` and `record` (orvo-testing skill).
+5. Delete the old class once nothing uses it; run the app and the tests; then the next feature.
+
+## Guidelines
+
+- Migrate one feature at a time. `OrvoScope` can sit next to `ProviderScope`, `MultiProvider` or `BlocProvider`; they do not interfere. There is no runtime bridge.
+- Map concepts:
+  - provider `ChangeNotifier` / riverpod `Notifier` / bloc `Cubit` state → one `state(...)` per field.
+  - riverpod `Provider`, provider `Selector`, bloc `BlocSelector` → `derived(...)`.
+  - riverpod `FutureProvider` / `AsyncNotifier.build` → `asyncDerived(...)`.
+  - riverpod `.family` → `family((K key) => definition)`, watched as `story(id)`; `autoDispose` is automatic for keyed definitions; `ref.watch(p.future)` → `await ref.watch(def.future)`.
+  - Notifier/Cubit methods and bloc event handlers → one `action(...)` each.
+  - bloc_concurrency `droppable()` / `restartable()` / `sequential()` → `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`.
+  - `ConsumerWidget`, `Consumer`, `BlocBuilder`, `context.watch` → `OrvoWidget` / `OrvoBuilder` with `ref.watch`.
+  - `ProviderContainer` and `blocTest` → `testContainer` and `record` (see the orvo-testing skill).
+- Replace `emit.isDone` checks after `await` with `ref.cancelSignal`, and pass the signal to the I/O call.
+- Save state on `LifecycleTransition.hidden`, not on `paused` or `detached`: those never arrive on desktop.
+- Collections compare by identity: replace in-place mutation (`list.add` then `notifyListeners()`) with writing a new collection.
+- Keep behavior the same first; add policies (debounce, drop) in a separate change.
+
+## Examples
+
+A bloc search handler with `restartable()`, rewritten:
+
+```dart
+// Before (bloc): a SearchBloc with an `on<QueryChanged>` handler using
+// `restartable()`, and a `results` field in its state.
+// After (orvo): one state per field, one action per event.
+class SearchApi {
+  Future<List<String>> search(String q, {required CancelSignal cancel}) async =>
+      [q];
+}
+
+final searchApi = state((ref) => SearchApi(), name: 'searchApi');
+final results = state((ref) => const <String>[], name: 'results');
+
+final queryChanged = action(
+  (ref, String q) async {
+    final found = await ref.read(searchApi).search(q, cancel: ref.cancelSignal);
+    ref.set(results.to(found));
+  },
+  concurrency: Concurrency.restart,
+  name: 'queryChanged',
+);
+```
+
+Saving on hide, which works on every platform:
+
+```dart
+final draft = state((ref) => '', name: 'draft');
+
+void saveDraftOnHide(OrvoContainer container, void Function(String) persist) {
+  // `hidden` is the last reliable signal on every platform: Android, iOS,
+  // web, macOS, Windows and Linux.
+  container.lifecycle.on(LifecycleTransition.hidden, () {
+    persist(container.read(draft));
+  });
+}
+```
+
+
+---
+
+<!-- skills/orvo-testing/SKILL.md -->
+
+---
+name: orvo-testing
+description: >-
+  Use when the user is writing tests for code that uses orvo:
+  package:orvo/testing.dart, testContainer, overrides, record, FakeClock,
+  settle, and lifecycle simulation.
+---
+
+# Testing orvo code
+
+## Guidelines
+
+- Import `package:orvo/testing.dart`. It works with plain `package:test`; Flutter is not required for logic tests.
+- Create a container per test with `testContainer(overrides: [...])` and dispose it with `addTearDown(container.dispose)`.
+- Replace dependencies (APIs, repositories, clocks) with `overrideWithValue` or `overrideWith`; do not mock orvo itself.
+- `record(container, def)` collects every value a definition takes, starting with the current one. Assert the whole sequence.
+- `testContainer` flushes synchronously, so listeners see a `set` right away. After starting async work (`asyncDerived`, actions) whose futures complete without real delays, `await settle()`.
+- Control time instead of sleeping: pass `testContainer(clock: FakeClock())` and call `advance` for timestamps such as `AsyncData.updatedAt`; use `package:fake_async` for debounce and other timers.
+- Simulate the app going to the background with `simulateLifecycle` and a `LifecycleScript`, then check what was saved.
+- For widgets, wrap the widget under test in `OrvoScope(overrides: [...])` and use `flutter_test` as usual.
+
+## Examples
+
+```dart
+final counter = state((ref) => 0, name: 'counter');
+final doubled = derived((ref) => ref.watch(counter) * 2, name: 'doubled');
+
+void main() {
+  test('doubled follows counter', () {
+    final container = testContainer(overrides: [counter.overrideWithValue(2)]);
+    addTearDown(container.dispose);
+    final values = record(container, doubled);
+    container.set(counter.to(5));
+    expect(values.values, [4, 10]);
+  });
+}
+```
+
+
+---
+
+<!-- docs/errors.md -->
+
+# Error reference
+
+Every error orvo raises extends `OrvoError` and has a stable `code`. Search for the code to find this page.
+
+## OV001: Dependency cycle detected (`CycleError`)
+
+**Cause:** a derived value reads itself, directly or through other values. `path` lists the cycle, for example `a -> b -> a`.
+
+**Fix:** break the cycle. If two values depend on each other conditionally, check the branch that closes the loop. The graph recovers as soon as the cycle is gone; no restart is needed.
+
+## OV002: Node used after it was disposed (`DisposedNodeError`)
+
+**Cause:** a value was read or written after its container (or the node itself) was disposed. This usually means a callback outlived its widget or test.
+
+**Fix:** stop listening when the owner goes away (`OrvoWidget` does this for you), and don't keep containers around after `dispose()`.
+
+## OV003: Write during a derived computation (`WriteDuringComputeError`)
+
+**Cause:** a `derived` computation called `ref.set` or `ref.update`. Derived values must be pure; a write would make the result depend on evaluation order.
+
+**Fix:** move the write into an action, an event handler or an effect.
+
+## OV004: Effects did not settle (`EffectLoopError`)
+
+**Cause:** an effect keeps writing a value that triggers itself again, so the flush never ends. It is stopped after 100 passes.
+
+**Fix:** make the write conditional, or derive the value instead of writing it from an effect.
+
+## OV005: Several effects failed in the same flush (`EffectErrors`)
+
+**Cause:** more than one listener or effect threw during one flush. All of them ran; `errors` holds each error with its stack trace.
+
+**Fix:** handle the individual errors listed in the message.
+
+## OV006: Lifecycle hooks failed (`LifecycleHookErrors`)
+
+**Cause:** more than one lifecycle hook threw during one transition. Every hook still ran, so one failing save does not stop the others.
+
+**Fix:** handle the individual errors listed in the message.
+
+## OV007: No OrvoScope found (`MissingScopeError`)
+
+**Cause:** an `OrvoWidget` or `OrvoBuilder` was built without an `OrvoScope` above it.
+
+**Fix:** wrap the app: `runApp(const OrvoScope(child: MyApp()));`
+
+## OV008: Action did not complete (`ActionCancelled`)
+
+**Cause:** thrown by `runOrThrow` only, when the call did not run to a result. `reason` says why:
+- `dropped`: a run was already in progress (`Concurrency.drop`).
+- `superseded`: a newer call replaced it (`Concurrency.restart`).
+- `debounced`: a later call came within the quiet period (`Concurrency.debounce`).
+- `disposed`: the container was disposed.
+
+**Fix:** usually nothing; this is the policy working. Use `run` instead of `runOrThrow` if you don't need to know.
+
+## OV009: Action run inside a derived computation (`ActionDuringComputeError`)
+
+**Cause:** a `derived` computation called `ref.run`. Derived values must not have side effects.
+
+**Fix:** run the action from an event handler, an effect or another action.
+
+## OV010: A nested OrvoScope with a root option (`NestedScopeError`)
+
+**Cause:** an `OrvoScope` below another `OrvoScope` set `observer`, `name`, `retry`, `describeValue` or `restorationId`. A nested scope is a subtree scope of the one above (ADR-0031): it shares the root's graph, observer, lifecycle and restoration data, and only takes `overrides`. Before 1.4, any nested `OrvoScope` was this error (ADR-0022), so that subtree scopes could be added without changing what an existing app does.
+
+**Fix:** set these options on the root `OrvoScope`. If a subtree needs a separate, isolated container (for example an embedded tool with its own state and observer), create the container yourself and use `OrvoScope.withContainer`; it does not inherit anything from the outer scope, and you dispose it.
+
+
+## OV011: Persisted state without a store (`MissingPersistStoreError`)
+
+**Cause:** a `persisted` state was read, but `persistStore` was not overridden. orvo does not pick a storage for you, and storing in memory silently would lose the data in production.
+
+**Fix:** override `persistStore` with your store when you create the container: `OrvoScope(overrides: [persistStore.overrideWithValue(myStore)], child: MyApp())`. In tests, use `MemoryPersistStore()`.
+
+## OV012: Persisted state not restored or saved (`PersistError`)
+
+**Cause:** reading, decoding or migrating the stored value failed (`saving: false`), or saving it failed (`saving: true`). Common reasons: the stored text was written by a newer version of the app, a migration step is missing, or the codec throws on the stored data.
+
+**What happens:**
+- **Restore failed:** the state keeps its initial value. The stored text is not overwritten until the value changes, so a fix in the next version can still read it.
+- **Save failed:** the next change tries again.
+
+The error goes to the `onError` of `persisted`, or to the zone's error handler (in Flutter, `PlatformDispatcher.instance.onError`).
+
+**Fix:** add the missing `migrate` step, or make the codec accept the stored data. `cause` holds the original error.

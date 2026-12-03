@@ -7,6 +7,18 @@ description: >-
 
 # Migrating to orvo
 
+## Procedure, one feature at a time
+
+1. Add `orvo` to `pubspec.yaml` and wrap the app in `OrvoScope` (inside or next to the existing `ProviderScope` / `MultiBlocProvider`).
+2. Pick one feature. For its Cubit/Bloc/Notifier/ChangeNotifier:
+   - each field of its state → a top-level `state(...)`;
+   - each getter or value computed from other values → `derived(...)`;
+   - each load from a server → `query(...)` (or `asyncDerived(...)`), keyed loads → `family(...)`;
+   - each method or event handler → an `action(...)` with the same concurrency (`restartable()` → `Concurrency.restart`, ...).
+3. Replace `BlocBuilder` / `Consumer` / `context.watch` in that feature's widgets with `OrvoWidget` and `ref.watch`; button handlers call `ref.run(action, arg)`.
+4. Move its tests: `blocTest` / `ProviderContainer` → `testContainer` and `record` (orvo-testing skill).
+5. Delete the old class once nothing uses it; run the app and the tests; then the next feature.
+
 ## Guidelines
 
 - Migrate one feature at a time. `OrvoScope` can sit next to `ProviderScope`, `MultiProvider` or `BlocProvider`; they do not interfere. There is no runtime bridge.
