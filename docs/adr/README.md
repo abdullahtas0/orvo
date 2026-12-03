@@ -57,3 +57,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0028](0028-kalicilik.md) | `persisted`: kalıcı state, şema sürümü ve migrasyon | Kabul |
 | [0029](0029-surec-olumunden-sonra-geri-yukleme.md) | `restorable`: süreç ölümünden sonra geri yükleme | Kabul |
 | [0030](0030-offline-kuyruk.md) | `offlineQueue`: bağlantı yokken action'ları saklayıp sırayla oynatmak | Kabul |
+| [0031](0031-alt-agac-scope.md) | Alt ağaç scope'ları: bağımlılığı izleyen otomatik kapsam | Kabul |

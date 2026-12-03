@@ -182,6 +182,20 @@ Hepsi sahte saat (`FakeClock`) ve `simulateLifecycle` ile property testine uygun
 
 ## 1.4: alt ağaç scope'ları ([ADR-0005](adr/0005-hiyerarsik-scope-ve-ref.md))
 
+**Durum (03.12.2026): uygulandı, yayın bekliyor.** Kesin tasarım [ADR-0031](adr/0031-alt-agac-scope.md)'de: bildirim yok, scope hangi tanımı hesaplayacağını bağımlılıkları izleyerek kendisi buluyor.
+- **Kapı:**
+  - INV-48 ve INV-49 yazıldı. 31 senaryo testi, 7 widget testi, örnek kod için 3 test ve iki property testi var. Property testlerinin oracle'ı her scope için bağımsız bir container.
+    - Senkron property testi: dinamik bağımlılıklar, hatalar, bir family, üç seviyeye kadar scope'lar, dinleyiciler, override güncelleme, scope kaldırma.
+    - Async property testi: `await` öncesi ve sonrası okumalar, birbirinin `.future`'ını bekleyen tanımlar.
+    - İkisi de 50.000'er tohumla tarandı. Değişiklikler mutasyonla doğrulandı.
+  - Widget testleri ve örnek kodun testleri var.
+- **Property testlerinin bulduğu hatalar** (hepsi senaryo testine çevrildi):
+  1. Vekil kendi doğrulaması sırasında yerele dönünce dinleyici yeni değeri duymuyordu.
+  2. Yerele dönüş, oluşturulmakta olan bir node'u okuyan async işi hemen başlatıyordu; sahte döngü hatası çıkıyordu.
+  3. Scope'un beklediği `.future`, ebeveynin işi override'ı `await`'ten sonra okuyunca ebeveynin sonucuyla tamamlanıyordu.
+  4. Varsayılanı hata fırlatan scope'lanmış bir tanım ebeveynde node oluşturamadığı için bağımlılık görünmüyordu.
+  5. **1.3.0'da da olan bir hata:** bir `.future` ilk kez okunurken, zamanlanmış başka bir async iş aynı future'ı okursa sahte döngü hatası (OV001) alıyordu. Flutter'ın kare zamanlayıcısı gibi effect'leri erteleyen zamanlayıcılarda oluşuyordu; `main`'de testle tekrarlandı ve düzeltildi.
+
 **Problem:** Bir alt ağaçta bazı tanımları değiştirmek bugün mümkün değil. Örnekler: bir diyalogda farklı bir kullanıcı, bir önizlemede sahte veri. 1.0 iç içe `OrvoScope`'u OV010 ile reddediyor, böylece bu eklenebilir.
 
 **Açık sorular (ADR'de karara bağlanacak):**

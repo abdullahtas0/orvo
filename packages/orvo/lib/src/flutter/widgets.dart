@@ -33,6 +33,27 @@ import 'restoration.dart';
 /// In debug builds the container is visible in the orvo DevTools extension
 /// (dependency graph, values, event timeline with causes) under [name].
 /// Containers passed to [OrvoScope.withContainer] are not.
+///
+/// An `OrvoScope` below another one is a subtree scope (ADR-0031): it
+/// replaces [overrides] for the widgets below it and shares everything else
+/// with the scope above.
+///
+/// ```dart
+/// ListView.builder(
+///   itemBuilder: (context, i) => OrvoScope(
+///     overrides: [currentTodo.overrideWithValue(todos[i])],
+///     child: const TodoTile(),
+///   ),
+/// );
+/// ```
+///
+/// States that are not overridden are the outer scope's, and so are
+/// computed values that do not depend on an override; values that do are
+/// computed for the subtree. When the scope rebuilds with a new value in an
+/// `overrideWithValue`, the subtree sees it (see
+/// [OrvoContainer.updateOverrides]). [observer], [describeValue], [name],
+/// [retry] and [restorationId] belong to the root scope: a nested scope
+/// that sets one throws `NestedScopeError` (OV010).
 class OrvoScope extends StatefulWidget {
   /// Creates a scope with its own container.
   const OrvoScope({
@@ -62,7 +83,8 @@ class OrvoScope extends StatefulWidget {
   /// The widget below this scope.
   final Widget child;
 
-  /// Definitions replaced in this scope's container.
+  /// Definitions replaced in this scope's container, or for the subtree
+  /// below a nested scope.
   final List<Override> overrides;
 
   /// Receives every graph event (DevTools, logging).
@@ -109,7 +131,10 @@ class OrvoScope extends StatefulWidget {
 class _OrvoScopeState extends State<OrvoScope> {
   late final OrvoContainer _container;
   late final bool _owned;
-  late final FlutterLifecycleBinding _lifecycle;
+
+  /// A subtree scope of the container above (ADR-0031).
+  bool _nested = false;
+  FlutterLifecycleBinding? _lifecycle;
   DevToolsObserver? _devTools;
 
   // State restoration (ADR-0029).
@@ -181,12 +206,24 @@ class _OrvoScopeState extends State<OrvoScope> {
   void initState() {
     super.initState();
     _owned = widget.container == null;
-    // Nested scopes with their own container are not supported yet
-    // (ADR-0022); an explicit withContainer is an isolated container.
-    if (_owned &&
-        context.getElementForInheritedWidgetOfExactType<_OrvoInherited>() !=
-            null) {
-      throw NestedScopeError(widget.toString());
+    // Below another scope: a subtree scope of its container (ADR-0031). An
+    // explicit withContainer is an isolated container.
+    final outer = _owned
+        ? context.getElementForInheritedWidgetOfExactType<_OrvoInherited>()
+        : null;
+    if (outer != null) {
+      if (widget.observer != null ||
+          !identical(widget.describeValue, describeTypeOnly) ||
+          widget.name != null ||
+          widget.retry != null ||
+          widget.restorationId != null) {
+        throw NestedScopeError(widget.toString());
+      }
+      _nested = true;
+      _container = (outer.widget as _OrvoInherited).container.scope(
+        overrides: widget.overrides,
+      );
+      return;
     }
     // In debug builds, own containers are visible in the orvo DevTools
     // extension. kDebugMode is const, so release and profile builds contain
@@ -211,6 +248,14 @@ class _OrvoScopeState extends State<OrvoScope> {
   }
 
   @override
+  void didUpdateWidget(OrvoScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_nested && !identical(widget.overrides, oldWidget.overrides)) {
+      _container.updateOverrides(widget.overrides);
+    }
+  }
+
+  @override
   void dispose() {
     if (_listeningToManager) {
       ServicesBinding.instance.restorationManager.removeListener(
@@ -220,7 +265,7 @@ class _OrvoScopeState extends State<OrvoScope> {
     _releaseBucket();
     final devTools = _devTools;
     if (devTools != null) DevToolsBridge.instance.detach(devTools);
-    _lifecycle.dispose();
+    _lifecycle?.dispose();
     if (_owned) _container.dispose();
     super.dispose();
   }

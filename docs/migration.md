@@ -21,6 +21,8 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **riverpod:** `ConsumerWidget` / `Consumer` | `OrvoWidget` / `OrvoBuilder` |
 | **riverpod:** `ProviderContainer` in tests | `testContainer()` from `package:orvo/testing.dart` |
 | **riverpod:** `overrideWith` / `overrideWithValue` | the same names on orvo definitions |
+| **riverpod:** nested `ProviderScope(overrides:)` with `dependencies: [...]` | a nested `OrvoScope(overrides:)`; drop the `dependencies` lists: what reads an override is computed per scope automatically (ADR-0031) |
+| **provider:** a `Provider.value` per list item | a nested `OrvoScope` per item overriding a definition with `overrideWithValue(item)` |
 | **riverpod:** experimental mutations | `action(...)` with a concurrency policy |
 | **bloc:** `Cubit` state + methods | `state(...)` + actions |
 | **bloc:** `Bloc` events + `on<Event>` handlers | one action per event type |

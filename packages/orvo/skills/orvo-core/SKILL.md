@@ -20,6 +20,7 @@ description: >-
 - Derived values read only when something needs them, and recompute only when a dependency really changed. Do not cache them by hand.
 - A derived value must not depend on itself; a cycle throws `CycleError` (OV001) with the path.
 - Replace a definition in tests or for a subtree with `def.overrideWithValue(v)` or `def.overrideWith((ref) => ...)` in `OrvoScope(overrides: [...])` or `testContainer(overrides: [...])`.
+- An `OrvoScope` inside another one is a subtree scope: it takes only `overrides`. Do not add `dependencies` lists (there are none): a definition that reads an override is computed per scope automatically, everything else is shared. A per-row value: `OrvoScope(key: ValueKey(item.id), overrides: [currentItem.overrideWithValue(item)], child: const ItemTile())`.
 - There is no code generation, no annotations and no `BuildContext` needed to read state.
 
 ## Examples
