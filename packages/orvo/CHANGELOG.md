@@ -1,5 +1,13 @@
 ## Unreleased
 
+- `restorable` (`package:orvo/restore.dart`) with `OrvoScope(restorationId:)`: a state that comes back after Android or iOS killed the app in the background.
+  - It is restored before the first frame.
+  - It is kept in Flutter's restoration data, written as soon as it changes.
+  - Versions and migrations work as for `persisted`.
+  - On the web and desktop it starts from its initial value, without an error.
+  - Debug builds warn when one value is over 50 KB.
+  - [ADR-0029](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0029-surec-olumunden-sonra-geri-yukleme.md)
+
 ## 1.2.0
 
 - `paged` (`package:orvo/collection.dart`): a list loaded page by page.

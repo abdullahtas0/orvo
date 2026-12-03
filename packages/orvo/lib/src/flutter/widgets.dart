@@ -3,17 +3,21 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RendererBinding;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../api/container.dart';
 import '../api/defs.dart';
+import '../api/persist.dart' show restorationStore;
 import '../core/errors.dart';
 import '../core/graph.dart';
 import '../core/observer.dart';
 import '../devtools/bridge.dart';
 import 'frame_scheduler.dart';
 import 'lifecycle_binding.dart';
+import 'restoration.dart';
 
 /// Holds the app's [OrvoContainer]. Put one at the root:
 ///
@@ -38,6 +42,7 @@ class OrvoScope extends StatefulWidget {
     this.describeValue = describeTypeOnly,
     this.name,
     this.retry,
+    this.restorationId,
     super.key,
   }) : container = null;
 
@@ -46,6 +51,7 @@ class OrvoScope extends StatefulWidget {
   const OrvoScope.withContainer({
     required OrvoContainer this.container,
     required this.child,
+    this.restorationId,
     super.key,
   }) : overrides = const [],
        observer = null,
@@ -78,6 +84,17 @@ class OrvoScope extends StatefulWidget {
   /// An externally owned container, or null to create one.
   final OrvoContainer? container;
 
+  /// Turns on state restoration for `restorable` states (ADR-0029): the
+  /// scope keeps their values under this id in Flutter's restoration data,
+  /// and restores them before the first frame after the OS restarted the
+  /// app. Null: restorable states keep their initial values.
+  ///
+  /// Uses the restoration bucket of a [RestorationScope] above, or else
+  /// loads the root bucket itself (and defers the first frame until it is
+  /// there), like [RootRestorationScope]. Only Android and iOS restore
+  /// apps; elsewhere the bucket is null and nothing is restored.
+  final String? restorationId;
+
   /// The container of the closest [OrvoScope] above [context].
   static OrvoContainer containerOf(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_OrvoInherited>();
@@ -94,6 +111,71 @@ class _OrvoScopeState extends State<OrvoScope> {
   late final bool _owned;
   late final FlutterLifecycleBinding _lifecycle;
   DevToolsObserver? _devTools;
+
+  // State restoration (ADR-0029).
+  bool _waitingForRootBucket = false;
+  bool _listeningToManager = false;
+  RestorationBucket? _parentBucket;
+  RestorationBucket? _bucket;
+  BucketStore? _store;
+
+  bool get _ready => widget.restorationId == null || !_waitingForRootBucket;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.restorationId == null) return;
+    final ancestor = RestorationScope.maybeOf(context);
+    if (ancestor != null) {
+      _useParent(ancestor);
+    } else if (_parentBucket == null && !_waitingForRootBucket) {
+      _loadRootBucket();
+    }
+  }
+
+  void _loadRootBucket() {
+    _waitingForRootBucket = true;
+    RendererBinding.instance.deferFirstFrame();
+    final manager = ServicesBinding.instance.restorationManager;
+    manager.rootBucket.then((bucket) {
+      if (mounted) {
+        if (bucket != null) _useParent(bucket);
+        if (!_listeningToManager) {
+          _listeningToManager = true;
+          manager.addListener(_rootBucketReplaced);
+        }
+        setState(() => _waitingForRootBucket = false);
+      }
+      RendererBinding.instance.allowFirstFrame();
+    });
+  }
+
+  /// Flutter replaced the root bucket (for example after restoring): later
+  /// writes go to the new one. Values already read are not read again.
+  void _rootBucketReplaced() {
+    ServicesBinding.instance.restorationManager.rootBucket.then((bucket) {
+      if (mounted && bucket != null) _useParent(bucket);
+    });
+  }
+
+  void _useParent(RestorationBucket parent) {
+    if (identical(parent, _parentBucket)) return;
+    _parentBucket = parent;
+    _releaseBucket();
+    final bucket = _bucket = parent.claimChild(
+      widget.restorationId!,
+      debugOwner: this,
+    );
+    final store = _store = BucketStore(bucket);
+    _container.set(restorationStore.to(store));
+  }
+
+  void _releaseBucket() {
+    _store?.closed = true;
+    _store = null;
+    _bucket?.dispose();
+    _bucket = null;
+  }
 
   @override
   void initState() {
@@ -130,6 +212,12 @@ class _OrvoScopeState extends State<OrvoScope> {
 
   @override
   void dispose() {
+    if (_listeningToManager) {
+      ServicesBinding.instance.restorationManager.removeListener(
+        _rootBucketReplaced,
+      );
+    }
+    _releaseBucket();
     final devTools = _devTools;
     if (devTools != null) DevToolsBridge.instance.detach(devTools);
     _lifecycle.dispose();
@@ -138,8 +226,12 @@ class _OrvoScopeState extends State<OrvoScope> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _OrvoInherited(container: _container, child: widget.child);
+  Widget build(BuildContext context) => _OrvoInherited(
+    container: _container,
+    // Children are built once restoration data is there, so their first
+    // read of a restorable state gets the restored value (INV-46).
+    child: _ready ? widget.child : const SizedBox.shrink(),
+  );
 }
 
 class _OrvoInherited extends InheritedWidget {

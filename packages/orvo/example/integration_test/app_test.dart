@@ -55,6 +55,7 @@ void main() {
     await tester.pumpWidget(
       OrvoScope(
         overrides: [repository.overrideWithValue(repo)],
+        restorationId: 'notes',
         child: const NotesApp(),
       ),
     );

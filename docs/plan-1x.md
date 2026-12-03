@@ -161,6 +161,11 @@ Hepsi sahte saat (`FakeClock`) ve `simulateLifecycle` ile property testine uygun
 
 ## 1.3: süreç ölümünden sonra geri yükleme
 
+**Durum (03.12.2026):**
+- `restorable` ve `OrvoScope(restorationId:)` uygulandı (ADR-0029, INV-46). Widget testleri `restartAndRestore` ile.
+- Açık: Android'de "Don't keep activities" ile E2E. Gerçek süreç ölümünde ilk kareyi erteleyen async yolun tek kanıtı bu olacak.
+- Offline kuyruk (1.2'den kaldı) sırada.
+
 **Problem:** Android ve iOS, arka plandaki uygulamayı öldürüp geri getirebilir. Kullanıcı kaldığı yeri bekler. Beş rakipten hiçbiri bunu desteklemiyor (riverpod #1313 reddedildi, provider #564 2020'den beri açık).
 
 **Kapsam:**
