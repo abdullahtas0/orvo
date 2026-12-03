@@ -119,6 +119,31 @@ final markDone = action(
 
 It takes async definitions only. A plain `state` has no server copy to reconcile with; the [recipe](08-recipes.md#optimistic-updates) covers it.
 
+### Several places at once: `optimisticAll`
+
+A real "mark done" changes the list, the detail of that todo, and a counter. `ref.optimisticAll` does it in one transaction: one request, every change shown at once, all undone together if it fails ([ADR-0034](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0034-cok-hedefli-optimistic.md)).
+
+```dart
+/// The list, every cached todo with this id, and the counter change at
+/// once; a failure undoes all three.
+final markDoneEverywhere = action(
+  (ref, int id) => ref.optimisticAll([
+    todos.change(
+      (list) => [
+        for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+      ],
+    ),
+    todo.changeEach((t) => t.id == id ? Todo(t.id, t.title, done: true) : t),
+    doneCount.change((n) => n + 1),
+  ], () => ref.read(todoApi).complete(id)),
+  name: 'markDoneEverywhere',
+);
+```
+
+- `def.change(update)` changes one async definition; `family.changeEach(update)` changes every member of a family that has a node, so an item cached under several keys changes everywhere.
+- On a `paged` list, `page.withItems(...)` changes rows and keeps the pages, the cursor and the loading state.
+- Each change follows the rules above: a layer on top of the server's data, kept until the reload after success arrives ([INV-55](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
 ## Online and offline
 
 orvo does not depend on a connectivity plugin. It has a definition, `online`, that starts as true; feed it from the plugin you use:
