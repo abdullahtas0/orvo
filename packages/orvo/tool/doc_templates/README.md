@@ -90,6 +90,18 @@ Each key is its own node. The page for story 2 never shows story 1 while it load
 
 A `query` is an async definition that knows how old its data may be. Fresh data is never fetched again; stale data stays on screen and reloads when the screen comes back, when the app becomes visible, and when the device comes back online. Failures retry with backoff, and `ref.invalidate(todo)` after a write reloads what is on screen. It comes from `package:orvo/query.dart` ([guide](doc/guide/09-query.md)).
 
+### `paged`: a list that grows
+
+{{paged_basic}}
+
+`paged` loads a list one page at a time. `ref.loadMore` asks for the next page and does nothing while one loads or at the end, so it is safe to call on every scroll event. A failed page keeps the list on screen with `loadMoreError`, and calling `loadMore` again retries it. When a value the first page watched changes, or on `refresh`, the list starts again from the first page, and the old pages stay on screen until it arrives. It comes from `package:orvo/collection.dart` ([guide](doc/guide/10-paged.md)).
+
+### `persisted`: a fact that survives a restart
+
+{{persist_basic}}
+
+A `persisted` state is saved after it changes and restored when the app starts. Every save is debounced, and pending saves run at once when the app is hidden. The stored value carries its version, and `migrate` brings old data up to date. If stored data cannot be read, the state starts from its initial value and the data is kept until the user changes something, so a bug in a new version does not erase it. You bring the storage (shared_preferences, hive, a file) through a two-method interface. It comes from `package:orvo/persist.dart` ([guide](doc/guide/11-persist.md)).
+
 ### `action`: a thing that happens
 
 {{actions}}
@@ -170,14 +182,16 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 5. [The app lifecycle](doc/guide/05-lifecycle.md): saving on time, on every platform
 6. [Testing](doc/guide/06-testing.md)
 7. [DevTools and debugging](doc/guide/07-devtools.md)
-8. [Recipes](doc/guide/08-recipes.md): search, pagination, persistence, optimistic updates
+8. [Recipes](doc/guide/08-recipes.md): search, settings, optimistic updates of local state, pull to refresh
 9. [Server data with `query`](doc/guide/09-query.md): freshness, cache time, refetch on return and reconnect, retry, invalidation
+10. [Lists that grow with `paged`](doc/guide/10-paged.md): pages, loading more, starting over, items that change on their own
+11. [Saved state with `persisted`](doc/guide/11-persist.md): stores, codecs, versions and migrations, failures
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time. For AI coding agents, `dart run skills@ get` installs orvo's skills in your project.
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`. Not yet in orvo: persistence, state restoration, and scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`. Not yet in orvo: state restoration after the OS kills the app, and scopes that override definitions for a subtree. These are planned as optional additions, each with its own design record ([roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md)).
 
 ## Contributing
 

@@ -5,21 +5,21 @@
   <img alt="Benchmark overview: orvo next to preact_signals, MobX and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-light.png" width="100%">
 </picture>
 
-- **Write + read against preact_signals**: diamond 1.29× faster, chain of 1000 1.21× its time; 2.8–3.9× faster than MobX, 23–35× faster than riverpod.
-- **Keyed data**: releasing 10k watched keys takes 5.37 ms, 34× less than riverpod; a chain of three async values that wait for each other updates 2.2× faster.
-- **Where orvo is behind**: chain (1.21× preact_signals' time), creating nodes (1.59× preact_signals' time) and memory (481 against 309 bytes per node).
+- **Write + read against preact_signals**: diamond 1.35× faster, chain of 1000 level (0.97× its time); 3.4–3.8× faster than MobX, 26–32× faster than riverpod.
+- **Keyed data**: releasing 10k watched keys takes 3.54 ms, 46× less than riverpod; a chain of three async values that wait for each other updates 2.1× faster.
+- **Where orvo is behind**: creating nodes (1.15× preact_signals' time) and memory (375 against 309 bytes per node).
 
-Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-02. Each cell shows the median and, in small type, the spread of the rounds, (max − min) / median: a large spread marks a noisy measurement.
+Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-03. Each cell shows the median and, in small type, the spread of the rounds, (max − min) / median: a large spread marks a noisy measurement.
 
 ## Core: write, read, create
 
 | Workload | orvo | orvo (microtask) | preact_signals | MobX | riverpod |
 |---|---|---|---|---|---|
-| Diamond (10 middles), 100k write+read | **45.4 ms <sub>±2%</sub>** | **45.6 ms <sub>±4%</sub>** | 58.5 ms <sub>±7%</sub> | 176.7 ms <sub>±73%</sub> | 1592.3 ms <sub>±20%</sub> |
-| Chain of 1000, 2k write+read | **130.8 ms <sub>±16%</sub>** | **133.4 ms <sub>±10%</sub>** | 108.1 ms <sub>±3%</sub> | 371.8 ms <sub>±20%</sub> | 3040.6 ms <sub>±12%</sub> |
-| Create + read 10k sources and 10k derived | **1.53 ms <sub>±158%</sub>** | **1.55 ms <sub>±106%</sub>** | 963 µs <sub>±75%</sub> | 6.42 ms <sub>±153%</sub> | 55.7 ms <sub>±11%</sub> |
-| 10k writes in one turn, 100 listeners | 33.9 ms <sub>±8%</sub><br><sub>1,000,000 listener calls</sub> | 116 µs <sub>±1%</sub><br><sub>100 listener calls</sub> | 35.6 ms <sub>±9%</sub><br><sub>1,000,000 listener calls</sub> | 650.0 ms <sub>±13%</sub><br><sub>1,000,000 listener calls</sub> | 6.17 ms <sub>±17%</sub><br><sub>100 listener calls</sub> |
-| 10k writes in a batch, 100 listeners | 128 µs <sub>±3%</sub><br><sub>100 listener calls</sub> | 129 µs <sub>±9%</sub><br><sub>100 listener calls</sub> | 210 µs <sub>±1%</sub><br><sub>100 listener calls</sub> | 1.30 ms <sub>±41%</sub><br><sub>100 listener calls</sub> | n/a |
+| Diamond (10 middles), 100k write+read | **42.9 ms <sub>±1%</sub>** | **43.0 ms <sub>±1%</sub>** | 58.0 ms <sub>±1%</sub> | 161.4 ms <sub>±2%</sub> | 1366.7 ms <sub>±20%</sub> |
+| Chain of 1000, 2k write+read | **105.8 ms <sub>±26%</sub>** | **105.1 ms <sub>±14%</sub>** | 108.9 ms <sub>±53%</sub> | 354.7 ms <sub>±4%</sub> | 2708.1 ms <sub>±17%</sub> |
+| Create + read 10k sources and 10k derived | **1.12 ms <sub>±227%</sub>** | **1.11 ms <sub>±70%</sub>** | 978 µs <sub>±29%</sub> | 5.75 ms <sub>±127%</sub> | 59.0 ms <sub>±38%</sub> |
+| 10k writes in one turn, 100 listeners | 25.8 ms <sub>±4%</sub><br><sub>1,000,000 listener calls</sub> | 107 µs <sub>±3%</sub><br><sub>100 listener calls</sub> | 35.0 ms <sub>±11%</sub><br><sub>1,000,000 listener calls</sub> | 602.3 ms <sub>±12%</sub><br><sub>1,000,000 listener calls</sub> | 6.20 ms <sub>±12%</sub><br><sub>100 listener calls</sub> |
+| 10k writes in a batch, 100 listeners | 113 µs <sub>±4%</sub><br><sub>100 listener calls</sub> | 112 µs <sub>±3%</sub><br><sub>100 listener calls</sub> | 202 µs <sub>±1%</sub><br><sub>100 listener calls</sub> | 1.21 ms <sub>±10%</sub><br><sub>100 listener calls</sub> | n/a |
 
 riverpod has no batch API (n/a). `orvo (microtask)` delivers effects in a microtask, as the frame-aware scheduler of `OrvoScope` does in apps; that is why it makes 100 listener calls in a write storm where the libraries that notify synchronously make 1,000,000.
 
@@ -27,10 +27,10 @@ riverpod has no batch API (n/a). `orvo (microtask)` delivers effects in a microt
 
 | Library | Bytes per node |
 |---|---|
-| orvo | **481** |
+| orvo | **375** |
 | preact_signals | 309 |
-| MobX | 751 |
-| riverpod | 3746 |
+| MobX | 755 |
+| riverpod | 3752 |
 
 Peak resident memory of a process that builds and reads 10k sources and 10k derived nodes, minus a baseline process, divided by 20k.
 
@@ -38,10 +38,10 @@ Peak resident memory of a process that builds and reads 10k sources and 10k deri
 
 | Workload | orvo | riverpod |
 |---|---|---|
-| Watch 10k keys | **14.5 ms <sub>±59%</sub>** | 22.3 ms <sub>±71%</sub> |
-| Write their input, 10k keys update | **1.17 ms <sub>±342%</sub>** | 363.2 ms <sub>±11%</sub> |
-| Stop watching 10k keys, until released | **5.37 ms <sub>±193%</sub>** | 180.0 ms <sub>±14%</sub> |
-| Async chain of 3, 2000 updates awaited | **5.53 ms <sub>±9%</sub>** | 12.2 ms <sub>±4%</sub> |
+| Watch 10k keys | **10.2 ms <sub>±66%</sub>** | 21.0 ms <sub>±77%</sub> |
+| Write their input, 10k keys update | **1.36 ms <sub>±289%</sub>** | 313.1 ms <sub>±12%</sub> |
+| Stop watching 10k keys, until released | **3.54 ms <sub>±106%</sub>** | 163.8 ms <sub>±15%</sub> |
+| Async chain of 3, 2000 updates awaited | **5.46 ms <sub>±14%</sub>** | 11.6 ms <sub>±3%</sub> |
 
 Through each library's public API: orvo's `family` and `def.future`, riverpod's `Provider.autoDispose.family` and `FutureProvider` with `ref.watch(provider.future)`. preact_signals and MobX have no equivalent of either. riverpod recomputes lazily, so its update step also reads every key.
 

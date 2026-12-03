@@ -10,21 +10,19 @@ In the text field: `onChanged: (text) => ref.run(typeQuery, text)`. The query is
 
 ## Infinite scroll
 
-{{recipe_pagination}}
-
-Call `loadMore(ref)` when the list nears its end. While the next page loads, `page` is `AsyncLoading` with the current items in `valueOrNull`, so the list stays on screen with a spinner at the bottom. The id list is loaded once and awaited with `.future`. Each item is its own keyed node, shared with any detail page that shows it, so loading the next page does not fetch the first one again; items the page stops showing are released.
+Use `paged` from `package:orvo/collection.dart`: it tracks the next page, whether one is loading, the end of the list and a failed page, and starts over when the list's inputs change. See [Lists that grow with `paged`](10-paged.md); orvo news builds its feed with it.
 
 ## Saving settings
 
-{{recipe_persist}}
-
-`container.listen` calls back on every change, outside any build. Read the saved value in the state's initial function (`state((ref) => loadTheme())`) and the setting survives restarts. orvo news stores bookmarks, read stories and the theme this way, with `shared_preferences`.
+Use `persisted` from `package:orvo/persist.dart`. It saves after changes, right away when the app is hidden, and in order, with versions and migrations. See [Saved state with `persisted`](11-persist.md). orvo news stores its bookmarks, read stories and theme with it.
 
 ## Optimistic updates
 
 {{recipe_optimistic}}
 
 The count changes at once; if the request fails, it goes back and the error lands in the action's state. Each post has its own count, so a like rebuilds one row.
+
+This is for local state. For server data loaded with `query`, use `ref.optimistic`: it keeps the change as a layer on top of the server's data, so a failure undoes only its own change, and the old value does not flash back after success ([guide](09-query.md#showing-a-write-before-the-server-confirms-it-optimistic)).
 
 ## Pull to refresh
 
