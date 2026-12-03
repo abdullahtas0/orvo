@@ -27,6 +27,13 @@
    cd ../orvo && python3 tool/gen_docs.py tool/doc_templates
    ```
 
+   Flutter grafiği (bloc ve provider dahil) widget benchmark'ının çalıştırmalarından üretilir. `orvo_flutter_benchmarks`'ta her `flutter drive --profile` çalıştırmasının `build/` çıktısı ayrı bir dizine kopyalanır, sonra:
+
+   ```sh
+   cd packages/orvo_benchmarks/tool
+   python3 frame_chart.py RUN1 RUN2 RUN3
+   ```
+
    Bu adım `benchmark/README.md`, `benchmark/latest/` ve `doc/benchmarks/` dosyalarını günceller. Rakip sürümleri değiştiyse önce `orvo_benchmarks/pubspec.yaml` güncellenir. Ölçüm RESULTS.md'ye yeni bir round olarak da yazılır.
 4. **Kuru çalıştırma.** `packages/orvo` içinde `dart pub publish --dry-run` uyarısız bitmeli. Arşivde `extension/devtools/build/` olmalı.
 5. **Puan.** pana CI'da koşuyor (`pana (pub.dev score)` işi). Yerelde aynı komut: `.github/workflows/ci.yml` içindeki adım. Hedef 160/160 ve `is:wasm-ready`.

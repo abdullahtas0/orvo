@@ -97,19 +97,23 @@ def esc(text):
     return text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
 
-def svg(theme, data, subtitle):
+def svg(theme, data, subtitle, title='orvo next to the alternatives',
+        footnote='Lower is better. MobX runs with keepAlive computed values. '
+                 'Method and every number: packages/orvo/benchmark.'):
     t = THEMES[theme]
-    W, cols, rows = 1200, 3, 2
+    W, cols = 1200, 3
+    rows = (len(data) + cols - 1) // cols
     pad, gap, top = 32, 20, 104
     pw = (W - 2 * pad - (cols - 1) * gap) / cols
-    ph = 224
+    # Room for the panel with the most bars (20 px bars, 14 px gaps).
+    ph = max(224, 80 + max(len(bars) for _, _, bars in data) * 34 + 6)
     H = top + rows * ph + (rows - 1) * gap + 52
     font = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
     out = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H:.0f}" viewBox="0 0 {W} {H:.0f}" role="img" aria-label="orvo benchmark overview">',
-        f'<title>orvo benchmarks: {esc(subtitle)}</title>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H:.0f}" viewBox="0 0 {W} {H:.0f}" role="img" aria-label="{esc(title)}">',
+        f'<title>{esc(title)}: {esc(subtitle)}</title>',
         f'<rect width="100%" height="100%" fill="{t["bg"]}"/>',
-        f'<text x="{pad}" y="50" font-family="{font}" font-size="26" font-weight="700" fill="{t["ink"]}">orvo next to the alternatives</text>',
+        f'<text x="{pad}" y="50" font-family="{font}" font-size="26" font-weight="700" fill="{t["ink"]}">{esc(title)}</text>',
         f'<text x="{pad}" y="80" font-family="{font}" font-size="15" fill="{t["sub"]}">{esc(subtitle)}</text>',
     ]
     for i, (title, note, bars) in enumerate(data):
@@ -140,8 +144,7 @@ def svg(theme, data, subtitle):
             by += bh + bgap
     out.append(
         f'<text x="{pad}" y="{H - 20:.0f}" font-family="{font}" font-size="13" fill="{t["sub"]}">'
-        'Lower is better. MobX runs with keepAlive computed values. '
-        'Method and every number: packages/orvo/benchmark.</text>'
+        f'{esc(footnote)}</text>'
     )
     out.append('</svg>')
     return '\n'.join(out) + '\n'
@@ -241,6 +244,37 @@ def page(compare, keyed, memory, date, machine):
     )
     env_line = f'{machine}, {env["os"]}, Dart {env["dart"]}, AOT, median of {compare["rounds"]} rounds after a warm-up, {date}'
 
+    def flutter_section():
+        # From benchmark/latest/frames.json, written by tool/frame_chart.py.
+        path = PKG / 'benchmark' / 'latest' / 'frames.json'
+        if not path.exists():
+            return ''
+        f = json.loads(path.read_text())
+        libs = ['orvo', 'riverpod', 'bloc', 'provider', 'signals']
+        names = {'burst': '100 separate writes per frame', 'all': 'Every cell written per frame', 'one': 'One cell written per frame'}
+        rows = ['| Workload | ' + ' | '.join(libs) + ' |', '|---|' + '---|' * len(libs)]
+        for w in ['burst', 'all', 'one']:
+            cells = []
+            for lib in libs:
+                v = f['results'][w][lib]
+                text = f'{v["total_ms"]:.2f} ms<br><sub>writes {v["writes_ms"]:.2f} · build {v["build_ms"]:.2f}</sub>'
+                cells.append(text)
+            rows.append(f'| {names[w]} | ' + ' | '.join(cells) + ' |')
+        return (
+            '## In a Flutter app: bloc and provider\n\n'
+            '<picture>\n'
+            f'  <source media="(prefers-color-scheme: dark)" srcset="{REPO_RAW}/doc/benchmarks/flutter-dark.png">\n'
+            f'  <img alt="Flutter benchmark: orvo next to riverpod, bloc, provider and signals" src="{REPO_RAW}/doc/benchmarks/flutter-light.png" width="100%">\n'
+            '</picture>\n\n'
+            + '\n'.join(rows) + '\n\n'
+            f'{f["cells"]} cells, each library written the way its docs model a list: orvo, riverpod and signals give each cell its own state; '
+            'bloc keeps one `Cubit<List<int>>` with a `BlocSelector` per cell, provider one `ChangeNotifier` with a `Selector` per cell. '
+            'Writes: the update call and the microtasks it queued, before each frame. Build: the frame build on the UI thread. '
+            f'{f["machine"]}, median of {f["results"]["burst"]["orvo"]["runs"]} runs, {f["date"]}. '
+            'Method and analysis: [RESULTS.md, round 8](RESULTS.md#round-8-2026-12-03-flutter-widgets-with-bloc-and-provider); '
+            'code: `packages/orvo_flutter_benchmarks`; chart: `tool/frame_chart.py`.\n\n'
+        )
+
     full = f'''# Benchmarks
 
 {picture}
@@ -269,7 +303,7 @@ Peak resident memory of a process that builds and reads 10k sources and 10k deri
 
 Through each library's public API: orvo's `family` and `def.future`, riverpod's `Provider.autoDispose.family` and `FutureProvider` with `ref.watch(provider.future)`. preact_signals and MobX have no equivalent of either. riverpod recomputes lazily, so its update step also reads every key.
 
-## Fairness
+{flutter_section()}## Fairness
 
 - Each library uses its idiomatic API; the adapters are checked to compute the same values before any number is trusted ([adapters_test.dart](../../orvo_benchmarks/test/adapters_test.dart)).
 - MobX computed values use `keepAlive: true`: by default MobX does not cache a computed value nothing observes, while the others cache it.

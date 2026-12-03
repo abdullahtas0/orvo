@@ -150,6 +150,16 @@ Every number comes from a benchmark in this repository, run with the same code a
 
 {{include:benchmark/latest/summary.md}}
 
+bloc and provider need Flutter, so they are measured in a Flutter app: 1000 cells, each library written the way its docs model a list.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-dark.png">
+  <img alt="Flutter benchmark: orvo next to riverpod, bloc, provider and signals, frame cost for three workloads" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-light.png" width="100%">
+</picture>
+
+- **100 separate writes per frame:** bloc takes 2.2× orvo's time, provider 1.22× and riverpod 1.17×. Each bloc emit copies the list and runs every `BlocSelector`; each provider notification rebuilds every `Selector`.
+- **Every cell, or one cell, per frame:** laying out the widgets dominates the frame, and the libraries are within a few percent of each other (orvo 3–16% below bloc, provider and riverpod in the first; riverpod and signals 1–2% below orvo in the second).
+
 Every pull request runs the benchmarks again, and CI fails if orvo falls far behind preact_signals or riverpod measured on the same machine.
 
 ## Tested like it matters
