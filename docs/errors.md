@@ -66,3 +66,21 @@ An `OrvoScope` that creates its own container was placed below another `OrvoScop
 
 Fix: keep a single `OrvoScope` at the root. If a subtree needs a separate, isolated container (for example an embedded tool with its own state), create the container yourself and use `OrvoScope.withContainer`; it does not inherit anything from the outer scope, and you dispose it.
 
+
+## OV011: Persisted state without a store (`MissingPersistStoreError`)
+
+**Cause:** a `persisted` state was read, but `persistStore` was not overridden. orvo does not pick a storage for you, and storing in memory silently would lose the data in production.
+
+**Fix:** override `persistStore` with your store when you create the container: `OrvoScope(overrides: [persistStore.overrideWithValue(myStore)], child: MyApp())`. In tests, use `MemoryPersistStore()`.
+
+## OV012: Persisted state not restored or saved (`PersistError`)
+
+**Cause:** reading, decoding or migrating the stored value failed (`saving: false`), or saving it failed (`saving: true`). Common reasons: the stored text was written by a newer version of the app, a migration step is missing, or the codec throws on the stored data.
+
+**What happens:**
+- **Restore failed:** the state keeps its initial value. The stored text is not overwritten until the value changes, so a fix in the next version can still read it.
+- **Save failed:** the next change tries again.
+
+The error goes to the `onError` of `persisted`, or to the zone's error handler (in Flutter, `PlatformDispatcher.instance.onError`).
+
+**Fix:** add the missing `migrate` step, or make the codec accept the stored data. `cause` holds the original error.

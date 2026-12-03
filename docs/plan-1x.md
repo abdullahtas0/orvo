@@ -131,6 +131,11 @@ Hepsi sahte saat (`FakeClock`) ve `simulateLifecycle` ile property testine uygun
 
 ### Kalıcılık ([ADR-0011](adr/0011-persistence-codec.md))
 
+**Durum (03.12.2026):**
+- `persisted` uygulandı (ADR-0028, INV-45, RESULTS round 10).
+- orvo news'in yer imleri, okundu bilgisi ve teması `persisted` ile yazıldı. Eski anahtarlar sürüm 0 olarak devralındı.
+- Offline kuyruk 1.3'e kaldı.
+
 **Problem:**
 - hydrated_bloc'ta şema migrasyonu yok (#4639) ve senkron JSON takılmaya yol açıyor (#2639).
 - signals'ın `PersistedSignal`'ında sürümleme yok.

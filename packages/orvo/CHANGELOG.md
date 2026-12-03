@@ -10,6 +10,12 @@
   - The change is a layer on top of the server's data: a failure undoes only its own change, and data arriving meanwhile keeps the change on top.
   - After success the target reloads, and the change stays until the reload arrives.
   - [ADR-0027](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0027-iyimser-guncelleme.md)
+- `persisted` (`package:orvo/persist.dart`): a state that is saved and restored.
+  - **Saving:** debounced; in order per key; right away when the app is hidden, a keyed state is released or the container is disposed.
+  - **Versions:** the stored value carries its version, and `migrate` chains steps from old versions. Text stored without a version header is version 0.
+  - **Failures:** a value that cannot be read leaves the initial value and is not overwritten until the value changes. Errors are `PersistError` (OV012).
+  - **Storage:** bring your own through `PersistStore`; `MemoryPersistStore` is for tests. Without a store, `MissingPersistStoreError` (OV011).
+  - [ADR-0028](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0028-kalicilik.md)
 - Fix: reading the `.future` of a query that failed or was invalidated now starts a new load, instead of returning the old error until something watches it. Fresh and stale data is returned as before. Found by orvo news while moving its feed to `paged`.
 - Performance (core v3,
   [ADR-0025](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0025-cekirdek-v3-baglanti-nesneleri.md)):

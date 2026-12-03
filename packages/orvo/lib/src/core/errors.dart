@@ -174,3 +174,42 @@ final class ActionDuringComputeError extends OrvoError {
   /// The derived node that was computing.
   final String computing;
 }
+
+/// A `persisted` state was used, but no store was given (ADR-0028).
+final class MissingPersistStoreError extends OrvoError {
+  /// Creates the error for the persisted state [key].
+  MissingPersistStoreError(this.key)
+    : super(
+        'OV011',
+        'The persisted state "$key" needs a store. Override persistStore '
+            'when you create the container, for example:\n'
+            '  OrvoScope(overrides: [persistStore.overrideWithValue(myStore)], '
+            'child: MyApp())\n'
+            'In tests, use MemoryPersistStore().',
+      );
+
+  /// The storage key of the persisted state.
+  final String key;
+}
+
+/// A `persisted` state could not be restored or saved (ADR-0028). The
+/// state keeps its initial (or current) value; stored data is not
+/// overwritten until the value changes.
+final class PersistError extends OrvoError {
+  /// Creates the error for [key], caused by [cause].
+  PersistError(this.key, this.cause, {required this.saving})
+    : super(
+        'OV012',
+        'Could not ${saving ? 'save' : 'restore'} the persisted state '
+            '"$key": $cause',
+      );
+
+  /// The storage key.
+  final String key;
+
+  /// What failed: the store, the codec or a migration.
+  final Object cause;
+
+  /// Whether saving failed (else restoring).
+  final bool saving;
+}

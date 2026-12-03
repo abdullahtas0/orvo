@@ -16,6 +16,7 @@ dependencies:
   mobx: ^2.7.0
   stream_transform: ^2.1.2
   alien_signals: 2.5.0
+  hydrated_bloc: 11.0.1
 
 dev_dependencies:
   bloc_concurrency: ^0.3.1

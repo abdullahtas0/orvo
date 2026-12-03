@@ -619,3 +619,26 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 - **At 50k items** it costs 1.6 ms, a tenth of a 60 Hz frame.
 - **If lists that long become common,** a chunked list (one array per page) would make adding a page constant time. It is not done now because nothing has measured a need.
 - **No comparison yet.** `infinite_scroll_pagination` and hand-written riverpod paging are not measured here; plan-1x lists them for the comparison, and no claim is made against them.
+
+## Round 10 (2026-12-03): `persisted` next to hydrated_bloc (ADR-0028)
+
+**Code:** `packages/orvo_benchmarks/bin/persist.dart`.
+- Both libraries write to an in-memory store that counts writes, so the numbers are the libraries' own work.
+- hydrated_bloc 11.0.1 uses a `HydratedCubit` whose `toJson` returns the list.
+- orvo uses a `persisted` list with a JSON codec and a 50 ms debounce.
+
+**Environment:** Apple M1, macOS 27.0.1, Dart 3.14.0, AOT, median of 7 rounds after a warm-up. Two runs gave the same picture.
+
+| Workload | orvo | hydrated_bloc 11.0.1 |
+|---|---|---|
+| 1000 changes to a 100-item list, main-thread time | 0.16–0.18 ms | 27.9–28.4 ms |
+| Store writes for those changes | 1 | 1000 |
+| Restore 1.03 MB of JSON at start | 11.4–11.6 ms | n/a |
+
+**Reading:**
+- **hydrated_bloc** serializes the state and writes it on every change (`hydrated_bloc@11.0.1:lib/src/hydrated_bloc.dart:216-227`), so 1000 changes are 1000 `toJson` calls and 1000 writes.
+- **orvo** debounces, so the burst is one write. The main-thread time above does not include that write's single encode, which runs once after the burst.
+- **Restoring 1 MB** takes 11.5 ms on an M1, about two-thirds of a 60 Hz frame at startup, and longer on a phone.
+  - For values that large, the codec can be asynchronous and decode in an isolate (Flutter's `compute`); the guide says so, and the tests cover asynchronous codecs.
+  - hydrated_bloc's storage keeps decoded maps in hive, so it has no text to decode at this point; its cost moves to opening the box, which this benchmark does not measure.
+- **Migration**, the other comparison plan-1x asked for: hydrated_bloc has no schema versions (#4639). Its `_migration` moves hive storage formats (`hydrated_storage.dart:115`). There is no behavior to compare it on, so the migration tests are orvo's own (`test/persist/persist_test.dart`).

@@ -30,16 +30,7 @@ Use `paged` from `package:orvo/collection.dart`: it tracks the next page, whethe
 
 ## Saving settings
 
-```dart
-final themeMode = state((ref) => ThemeMode.system, name: 'themeMode');
-
-void Function() persistTheme(
-  OrvoContainer container,
-  void Function(String) save,
-) => container.listen(themeMode, (_, mode) => save(mode.name));
-```
-
-`container.listen` calls back on every change, outside any build. Read the saved value in the state's initial function (`state((ref) => loadTheme())`) and the setting survives restarts. orvo news stores bookmarks, read stories and the theme this way, with `shared_preferences`.
+Use `persisted` from `package:orvo/persist.dart`. It saves after changes, right away when the app is hidden, and in order, with versions and migrations. See [Saved state with `persisted`](11-persist.md). orvo news stores its bookmarks, read stories and theme with it.
 
 ## Optimistic updates
 

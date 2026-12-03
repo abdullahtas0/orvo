@@ -2,13 +2,13 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:orvo/collection.dart';
 import 'package:orvo/orvo.dart';
+import 'package:orvo/persist.dart';
 import 'package:orvo/query.dart';
 
 import 'api.dart';
@@ -27,8 +27,9 @@ const staleAfter = Duration(minutes: 5);
 /// The Hacker News client. Tests override it with a fake.
 final api = state<HnApi>((ref) => HttpHnApi(http.Client()), name: 'api');
 
-/// Settings and bookmarks storage. `main` overrides it with [PrefsStore].
-final store = state<KeyValueStore>((ref) => MemoryStore(), name: 'store');
+/// Settings and bookmarks storage (ADR-0028). `main` overrides it with
+/// [PrefsStore], tests with [MemoryStore].
+final store = persistStore;
 
 /// One Hacker News item. Shared by the feed, the story page and the reply
 /// tree. Kept for the cache time after nothing shows it, then released
@@ -161,20 +162,26 @@ final searchResults = asyncDerived((ref) async {
 
 // --- Saved state -----------------------------------------------------------
 
-const _bookmarksKey = 'bookmarks.v1';
-const _readKey = 'read.v1';
-const _themeKey = 'theme.v1';
+// The keys and formats the app used before `persisted`: their text has no
+// version header, so it is version 0, and version 1 reads it unchanged.
+const _sameFormat = {0: _unchanged};
+String _unchanged(String data) => data;
 
 /// Saved stories, newest first. Stored with the whole item so the list
 /// works offline.
-final bookmarks = state<List<Item>>((ref) {
-  final raw = ref.read(store).getString(_bookmarksKey);
-  if (raw == null) return const [];
-  return [
-    for (final json in (jsonDecode(raw) as List<Object?>))
-      Item.fromJson(json! as Map<String, Object?>),
-  ];
-}, name: 'bookmarks');
+final bookmarks = persisted<List<Item>>(
+  (ref) => const [],
+  key: 'bookmarks.v1',
+  codec: PersistCodec.json(
+    (items) => [for (final item in items) item.toJson()],
+    (json) => [
+      for (final item in json! as List<Object?>)
+        Item.fromJson(item! as Map<String, Object?>),
+    ],
+  ),
+  migrate: _sameFormat,
+  name: 'bookmarks',
+);
 
 final bookmarkedIds = derived(
   (ref) => {for (final item in ref.watch(bookmarks)) item.id},
@@ -202,11 +209,16 @@ void toggleBookmark(Ref ref, Item item) => ref.update(
 );
 
 /// Stories the user has opened.
-final readIds = state<Set<int>>((ref) {
-  final raw = ref.read(store).getString(_readKey);
-  if (raw == null) return const {};
-  return {...(jsonDecode(raw) as List<Object?>).cast<int>()};
-}, name: 'readIds');
+final readIds = persisted<Set<int>>(
+  (ref) => const {},
+  key: 'read.v1',
+  codec: PersistCodec.json(
+    (ids) => [...ids],
+    (json) => {...(json! as List<Object?>).cast<int>()},
+  ),
+  migrate: _sameFormat,
+  name: 'readIds',
+);
 
 /// Whether one story has been opened.
 final isRead = family(
@@ -220,40 +232,10 @@ void markRead(Ref ref, int id) {
   ref.update(readIds, (ids) => {...ids, id});
 }
 
-final themeMode = state((ref) {
-  final raw = ref.read(store).getString(_themeKey);
-  return ThemeMode.values.firstWhere(
-    (mode) => mode.name == raw,
-    orElse: () => ThemeMode.system,
-  );
-}, name: 'themeMode');
-
-/// Writes saved state to [store] whenever it changes. Returns a function
-/// that stops it.
-void Function() bindAppServices(OrvoContainer container) {
-  final kv = container.read(store);
-  final stops = [
-    container.listen(
-      bookmarks,
-      (_, list) => unawaited(
-        kv.setString(
-          _bookmarksKey,
-          jsonEncode([for (final item in list) item.toJson()]),
-        ),
-      ),
-    ),
-    container.listen(
-      readIds,
-      (_, ids) => unawaited(kv.setString(_readKey, jsonEncode([...ids]))),
-    ),
-    container.listen(
-      themeMode,
-      (_, mode) => unawaited(kv.setString(_themeKey, mode.name)),
-    ),
-  ];
-  return () {
-    for (final stop in stops) {
-      stop();
-    }
-  };
-}
+final themeMode = persisted<ThemeMode>(
+  (ref) => ThemeMode.system,
+  key: 'theme.v1',
+  codec: PersistCodec.enumByName(ThemeMode.values),
+  migrate: _sameFormat,
+  name: 'themeMode',
+);
