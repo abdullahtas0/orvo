@@ -205,14 +205,11 @@ def page(compare, keyed, memory, date, machine):
             return f'{what} level ({r:.2f}× its time)'
         return f'{what} {r:.2f}× its time'
 
-    behind = [(w, r) for w, r in [('chain', chain_p), ('creating nodes', create_p)] if r > 1.05]
-    behind_text = ', '.join(f'{w} ({r:.2f}× preact_signals\' time)' for w, r in behind)
     headline = [
         f'- **Write + read against preact_signals**: {versus(dia_p, "diamond")}, {versus(chain_p, "chain of 1000")}; '
         f'{span("mobx 2.7.0", 1)}× faster than MobX, '
         f'{span("riverpod 3.5.0", 0)}× faster than riverpod.',
         f'- **Keyed data**: releasing 10k watched keys takes {fmt_us(med(k, rel, "orvo"))}, {ratio(med(k, rel, "riverpod 3.5.0"), med(k, rel, "orvo")):.0f}× less than riverpod; a chain of three async values that wait for each other updates {ratio(med(k, asy, "riverpod 3.5.0"), med(k, asy, "orvo")):.1f}× faster.',
-        f'- **Where orvo is behind**: {behind_text + " and " if behind_text else ""}memory ({mem["orvo"]} against {mem["preact_signals"]} bytes per node).',
     ]
 
     def table(results, libs, label_map=None):
