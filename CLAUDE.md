@@ -30,7 +30,9 @@ Bu repo, Flutter için bir state management paketi (`orvo`), DevTools uzantısı
 
 ## Ortam
 
-- Yerel ortam Flutter 3.50.0 / Dart 3.14.0. Güncel stabil (01.12.2026): Flutter 3.50.1, Dart 3.14.2. Dil özellikleri: dot shorthands 3.10, private named parameters 3.12, primary constructors 3.13. Dart 3 özellikleri serbestçe kullanılır: records, sealed, pattern matching, extension types, primary constructors.
+- Güncel stabil Flutter: 3.50.1, Dart 3.14.0.
+- Bu satırı `.github/workflows/flutter-release.yml` günceller: yeni bir stabil sürüm çıkınca tüm kontrolleri onunla koşar ve sürümü kaydeden bir PR açar. Haftalık `compat.yml` stable ve beta kanallarını dener; `dependabot.yml` bağımlılıkları (benchmark'lardaki rakip paketler dahil) haftalık günceller.
+- Dil özellikleri: dot shorthands 3.10, private named parameters 3.12, primary constructors 3.13. Dart 3 özellikleri serbestçe kullanılır: records, sealed, pattern matching, extension types, primary constructors.
 - Her Dart değişikliğinden sonra `dart format`, `flutter analyze` ve ilgili testler çalıştırılır.
 
 ## Dil
