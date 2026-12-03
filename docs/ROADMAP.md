@@ -12,12 +12,13 @@ orvo's public API only grows within 1.x: nothing is removed or changes meaning (
 | 1.3 | `restorable` (state after the OS killed the app), `offlineQueue` |
 | 1.4 | Subtree scopes: a nested `OrvoScope` overrides definitions for its subtree, with no dependency lists |
 | 1.5 | DevTools time travel, query inspector with fault injection, "why it rebuilt" and a performance view; `history` (undo/redo); `ref.optimisticAll`; `ref.listenable` |
+| 1.6 | [`orvo_lint`](../packages/orvo_lint): warnings for `watch` in event handlers, definitions in `build` and a missing `cancelSignal`, with quick fixes, and an assist that converts a `StatelessWidget` or `ConsumerWidget` to an `OrvoWidget`. A whole real-app feature compared with riverpod and bloc |
 
 Details: [CHANGELOG](../packages/orvo/CHANGELOG.md).
 
 ## Next
 
-- **`orvo_lint`:** a separate analyzer plugin with quick fixes: turn a `StatelessWidget` into an `OrvoWidget`, pass a missing `cancelSignal`, flag `watch` in callbacks and definitions created in `build`.
+- More `orvo_lint` rules, as real projects show which mistakes are common.
 
 ## Staying current with Flutter and Dart
 

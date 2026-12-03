@@ -29,6 +29,9 @@ jobs:
       # Outside the workspace (see its pubspec); resolved for analysis.
       - run: dart pub get
         working-directory: packages/orvo_benchmarks/query_compare
+      # The analyzer plugin pins analyzer versions: its own resolution.
+      - run: dart pub get
+        working-directory: packages/orvo_lint
       - name: Resolve the reactivity suite (outside the workspace, one package per library)
         working-directory: packages/orvo_benchmarks/reactivity_suite
         run: for d in frameworks/*/; do (cd "$d" && dart pub get); done
@@ -56,6 +59,11 @@ jobs:
       - name: example snippets test
         run: flutter test
         working-directory: packages/orvo/example
+      - name: orvo_lint tests
+        working-directory: packages/orvo_lint
+        run: |
+          dart pub get
+          dart test
       - name: orvo news (dogfood app) tests
         run: flutter test
         working-directory: apps/orvo_news

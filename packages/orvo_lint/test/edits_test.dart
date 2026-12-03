@@ -1,0 +1,126 @@
+// What the quick fixes and the assist change, on parsed code.
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:orvo_lint/src/edits.dart';
+import 'package:test/test.dart';
+
+/// The first node of type [T] in [source] that passes [where].
+T first<T extends AstNode>(String source, [bool Function(T)? where]) {
+  final unit = parseString(content: source).unit;
+  T? found;
+  unit.accept(
+    _Finder<T>((n) {
+      if (where == null || where(n)) found ??= n;
+    }),
+  );
+  return found!;
+}
+
+/// The call to [name] in [source].
+MethodInvocation call(String source, String name) =>
+    first<MethodInvocation>(source, (m) => m.methodName.name == name);
+
+class _Finder<T extends AstNode> extends GeneralizingAstVisitor<void> {
+  _Finder(this.onFound);
+  final void Function(T) onFound;
+
+  @override
+  void visitNode(AstNode node) {
+    if (node is T) onFound(node);
+    super.visitNode(node);
+  }
+}
+
+void main() {
+  group('use read', () {
+    test('watch becomes read', () {
+      const source = 'f() => button(onPressed: () => ref.watch(count));';
+      expect(
+        apply(source, watchToRead(call(source, 'watch'))),
+        'f() => button(onPressed: () => ref.read(count));',
+      );
+    });
+  });
+
+  group('pass cancelSignal', () {
+    String fix(String source) => apply(
+      source,
+      addCancelSignal(call(source, 'load').argumentList, 'cancel', 'ref'),
+    );
+
+    test('no arguments', () {
+      expect(
+        fix('final v = asyncDerived((ref) => api.load());'),
+        'final v = asyncDerived((ref) => api.load(cancel: ref.cancelSignal));',
+      );
+    });
+
+    test('after other arguments', () {
+      expect(
+        fix('final v = asyncDerived((ref) => api.load(1, page: 2));'),
+        'final v = asyncDerived((ref) => api.load(1, page: 2, cancel: ref.cancelSignal));',
+      );
+    });
+
+    test('with a trailing comma', () {
+      expect(
+        fix('final v = asyncDerived((ref) => api.load(\n  1,\n));'),
+        'final v = asyncDerived((ref) => api.load(\n  1,\ncancel: ref.cancelSignal, ));',
+      );
+    });
+
+    test('the callback names its ref', () {
+      final callback = first<FunctionExpression>(
+        'final v = asyncDerived((r) => api.load());',
+      );
+      expect(refName(callback), 'r');
+    });
+  });
+
+  group('convert to OrvoWidget', () {
+    test('a StatelessWidget', () {
+      const source = '''
+class Title extends StatelessWidget {
+  const Title({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Text('hi');
+}
+''';
+      expect(apply(source, toOrvoWidget(first<ClassDeclaration>(source))!), '''
+class Title extends OrvoWidget {
+  const Title({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => const Text('hi');
+}
+''');
+    });
+
+    test("a riverpod ConsumerWidget", () {
+      const source = '''
+class Title extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Text(ref.watch(name));
+}
+''';
+      expect(apply(source, toOrvoWidget(first<ClassDeclaration>(source))!), '''
+class Title extends OrvoWidget {
+  @override
+  Widget build(BuildContext context, Ref ref) => Text(ref.watch(name));
+}
+''');
+    });
+
+    test('other classes are not offered', () {
+      expect(
+        toOrvoWidget(
+          first<ClassDeclaration>('class A extends StatefulWidget {}'),
+        ),
+        isNull,
+      );
+      expect(toOrvoWidget(first<ClassDeclaration>('class A {}')), isNull);
+    });
+  });
+}
