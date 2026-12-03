@@ -1,3 +1,5 @@
+## Unreleased
+
 ## 1.2.0
 
 - `paged` (`package:orvo/collection.dart`): a list loaded page by page.
