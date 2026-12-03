@@ -34,6 +34,38 @@ final class VmInspectorClient implements InspectorClient {
   );
 
   @override
+  Future<QueriesData> queries(int id) async =>
+      parseQueries(await _call('ext.orvo.queries', {'container': '$id'}));
+
+  @override
+  Future<QueriesData> queryAction(int id, int node, String action) async =>
+      parseQueries(
+        await _call('ext.orvo.queryAction', {
+          'container': '$id',
+          'id': '$node',
+          'action': action,
+        }),
+      );
+
+  @override
+  Future<QueriesData> toolAction(int id, String tool, String action) async =>
+      parseQueries(
+        await _call('ext.orvo.toolAction', {
+          'container': '$id',
+          'id': tool,
+          'action': action,
+        }),
+      );
+
+  @override
+  Future<QueriesData> setOnline(int id, bool online) async => parseQueries(
+    await _call('ext.orvo.setOnline', {
+      'container': '$id',
+      'online': '$online',
+    }),
+  );
+
+  @override
   Stream<Map<String, Object?>> get batches async* {
     // The page builds before DevTools has connected: wait for the service.
     final service = await serviceManager.onServiceAvailable;

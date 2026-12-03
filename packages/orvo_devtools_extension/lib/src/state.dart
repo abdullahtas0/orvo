@@ -77,6 +77,31 @@ final travelTo = action(
   name: 'travelTo',
 );
 
+/// Bumped to fetch the query inspector again.
+final queriesTick = state((ref) => 0, name: 'queriesTick');
+
+/// The async nodes and offline queues of the shown container (ADR-0033).
+final queryList = asyncDerived((ref) {
+  final id = ref.watch(shownContainer);
+  ref.watch(queriesTick);
+  ref.watch(restartTick);
+  return id == null
+      ? Future.value(emptyQueries)
+      : ref.watch(client).queries(id);
+}, name: 'queryList');
+
+/// Runs a query inspector action, then refreshes the list.
+final inspectorAction = action(
+  (ref, Future<Object?> Function(InspectorClient app, int id) run) async {
+    final id = ref.read(shownContainer);
+    if (id == null) return;
+    await run(ref.read(client), id);
+    ref.update(queriesTick, (t) => t + 1);
+  },
+  concurrency: Concurrency.queue,
+  name: 'inspectorAction',
+);
+
 /// Whether the app is streaming events to us.
 final recording = state((ref) => false, name: 'recording');
 
@@ -121,7 +146,8 @@ final setRecording = action(
 final refreshSnapshot = action(
   (ref, Object? _) => ref
     ..update(snapshotTick, (t) => t + 1)
-    ..update(historyTick, (t) => t + 1),
+    ..update(historyTick, (t) => t + 1)
+    ..update(queriesTick, (t) => t + 1),
   concurrency: const Concurrency.debounce(Duration(milliseconds: 250)),
   name: 'refreshSnapshot',
 );

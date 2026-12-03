@@ -24,6 +24,19 @@ abstract interface class InspectorClient {
   /// it is null.
   Future<HistoryData> travel(int id, int? to);
 
+  /// The async nodes and offline queues of container [id] (ADR-0033).
+  Future<QueriesData> queries(int id);
+
+  /// Runs [action] on async node [node]: `invalidate`, `refetch`,
+  /// `failNext`, `delayNext:<ms>` or `clearFault`.
+  Future<QueriesData> queryAction(int id, int node, String action);
+
+  /// Runs [action] (`retry`, `discardHead`) on offline queue [tool].
+  Future<QueriesData> toolAction(int id, String tool, String action);
+
+  /// Simulates the connection of container [id].
+  Future<QueriesData> setOnline(int id, bool online);
+
   /// `orvo:events` batches as they arrive.
   Stream<Map<String, Object?>> get batches;
 

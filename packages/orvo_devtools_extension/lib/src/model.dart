@@ -346,3 +346,87 @@ HistoryData parseHistory(Map<String, Object?> json) => (
       HistoryEntry.fromJson(e.cast<String, Object?>()),
   ],
 );
+
+/// An async node in the query inspector (`ext.orvo.queries`, ADR-0033).
+final class QueryInfo {
+  const QueryInfo(this.json);
+
+  final Map<String, Object?> json;
+
+  int get id => json['id']! as int;
+  String get label => json['label']! as String;
+
+  /// `query`, `paged` or `async`.
+  String get kind => json['kind']! as String;
+  String? get key => json['key'] as String?;
+  bool get scoped => json['scoped'] as bool? ?? false;
+
+  /// `loading`, `refreshing`, `data`, `error` or `idle`.
+  String get status => json['status']! as String;
+  bool get watched => json['watched'] as bool? ?? false;
+  int? get staleInMs => json['staleInMs'] as int?;
+  int? get cacheEndsInMs => json['cacheEndsInMs'] as int?;
+  bool get invalidated => json['invalidated'] as bool? ?? false;
+  int get retryCount => json['retryCount'] as int? ?? 0;
+  String? get error => json['error'] as String?;
+  String? get value => json['value'] as String?;
+  int get optimisticLayers => json['optimisticLayers'] as int? ?? 0;
+  String? get fault => json['fault'] as String?;
+
+  /// Fresh, stale or neither (not a query, or no data yet).
+  String? get freshness {
+    final ms = staleInMs;
+    if (ms == null) return null;
+    if (invalidated || ms <= 0) return 'stale';
+    return 'fresh for ${formatDuration(ms)}';
+  }
+}
+
+/// A helper in the query inspector: an offline queue.
+final class ToolInfo {
+  const ToolInfo(this.json);
+
+  final Map<String, Object?> json;
+
+  String get id => json['id']! as String;
+  String get kind => json['kind']! as String;
+  String get label => json['label']! as String;
+  List<String> get calls => (json['calls'] as List? ?? const []).cast();
+  bool get replaying => json['replaying'] as bool? ?? false;
+  bool get blocked => json['blocked'] as bool? ?? false;
+  String? get error => json['error'] as String?;
+}
+
+/// The `ext.orvo.queries` response.
+typedef QueriesData = ({
+  bool online,
+  List<QueryInfo> queries,
+  List<ToolInfo> tools,
+});
+
+const QueriesData emptyQueries = (
+  online: true,
+  queries: <QueryInfo>[],
+  tools: <ToolInfo>[],
+);
+
+/// Parses the `ext.orvo.queries` response (and the action responses).
+QueriesData parseQueries(Map<String, Object?> json) => (
+  online: json['online'] as bool? ?? true,
+  queries: [
+    for (final q in (json['queries'] as List? ?? const []).cast<Map>())
+      QueryInfo(q.cast<String, Object?>()),
+  ],
+  tools: [
+    for (final t in (json['tools'] as List? ?? const []).cast<Map>())
+      ToolInfo(t.cast<String, Object?>()),
+  ],
+);
+
+/// `4 s`, `2 min 5 s`.
+String formatDuration(int ms) {
+  final s = (ms / 1000).ceil();
+  if (s < 60) return '$s s';
+  final m = s ~/ 60;
+  return s % 60 == 0 ? '$m min' : '$m min ${s % 60} s';
+}

@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orvo/orvo.dart';
+import 'package:orvo/query.dart';
 import 'package:orvo/src/devtools/bridge.dart';
 import 'package:orvo_devtools_extension/src/client.dart';
 import 'package:orvo_devtools_extension/src/inspector.dart';
@@ -55,6 +56,28 @@ final class LoopbackClient implements InspectorClient {
   @override
   Future<HistoryData> travel(int id, int? to) async =>
       parseHistory(roundTrip(bridge.travel(id, to)));
+
+  @override
+  Future<QueriesData> queries(int id) async =>
+      parseQueries(roundTrip(bridge.queries(id)));
+
+  @override
+  Future<QueriesData> queryAction(int id, int node, String action) async {
+    bridge.queryAction(id, node, action);
+    return queries(id);
+  }
+
+  @override
+  Future<QueriesData> toolAction(int id, String tool, String action) async {
+    bridge.toolAction(id, tool, action);
+    return queries(id);
+  }
+
+  @override
+  Future<QueriesData> setOnline(int id, bool online) async {
+    bridge.setOnline(id, online);
+    return queries(id);
+  }
 
   @override
   Stream<Map<String, Object?>> get batches => _batches.stream;
@@ -300,4 +323,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.read(count), 2);
   });
+
+  testWidgets('Queries: shows a query, injects a failure, goes offline', (
+    tester,
+  ) async {
+    final user = query(
+      (ref) async => 'ada',
+      name: 'user',
+      retry: RetryPolicy.none,
+    );
+    app.listen(user, (_, _) {});
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await pumpInspector(tester);
+    await tester.tap(find.byKey(const Key('tabQueries')));
+    extension.update(queriesTick, (t) => t + 1);
+    await tester.pumpAndSettle();
+    final node = DevToolsBridge.instance
+        .queries(appObserver.containerId)['queries']
+        .let((list) => (list! as List).cast<Map<String, Object?>>())
+        .singleWhere((q) => q['label'] == 'user')['id']!;
+    expect(find.byKey(Key('query-$node')), findsOneWidget);
+    expect(find.text('ada'), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('failNext-$node')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('refetch-$node')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    extension.update(queriesTick, (t) => t + 1);
+    await tester.pumpAndSettle();
+    expect(app.read(user), isA<AsyncError<String>>());
+    expect(tester.widget<Text>(find.byKey(Key('status-$node'))).data, 'error');
+
+    await tester.tap(find.byKey(const Key('offline')));
+    await tester.pumpAndSettle();
+    expect(app.read(online), isFalse);
+  });
+}
+
+extension<T> on T {
+  R let<R>(R Function(T it) f) => f(this);
 }

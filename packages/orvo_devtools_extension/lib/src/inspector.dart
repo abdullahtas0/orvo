@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:orvo/orvo.dart';
 
+import 'client.dart';
 import 'model.dart';
 import 'state.dart';
 
@@ -53,7 +54,7 @@ class _InspectorPageState extends State<InspectorPage> {
   Widget build(BuildContext context) {
     return const Material(
       child: DefaultTabController(
-        length: 2,
+        length: 3,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -64,10 +65,15 @@ class _InspectorPageState extends State<InspectorPage> {
               tabs: [
                 Tab(key: Key('tabGraph'), text: 'Graph'),
                 Tab(key: Key('tabHistory'), text: 'History'),
+                Tab(key: Key('tabQueries'), text: 'Queries'),
               ],
             ),
             Divider(height: 1),
-            Expanded(child: _TabBody(children: [GraphTab(), HistoryPanel()])),
+            Expanded(
+              child: _TabBody(
+                children: [GraphTab(), HistoryPanel(), QueriesPanel()],
+              ),
+            ),
           ],
         ),
       ),
@@ -89,6 +95,239 @@ class _TabBody extends StatelessWidget {
       listenable: controller,
       builder: (context, _) =>
           IndexedStack(index: controller.index, children: children),
+    );
+  }
+}
+
+/// Queries, paged lists and other async nodes with their freshness and
+/// cache time, offline queues, and tools to invalidate, refetch and inject
+/// failures, delays or a lost connection (ADR-0033).
+class QueriesPanel extends StatefulWidget {
+  const QueriesPanel({super.key});
+
+  /// Its tab, for refreshing only while it is shown.
+  static const int tabIndex = 2;
+
+  @override
+  State<QueriesPanel> createState() => _QueriesPanelState();
+}
+
+class _QueriesPanelState extends State<QueriesPanel> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Countdowns move: refresh every second while the tab is shown.
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final tabs = DefaultTabController.maybeOf(context);
+      if (tabs != null && tabs.index != QueriesPanel.tabIndex) return;
+      OrvoScope.containerOf(context).update(queriesTick, (t) => t + 1);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const _QueriesView();
+}
+
+class _QueriesView extends OrvoWidget {
+  const _QueriesView();
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final data = ref.watch(queryList).valueOrNull ?? emptyQueries;
+    void act(Future<Object?> Function(InspectorClient app, int id) run) =>
+        ref.run(inspectorAction, run);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              Text('${data.queries.length} async nodes'),
+              const Spacer(),
+              const Text('Simulate offline'),
+              Switch(
+                key: const Key('offline'),
+                value: !data.online,
+                onChanged: (offline) =>
+                    act((app, id) => app.setOnline(id, !offline)),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: data.queries.isEmpty && data.tools.isEmpty
+              ? const Center(child: Text('No queries or async values yet.'))
+              : ListView(
+                  children: [
+                    for (final q in data.queries)
+                      _QueryTile(query: q, act: act),
+                    for (final t in data.tools) _ToolTile(tool: t, act: act),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+typedef _Act = void Function(
+  Future<Object?> Function(InspectorClient app, int id) run,
+);
+
+class _QueryTile extends StatelessWidget {
+  const _QueryTile({required this.query, required this.act});
+
+  final QueryInfo query;
+  final _Act act;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final q = query;
+    final color = switch (q.status) {
+      'error' => scheme.error,
+      'loading' || 'refreshing' => Colors.orange,
+      _ when q.freshness == 'stale' => scheme.outline,
+      _ => Colors.green,
+    };
+    final facts = [
+      q.kind,
+      if (q.freshness != null) q.freshness!,
+      if (q.cacheEndsInMs != null)
+        'released in ${formatDuration(q.cacheEndsInMs!)}',
+      q.watched ? 'watched' : 'not watched',
+      if (q.retryCount > 0) 'retry ${q.retryCount}',
+      if (q.optimisticLayers > 0) '${q.optimisticLayers} optimistic',
+      if (q.scoped) 'in a scope',
+      if (q.fault != null) q.fault!,
+    ];
+    void run(String action) =>
+        act((app, id) => app.queryAction(id, q.id, action));
+    return Card(
+      key: Key('query-${q.id}'),
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.circle, size: 10, color: color),
+                const SizedBox(width: 6),
+                Text(
+                  '${q.label}${q.key == null ? '' : '(${q.key})'}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(width: 8),
+                Text(q.status, key: Key('status-${q.id}')),
+              ],
+            ),
+            Text(facts.join(' · '), style: TextStyle(color: scheme.outline)),
+            if (q.error != null)
+              Text(q.error!, style: TextStyle(color: scheme.error)),
+            if (q.value != null)
+              Text(q.value!, maxLines: 2, overflow: TextOverflow.ellipsis),
+            Wrap(
+              spacing: 4,
+              children: [
+                TextButton(
+                  key: Key('invalidate-${q.id}'),
+                  onPressed: () => run('invalidate'),
+                  child: const Text('Invalidate'),
+                ),
+                TextButton(
+                  key: Key('refetch-${q.id}'),
+                  onPressed: () => run('refetch'),
+                  child: const Text('Refetch'),
+                ),
+                TextButton(
+                  key: Key('failNext-${q.id}'),
+                  onPressed: () => run('failNext'),
+                  child: const Text('Fail next'),
+                ),
+                TextButton(
+                  key: Key('delayNext-${q.id}'),
+                  onPressed: () => run('delayNext:3000'),
+                  child: const Text('Delay next 3 s'),
+                ),
+                if (q.fault != null)
+                  TextButton(
+                    onPressed: () => run('clearFault'),
+                    child: const Text('Clear fault'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolTile extends StatelessWidget {
+  const _ToolTile({required this.tool, required this.act});
+
+  final ToolInfo tool;
+  final _Act act;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final t = tool;
+    void run(String action) =>
+        act((app, id) => app.toolAction(id, t.id, action));
+    return Card(
+      key: Key('tool-${t.id}'),
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Offline queue ${t.label}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            Text(
+              [
+                '${t.calls.length} pending',
+                if (t.replaying) 'replaying',
+                if (t.blocked) 'blocked',
+              ].join(' · '),
+              style: TextStyle(color: scheme.outline),
+            ),
+            if (t.calls.isNotEmpty) Text(t.calls.join(' → ')),
+            if (t.error != null)
+              Text(t.error!, style: TextStyle(color: scheme.error)),
+            Wrap(
+              spacing: 4,
+              children: [
+                TextButton(
+                  onPressed: () => run('retry'),
+                  child: const Text('Retry'),
+                ),
+                TextButton(
+                  key: Key('discardHead-${t.id}'),
+                  onPressed: t.calls.isEmpty ? null : () => run('discardHead'),
+                  child: const Text('Discard head'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

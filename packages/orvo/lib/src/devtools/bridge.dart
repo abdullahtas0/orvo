@@ -15,6 +15,15 @@
 /// - `ext.orvo.history?container=<id>` lists the recorded state writes.
 /// - `ext.orvo.travel?container=<id>&to=<index>|now` sets every recorded
 ///   state to its value right after that write, or back to the latest.
+/// - `ext.orvo.queries?container=<id>` lists the async nodes (queries,
+///   paged lists) with freshness and cache time, the offline queues, and
+///   whether the app is online (ADR-0033).
+/// - `ext.orvo.queryAction?container=<id>&id=<node>&action=<a>`:
+///   `invalidate`, `refetch`, `failNext`, `delayNext:<ms>`, `clearFault`.
+/// - `ext.orvo.toolAction?container=<id>&id=<tool>&action=<a>`: `retry` or
+///   `discardHead` on an offline queue.
+/// - `ext.orvo.setOnline?container=<id>&online=true|false` simulates the
+///   connection.
 ///
 /// Values are described exactly as for any observer: type only by default,
 /// sensitive nodes redacted (INV-51).
@@ -29,6 +38,7 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 
 import '../api/container.dart';
+import '../api/defs.dart' show online;
 import '../core/observer.dart';
 import 'time_travel.dart';
 
@@ -113,6 +123,27 @@ final class DevToolsBridge {
       (params) => setStreaming(params['enabled'] == 'true'),
     );
     _registerExtension('history', (params) => history(_id(params)));
+    _registerExtension('queries', (params) => queries(_id(params)));
+    _registerExtension('queryAction', (params) {
+      final node = int.tryParse(params['id'] ?? '');
+      final action = params['action'];
+      if (node == null || action == null) {
+        throw ArgumentError('id and action are required');
+      }
+      return queryAction(_id(params), node, action);
+    });
+    _registerExtension('toolAction', (params) {
+      final tool = params['id'];
+      final action = params['action'];
+      if (tool == null || action == null) {
+        throw ArgumentError('id and action are required');
+      }
+      return toolAction(_id(params), tool, action);
+    });
+    _registerExtension(
+      'setOnline',
+      (params) => setOnline(_id(params), params['online'] == 'true'),
+    );
     _registerExtension('travel', (params) {
       final to = params['to'];
       final index = to == 'now' ? null : int.tryParse(to ?? '');
@@ -121,6 +152,44 @@ final class DevToolsBridge {
       }
       return travel(_id(params), index);
     });
+  }
+
+  /// The `ext.orvo.queries` response for container [id] (ADR-0033).
+  Map<String, Object?> queries(int id) {
+    final container = _attached(id).container;
+    final describe = container.graph.describeValue;
+    return {
+      'protocol': devToolsProtocolVersion,
+      'container': id,
+      // Not read: reading would create the node (DevTools changes nothing
+      // by looking). Without a node it has its initial value, true.
+      'online': container.peekIfCreated(online) ?? true,
+      'queries': container.debugQueries(describe),
+      'tools': container.debugTools(describe),
+    };
+  }
+
+  /// The `ext.orvo.queryAction` response: runs [action] on async node
+  /// [node] of container [id].
+  Map<String, Object?> queryAction(int id, int node, String action) {
+    if (!_attached(id).container.debugQueryAction(node, action)) {
+      throw ArgumentError('no async node $node');
+    }
+    return queries(id);
+  }
+
+  /// The `ext.orvo.toolAction` response: runs [action] on helper [tool].
+  Map<String, Object?> toolAction(int id, String tool, String action) {
+    if (!_attached(id).container.debugToolAction(tool, action)) {
+      throw ArgumentError('no tool $tool');
+    }
+    return queries(id);
+  }
+
+  /// The `ext.orvo.setOnline` response: sets `online` in container [id].
+  Map<String, Object?> setOnline(int id, bool value) {
+    _attached(id).container.set(online.to(value));
+    return queries(id);
   }
 
   static int _id(Map<String, String> params) =>

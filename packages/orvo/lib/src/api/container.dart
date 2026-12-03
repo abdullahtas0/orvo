@@ -146,6 +146,120 @@ final class OrvoContainer implements Ref {
   /// [_recordFailedRead] (no computation is active then).
   EffectNode? _lateReader;
 
+  /// Root only: faults DevTools injected into the next run of an async
+  /// node, by the id of its state node (ADR-0033). Null unless DevTools
+  /// injected one.
+  Map<int, QueryFault>? _faults;
+
+  /// Helpers that show themselves in DevTools (offline queues), in this
+  /// container.
+  final List<DebugInspectable> _inspectables = [];
+
+  /// Shows [tool] in DevTools while this container lives. Internal.
+  @internal
+  void addInspectable(DebugInspectable tool) {
+    _inspectables.add(tool);
+    addDisposer(() => _inspectables.remove(tool));
+  }
+
+  /// The async nodes of this container and its scopes, for DevTools'
+  /// query inspector (ADR-0033). Values are described with
+  /// [describe]; sensitive ones are redacted (INV-51). Internal.
+  @internal
+  List<Map<String, Object?>> debugQueries(ValueDescriber describe) {
+    final now = clock();
+    final faults = _root._faults;
+    return [
+      for (final c in _scopeTree())
+        for (final MapEntry(key: def, value: r) in c._asyncRunners.entries)
+          r.debugJson(
+            describe,
+            now,
+            key: (r.state.owner as _NodeInfo?)?.member?.key,
+            sensitive: def.sensitive,
+            scoped: !identical(c, this),
+            fault: faults?[r.state.id],
+          ),
+    ];
+  }
+
+  /// The offline queues and other helpers of this container and its
+  /// scopes, for DevTools. Internal.
+  @internal
+  List<Map<String, Object?>> debugTools(ValueDescriber describe) => [
+    for (final c in _scopeTree())
+      for (final (i, t) in c._inspectables.indexed)
+        {'id': '${c._scopeIndex}:$i', ...t.debugJson(describe)},
+  ];
+
+  /// Runs a DevTools action on the async node whose state node has [id]:
+  /// `invalidate`, `refetch`, `failNext`, `delayNext:<ms>` or `clearFault`
+  /// (ADR-0033). Returns false if there is no such node. Internal.
+  @internal
+  bool debugQueryAction(int id, String action) {
+    for (final c in _scopeTree()) {
+      for (final r in c._asyncRunners.values) {
+        if (r.state.id != id) continue;
+        switch (action) {
+          case 'invalidate':
+            r.invalidate();
+          case 'refetch':
+            r.refresh();
+          case 'failNext':
+            (_root._faults ??= {})[id] = const QueryFault.fail();
+          case 'clearFault':
+            _root._faults?.remove(id);
+          case final a when a.startsWith('delayNext:'):
+            final ms = int.tryParse(a.substring('delayNext:'.length));
+            if (ms == null || ms < 0) {
+              throw ArgumentError.value(action, 'action');
+            }
+            (_root._faults ??= {})[id] = QueryFault.delay(
+              Duration(milliseconds: ms),
+            );
+          default:
+            throw ArgumentError.value(action, 'action');
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Runs a DevTools action on a helper listed by [debugTools]. Internal.
+  @internal
+  bool debugToolAction(String id, String action) {
+    for (final c in _scopeTree()) {
+      for (final (i, t) in c._inspectables.indexed) {
+        if ('${c._scopeIndex}:$i' == id) {
+          t.debugAction(action);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// [def]'s value if its node exists, else null: DevTools looks without
+  /// creating anything. Internal.
+  @internal
+  T? peekIfCreated<T>(NodeDef<T> def) {
+    final node = _nodes[_canonical(def)];
+    return node == null || node.isDisposed ? null : node.peek() as T;
+  }
+
+  /// This container and its scopes, depth first.
+  Iterable<OrvoContainer> _scopeTree() sync* {
+    yield this;
+    for (final child in _children) {
+      yield* child._scopeTree();
+    }
+  }
+
+  /// A stable id for this container among its root's scopes.
+  late final int _scopeIndex = _root._nextScopeIndex++;
+  int _nextScopeIndex = 0;
+
   void _recordFailedRead(
     Object? reader,
     NodeDef<Object?> def,
@@ -582,6 +696,8 @@ final class OrvoContainer implements Ref {
           _scheduleRelease(key);
         }
       }),
+      clock(),
+      cacheTime,
     );
     _cacheBuckets.add(bucket);
     return bucket;
@@ -1261,6 +1377,63 @@ final class OrvoContainer implements Ref {
 
 /// Runs one [AsyncDerivedDef] in a container: an effect re-runs the work when
 /// a dependency changes, and a source holds the resulting [AsyncValue].
+/// A fault DevTools injected into the next run of an async node
+/// (ADR-0033): it fails, or arrives later. The work itself still runs, so
+/// its dependencies stay tracked. Internal.
+@internal
+final class QueryFault {
+  /// The next run fails with a [SimulatedFailure].
+  const QueryFault.fail() : delay = null;
+
+  /// The next run's result arrives [delay] later.
+  const QueryFault.delay(Duration this.delay);
+
+  /// Null for a failure.
+  final Duration? delay;
+
+  /// Applies this fault to a run's [result].
+  Future<T> apply<T>(Future<T> result) {
+    final delay = this.delay;
+    if (delay == null) {
+      return result.then<T>(
+        (_) => throw const SimulatedFailure(),
+        onError: (Object _) => throw const SimulatedFailure(),
+      );
+    }
+    return result.then(
+      (value) => Future<T>.delayed(delay, () => value),
+      onError: (Object error, StackTrace stack) => Future<T>.delayed(
+        delay,
+        () => Error.throwWithStackTrace(error, stack),
+      ),
+    );
+  }
+
+  /// For DevTools.
+  String describe() =>
+      delay == null ? 'fails next' : 'next delayed ${delay!.inMilliseconds} ms';
+}
+
+/// The failure DevTools injects into a query (ADR-0033). An [Exception], so
+/// retry policies retry it like a network error.
+final class SimulatedFailure implements Exception {
+  /// Creates the failure.
+  const SimulatedFailure();
+
+  @override
+  String toString() => 'Simulated failure (orvo DevTools)';
+}
+
+/// A helper (an offline queue) that shows itself in DevTools. Internal.
+@internal
+abstract interface class DebugInspectable {
+  /// What DevTools shows, values described with [describe].
+  Map<String, Object?> debugJson(ValueDescriber describe);
+
+  /// Runs an action DevTools offers.
+  void debugAction(String action);
+}
+
 /// Told about a state write while DevTools records history (ADR-0032):
 /// the container that owns the state, the state, and its values before and
 /// after.
@@ -1491,8 +1664,12 @@ final class _ScopeRegistry {
 /// Keyed queries whose cache time started in the same release pass, with
 /// one timer for all of them.
 final class _CacheBucket {
-  _CacheBucket(this.timer);
+  _CacheBucket(this.timer, this.startedAt, this.cacheTime);
   final Timer timer;
+
+  /// When its cache time started, for DevTools (ADR-0033).
+  final DateTime startedAt;
+  final Duration cacheTime;
   final List<(_NodeInfo, _Key)> entries = [];
 }
 
@@ -1678,6 +1855,63 @@ final class _AsyncRunner<T> {
     if (watched) refresh();
   }
 
+  /// This node for DevTools' query inspector (ADR-0033).
+  Map<String, Object?> debugJson(
+    ValueDescriber describe,
+    DateTime now, {
+    required Object? key,
+    required bool sensitive,
+    required bool scoped,
+    required QueryFault? fault,
+  }) {
+    String show(Object? v) => sensitive ? redactedValue : describe(v);
+    final value = _server;
+    final options = this.options;
+    final updatedAt = value is AsyncData<T>
+        ? value.updatedAt
+        : value is AsyncLoading<T>
+        ? value.previous?.updatedAt
+        : value is AsyncError<T>
+        ? value.previous?.updatedAt
+        : null;
+    final bucket = (state.owner as _NodeInfo?)?.cacheBucket;
+    return {
+      'id': state.id,
+      'label': _label,
+      'kind': options != null
+          ? 'query'
+          : paging != null
+          ? 'paged'
+          : 'async',
+      if (key != null) 'key': sensitive ? redactedValue : '$key',
+      if (scoped) 'scoped': true,
+      'status': switch (value) {
+        AsyncLoading<T>(:final previous) =>
+          previous == null ? 'loading' : 'refreshing',
+        AsyncError<T>() => 'error',
+        AsyncData<T>() => 'data',
+        AsyncIdle<T>() => 'idle',
+      },
+      'watched': watched,
+      if (updatedAt != null) 'updatedAt': updatedAt.toIso8601String(),
+      if (options != null && updatedAt != null)
+        'staleInMs':
+            (options.staleTime - now.difference(updatedAt)).inMilliseconds,
+      if (_invalidated) 'invalidated': true,
+      if (bucket != null)
+        'cacheEndsInMs': (bucket.cacheTime - now.difference(bucket.startedAt))
+            .inMilliseconds,
+      if (_retryCount > 0) 'retryCount': _retryCount,
+      if (value case AsyncError<T>(:final error))
+        'error': sensitive ? redactedValue : '${error.runtimeType}: $error',
+      if (value case AsyncData<T>(value: final data)) 'value': show(data),
+      if (value case AsyncLoading<T>(previous: AsyncData<T>(value: final d)))
+        'value': show(d),
+      if (_layers.isNotEmpty) 'optimisticLayers': _layers.length,
+      if (fault != null) 'fault': fault.describe(),
+    };
+  }
+
   void schedulePoll() {
     stopPolling();
     final interval = options?.refetchInterval;
@@ -1807,7 +2041,10 @@ final class _AsyncRunner<T> {
     final Future<T> result;
     _inRun = true;
     try {
-      result = Future<T>.sync(() => _compute(ref));
+      final fault = container._root._faults?.remove(state.id);
+      result = fault == null
+          ? Future<T>.sync(() => _compute(ref))
+          : fault.apply(Future<T>.sync(() => _compute(ref)));
     } finally {
       _inRun = false;
     }
