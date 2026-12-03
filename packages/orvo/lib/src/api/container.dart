@@ -12,6 +12,7 @@ import '../core/observer.dart';
 import '../core/scheduler.dart';
 import 'async_value.dart';
 import 'defs.dart';
+import 'persist.dart' show PersistStore, persistStore;
 
 /// Access to other nodes from inside a computation, an action or a widget.
 ///
@@ -196,6 +197,25 @@ final class OrvoContainer implements Ref {
       _creating.remove(def);
     }
     _nodes[def] = node;
+    final restoring = _restoring;
+    if (restoring != null) {
+      _restoring = null;
+      final (persist, store, pending) = restoring;
+      final persister = _Persister(
+        this,
+        node as SourceNode<Object?>,
+        persist,
+        store,
+        pending,
+      );
+      _infoOf(node).persister = persister;
+      _persisters.add(persister);
+      _persistHidden ??= lifecycle.on(LifecycleTransition.hidden, () {
+        for (final p in List.of(_persisters)) {
+          p.flush();
+        }
+      });
+    }
     if (member != null) {
       _infoOf(node).member = member;
       // Released at the end of the turn unless something watches it.
@@ -428,6 +448,11 @@ final class OrvoContainer implements Ref {
 
   void _release(_Key key, NodeDef<Object?> def) {
     _members.remove(key);
+    final persister = (_nodes[def]?.owner as _NodeInfo?)?.persister;
+    if (persister != null) {
+      _persisters.remove(persister);
+      persister.close();
+    }
     _asyncRunners.remove(def)?.dispose();
     for (final d in [def, if (def is AsyncDerivedDef) def.future]) {
       final node = _nodes.remove(d);
@@ -442,6 +467,51 @@ final class OrvoContainer implements Ref {
 
   /// Definitions whose node is being created right now.
   final Set<NodeDef<Object?>> _creating = Set.identity();
+
+  /// Persisted states of this container (ADR-0028).
+  final List<_Persister> _persisters = [];
+  LifecycleHook? _persistHidden;
+
+  /// Handed from the node factory to [_resolveNode]: the persisted state
+  /// just created, its store, and its restore if it is still running.
+  (Persist, PersistStore, Future<Object?>?)? _restoring;
+
+  /// Reads [persist]'s stored value: at once if the store and the codec
+  /// answer synchronously, else as a future. Failures are reported and
+  /// leave the initial value (ADR-0028).
+  ({bool restored, Object? value, Future<Object?>? pending, PersistStore store})
+  _restore(Persist persist) {
+    final store = read(persistStore);
+    if (store == null) throw MissingPersistStoreError(persist.key);
+    void fail(Object error, StackTrace stackTrace) => persist.report(
+      PersistError(persist.key, error, saving: false),
+      stackTrace,
+    );
+    try {
+      final raw = store.read(persist.key);
+      if (raw is Future<String?>) {
+        return (
+          restored: false,
+          value: null,
+          pending: raw.then(
+            (text) => text == null ? _absent : persist.decode(text),
+          ),
+          store: store,
+        );
+      }
+      if (raw == null) {
+        return (restored: false, value: null, pending: null, store: store);
+      }
+      final decoded = persist.decode(raw);
+      if (decoded is Future<Object?>) {
+        return (restored: false, value: null, pending: decoded, store: store);
+      }
+      return (restored: true, value: decoded, pending: null, store: store);
+    } on Object catch (error, stackTrace) {
+      fail(error, stackTrace);
+      return (restored: false, value: null, pending: null, store: store);
+    }
+  }
 
   Node<Object?> _create(NodeDef<Object?> def) =>
       def.accept(_NodeFactory(this, _overrides[def]));
@@ -465,13 +535,19 @@ final class OrvoContainer implements Ref {
   }
 
   @override
-  void set(StateWrite<Object?> write) =>
-      // The value matches the node's type: StateDef.to checked it.
-      (_node(write.def) as SourceNode<Object?>).value = write.value;
+  void set(StateWrite<Object?> write) {
+    // The value matches the node's type: StateDef.to checked it.
+    final node = _node(write.def) as SourceNode<Object?>;
+    node.value = write.value;
+    (node.owner as _NodeInfo?)?.persister?.changed();
+  }
 
   @override
-  void update<T>(StateDef<T> def, T Function(T current) update) =>
-      (nodeOf(def) as SourceNode<T>).value = update(read(def));
+  void update<T>(StateDef<T> def, T Function(T current) update) {
+    final node = nodeOf(def) as SourceNode<T>;
+    node.value = update(read(def));
+    (node.owner as _NodeInfo?)?.persister?.changed();
+  }
 
   /// Runs [def]'s asynchronous work again, even though nothing it watched
   /// changed (for example pull to refresh). Earlier data is kept while it
@@ -576,6 +652,12 @@ final class OrvoContainer implements Ref {
     _cacheBuckets.clear();
     _queriesVisible?.cancel();
     _queriesHidden?.cancel();
+    // Pending saves start now; their writes finish on their own (ADR-0028).
+    _persistHidden?.cancel();
+    for (final persister in _persisters) {
+      persister.close();
+    }
+    _persisters.clear();
     for (var l = _firstListener; l != null; l = l.next) {
       l
         ..removed = true
@@ -625,6 +707,9 @@ final class _NodeInfo {
 
   /// The query this node is the state or future of (ADR-0023).
   _AsyncRunner<Object?>? query;
+
+  /// Saves this persisted state (ADR-0028).
+  _Persister? persister;
 
   /// The cache-time bucket a keyed query waits in after its last watcher
   /// left, and whether its cache time has run out (ADR-0023).
@@ -1245,11 +1330,19 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
   @override
   Node<Object?> visitState<X>(StateDef<X> def) {
     final override = replacement;
-    final X initial = _graph.untracked(
+    var initial = _graph.untracked(
       () => override != null
           ? override.create!(container) as X
           : def.initial(container),
     );
+    final persist = def.persist;
+    if (override == null && persist != null) {
+      // After the initial value: a persisted state created while computing
+      // it has picked up its own restore already.
+      final restore = container._restore(persist);
+      if (restore.restored) initial = restore.value as X;
+      container._restoring = (persist, restore.store, restore.pending);
+    }
     return _graph.source<X>(
       initial,
       equals: def.equals,
@@ -1560,4 +1653,113 @@ Future<R> optimisticOf<T, R>(
       Error.throwWithStackTrace(error, stackTrace);
     },
   );
+}
+
+/// Nothing was stored under the key.
+const Object _absent = Object();
+
+/// Saves one persisted state (ADR-0028): debounced, in order, at once when
+/// the app is hidden, the node released or the container disposed.
+final class _Persister {
+  _Persister(
+    this.container,
+    this.node,
+    this.persist,
+    this.store,
+    Future<Object?>? pending,
+  ) : _latest = node.peek() {
+    pending?.then(
+      (value) {
+        // A write in the meantime wins; restoring is not a change to save.
+        if (_closed || _changed || identical(value, _absent)) return;
+        node.value = value;
+        _latest = value;
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (_closed) return;
+        persist.report(
+          PersistError(persist.key, error, saving: false),
+          stackTrace,
+        );
+      },
+    );
+  }
+
+  final OrvoContainer container;
+  final SourceNode<Object?> node;
+  final Persist persist;
+  final PersistStore store;
+
+  /// The value to save next.
+  Object? _latest;
+
+  /// Written since it was created (a late restore must not override it).
+  bool _changed = false;
+
+  /// A change not yet handed to the store.
+  bool _due = false;
+
+  /// A write is running; [_dirty] asks for another after it.
+  bool _writing = false;
+  bool _dirty = false;
+  bool _closed = false;
+  Timer? _timer;
+
+  /// The node was written.
+  void changed() {
+    _changed = true;
+    _latest = node.peek();
+    _due = true;
+    if (_closed) return;
+    _timer?.cancel();
+    _timer = Timer(persist.debounce, flush);
+  }
+
+  /// Starts the pending save now.
+  void flush() {
+    _timer?.cancel();
+    _timer = null;
+    if (!_due) return;
+    _due = false;
+    if (_writing) {
+      _dirty = true;
+      return;
+    }
+    _write();
+  }
+
+  void _write() {
+    _writing = true;
+    final value = _latest;
+    Future<void>.sync(() async {
+      final text = await persist.encode(value);
+      await store.write(persist.key, text);
+    }).then(
+      (_) => _written(),
+      onError: (Object error, StackTrace stackTrace) {
+        persist.report(
+          PersistError(persist.key, error, saving: true),
+          stackTrace,
+        );
+        // Still to save: the next change, hide or dispose tries again.
+        _due = true;
+        _written();
+      },
+    );
+  }
+
+  void _written() {
+    _writing = false;
+    if (_dirty) {
+      _dirty = false;
+      _write();
+    }
+  }
+
+  /// The node goes away: the pending save starts now, later changes are
+  /// not saved.
+  void close() {
+    flush();
+    _closed = true;
+  }
 }

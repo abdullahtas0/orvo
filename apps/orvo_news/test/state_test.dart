@@ -161,8 +161,6 @@ void main() {
     });
 
     test('a stale feed reloads when the app becomes visible', () async {
-      final unbind = bindAppServices(container);
-      addTearDown(unbind);
       await load(container, feedStories);
       container.lifecycle.handle(RawLifecycleState.hidden);
       container.lifecycle.handle(RawLifecycleState.resumed);
@@ -178,8 +176,6 @@ void main() {
   });
 
   test('a failed feed reloads when the app becomes visible', () async {
-    final unbind = bindAppServices(container);
-    addTearDown(unbind);
     await load(container, feedStories);
     fake.failNext(const HnApiException('offline'));
     refreshFeed(container);
@@ -287,14 +283,15 @@ void main() {
 
   group('saved state', () {
     test('bookmarks, read stories and theme are saved and restored', () async {
-      final unbind = bindAppServices(container);
       await load(container, feedStories);
       final story = stories(container)[2];
       toggleBookmark(container, story);
       markRead(container, story.id);
       container.set(themeMode.to(ThemeMode.dark));
+      // Hiding the app saves at once (INV-24), without waiting for the
+      // debounce.
+      container.lifecycle.handle(RawLifecycleState.hidden);
       await settle(Duration.zero);
-      unbind();
 
       final restarted = OrvoContainer(
         overrides: [api.overrideWithValue(fake), store.overrideWithValue(kv)],
@@ -304,7 +301,27 @@ void main() {
       expect(restarted.read(bookmarkedIds), {story.id});
       expect(restarted.read(readIds), {story.id});
       expect(restarted.read(themeMode), ThemeMode.dark);
-      expect(jsonDecode(kv.values['bookmarks.v1']!), [story.toJson()]);
+      expect(
+        kv.values['bookmarks.v1'],
+        'orvo:v1\n${jsonEncode([story.toJson()])}',
+      );
+    });
+
+    test('values saved before persisted (no version header) are read as '
+        'version 0', () {
+      final story = fake.items[1001]!;
+      final old = MemoryStore({
+        'bookmarks.v1': jsonEncode([story.toJson()]),
+        'read.v1': '[1001, 1002]',
+        'theme.v1': 'light',
+      });
+      final c = OrvoContainer(
+        overrides: [api.overrideWithValue(fake), store.overrideWithValue(old)],
+      );
+      addTearDown(c.dispose);
+      expect(c.read(bookmarks).single.id, 1001);
+      expect(c.read(readIds), {1001, 1002});
+      expect(c.read(themeMode), ThemeMode.light);
     });
 
     test('toggling a bookmark twice removes it', () async {

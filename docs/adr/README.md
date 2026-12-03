@@ -37,7 +37,7 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0008](0008-asyncvalue-sealed-4-durum.md) | AsyncValue: sealed, 4 durum | Kabul (0.x P3) |
 | [0009](0009-watchall-semantigi.md) | `watchAll` semantiği | Ertelendi: 1.0'da `def.future` ile karşılanıyor |
 | [0010](0010-iptal-modeli.md) | İptal: generation counter + CancelSignal | Kabul (0.x P3 async, 0.x P4 action) |
-| [0011](0011-persistence-codec.md) | Persistence: `Codec` + `PersistKey` | Önerildi (1.2 hedefi) |
+| [0011](0011-persistence-codec.md) | Persistence: `Codec` + `PersistKey` | ADR-0028 ile kapandı |
 | [0012](0012-uygulama-yasam-dongusu-cekirdekte.md) | Uygulama yaşam döngüsü çekirdeğin parçası | Kabul (F0.6) |
 | [0013](0013-olcum-kapisi.md) | Ölçülmeden performans iddiası yok | Kabul |
 | [0014](0014-interop-yalnizca-dokuman.md) | Rakiplere runtime köprüsü yok | Kabul |
@@ -54,3 +54,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0025](0025-cekirdek-v3-baglanti-nesneleri.md) | Çekirdek v3: bağımlılıklar liste yerine bağlantı nesneleriyle tutulur | Kabul |
 | [0026](0026-sayfali-liste.md) | `paged`: sayfalı liste, sonsuz kaydırma | Kabul |
 | [0027](0027-iyimser-guncelleme.md) | `ref.optimistic`: sunucu verisinde iyimser güncelleme | Kabul |
+| [0028](0028-kalicilik.md) | `persisted`: kalıcı state, şema sürümü ve migrasyon | Kabul |

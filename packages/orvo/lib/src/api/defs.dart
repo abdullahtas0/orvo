@@ -72,8 +72,17 @@ abstract interface class DefVisitor<R> {
 
 /// A writable value. Its initial value is computed on first use.
 final class StateDef<T> extends NodeDef<T> {
-  StateDef._(this.initial, String? name, Equality<T>? equals, bool sensitive)
-    : super._(name, equals, sensitive);
+  StateDef._(
+    this.initial,
+    String? name,
+    Equality<T>? equals,
+    bool sensitive, [
+    this.persist,
+  ]) : super._(name, equals, sensitive);
+
+  /// How a `persisted` state is restored and saved (ADR-0028), or null.
+  @internal
+  final Persist? persist;
 
   /// Computes the initial value. [Ref.watch] here is a one-time read: the
   /// value is not recomputed when what it read changes.
@@ -590,6 +599,37 @@ AsyncDerivedDef<T> pagedDef<T>(
   String? name,
   bool sensitive = false,
 }) => AsyncDerivedDef<T>._(firstPage, name, sensitive, null, paging);
+
+/// How a `persisted` state is restored and saved (ADR-0028). Typed by the
+/// implementation in `persist.dart`.
+@internal
+abstract interface class Persist {
+  /// The storage key.
+  String get key;
+
+  /// How long after a change it is saved.
+  Duration get debounce;
+
+  /// Decodes stored text: reads the version header, migrates, decodes.
+  /// Throws if it cannot.
+  FutureOr<Object?> decode(String stored);
+
+  /// Encodes [value] with the version header.
+  FutureOr<String> encode(Object? value);
+
+  /// Reports a failure to restore or save.
+  void report(Object error, StackTrace stackTrace);
+}
+
+/// A state with persistence, for `persisted` (ADR-0028).
+@internal
+StateDef<T> persistedDef<T>(
+  T Function(Ref ref) initial,
+  Persist persist, {
+  String? name,
+  Equality<T>? equals,
+  bool sensitive = false,
+}) => StateDef<T>._(initial, name, equals, sensitive, persist);
 
 /// The options of a `query`.
 @internal
