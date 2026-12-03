@@ -10,7 +10,11 @@
 ///   streaming. Until the extension turns it on, observed events are
 ///   dropped after a single check, and nothing is sent.
 /// - While streaming, graph events are posted in batches as `orvo:events`
-///   extension events (one batch per microtask).
+///   extension events (one batch per microtask), and state writes are
+///   recorded for time travel (ADR-0032).
+/// - `ext.orvo.history?container=<id>` lists the recorded state writes.
+/// - `ext.orvo.travel?container=<id>&to=<index>|now` sets every recorded
+///   state to its value right after that write, or back to the latest.
 ///
 /// Values are described exactly as for any observer: type only by default,
 /// sensitive nodes redacted (INV-51).
@@ -26,6 +30,7 @@ import 'dart:developer' as developer;
 
 import '../api/container.dart';
 import '../core/observer.dart';
+import 'time_travel.dart';
 
 /// Protocol version, bumped on incompatible changes. The extension checks
 /// it and asks the user to update when it differs.
@@ -84,15 +89,16 @@ final class DevToolsBridge {
     OrvoContainer container, {
     String? name,
   }) {
-    _containers[observer.containerId] = _Attached(
+    final attached = _containers[observer.containerId] = _Attached(
       container,
       name ?? 'container #${observer.containerId}',
     );
+    if (_streaming) attached.startRecording();
   }
 
   /// Hides the container of [observer] from DevTools.
   void detach(DevToolsObserver observer) =>
-      _containers.remove(observer.containerId);
+      _containers.remove(observer.containerId)?.travel?.stop();
 
   void _register() {
     _registerExtension('containers', (_) => listContainers());
@@ -106,6 +112,48 @@ final class DevToolsBridge {
       'setStreaming',
       (params) => setStreaming(params['enabled'] == 'true'),
     );
+    _registerExtension('history', (params) => history(_id(params)));
+    _registerExtension('travel', (params) {
+      final to = params['to'];
+      final index = to == 'now' ? null : int.tryParse(to ?? '');
+      if (to != 'now' && index == null) {
+        throw ArgumentError('to must be an index or now');
+      }
+      return travel(_id(params), index);
+    });
+  }
+
+  static int _id(Map<String, String> params) =>
+      int.tryParse(params['container'] ?? '') ??
+      (throw ArgumentError('container must be an id'));
+
+  _Attached _attached(int id) =>
+      _containers[id] ?? (throw ArgumentError('no container $id'));
+
+  /// The `ext.orvo.history` response for container [id].
+  Map<String, Object?> history(int id) {
+    final attached = _attached(id);
+    final travel = attached.travel;
+    return {
+      'protocol': devToolsProtocolVersion,
+      'container': id,
+      ...?travel?.toJson(attached.container.graph.describeValue),
+      if (travel == null) 'entries': const <Object?>[],
+    };
+  }
+
+  /// The `ext.orvo.travel` response: travels container [id] to entry
+  /// [index], or back to the latest state when it is null.
+  Map<String, Object?> travel(int id, int? index) {
+    final attached = _attached(id);
+    final travel = attached.travel;
+    if (travel == null) throw ArgumentError('nothing recorded');
+    try {
+      travel.travelTo(index);
+    } on ArgumentError catch (e) {
+      throw ArgumentError('${e.message}');
+    }
+    return history(id);
   }
 
   static void _registerExtension(
@@ -157,6 +205,13 @@ final class DevToolsBridge {
   /// The `ext.orvo.setStreaming` response.
   Map<String, Object?> setStreaming(bool enabled) {
     _streaming = enabled;
+    for (final attached in _containers.values) {
+      if (enabled) {
+        attached.startRecording();
+      } else {
+        attached.travel?.stop();
+      }
+    }
     if (!enabled) {
       _batch.clear();
       _dropped = 0;
@@ -203,6 +258,18 @@ final class _Attached {
 
   final OrvoContainer container;
   final String name;
+
+  /// State writes recorded while streaming (ADR-0032).
+  TimeTravel? travel;
+
+  void startRecording() {
+    final travel = this.travel;
+    if (travel == null) {
+      this.travel = TimeTravel(container);
+    } else {
+      travel.resume();
+    }
+  }
 }
 
 /// Forwards one container's events to the [DevToolsBridge] while DevTools

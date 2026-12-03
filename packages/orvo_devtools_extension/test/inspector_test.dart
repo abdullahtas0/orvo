@@ -49,6 +49,14 @@ final class LoopbackClient implements InspectorClient {
   }
 
   @override
+  Future<HistoryData> history(int id) async =>
+      parseHistory(roundTrip(bridge.history(id)));
+
+  @override
+  Future<HistoryData> travel(int id, int? to) async =>
+      parseHistory(roundTrip(bridge.travel(id, to)));
+
+  @override
   Stream<Map<String, Object?>> get batches => _batches.stream;
 
   @override
@@ -262,5 +270,34 @@ void main() {
     );
     expect(extension.read(events), isEmpty);
     expect(find.byKey(const Key('timeline')), findsNothing);
+  });
+
+  testWidgets('History: travels back to a write and back to now', (
+    tester,
+  ) async {
+    await pumpInspector(tester);
+    await tester.tap(find.byKey(const Key('record')));
+    await tester.pumpAndSettle();
+    app
+      ..set(count.to(1))
+      ..set(count.to(2));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
+    await tester.tap(find.byKey(const Key('tabHistory')));
+    extension.update(historyTick, (t) => t + 1);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('history-0')), findsOneWidget);
+    expect(find.text('count: 0 → 1'), findsOneWidget);
+    expect(find.text('count: 1 → 2'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('history-0')));
+    await tester.pumpAndSettle();
+    expect(app.read(count), 1);
+    expect(app.read(label), 'x2');
+
+    await tester.tap(find.byKey(const Key('travelNow')));
+    await tester.pumpAndSettle();
+    expect(app.read(count), 2);
   });
 }

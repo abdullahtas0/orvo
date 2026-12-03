@@ -22,6 +22,18 @@ final class VmInspectorClient implements InspectorClient {
       _call('ext.orvo.setStreaming', {'enabled': '$enabled'});
 
   @override
+  Future<HistoryData> history(int id) async =>
+      parseHistory(await _call('ext.orvo.history', {'container': '$id'}));
+
+  @override
+  Future<HistoryData> travel(int id, int? to) async => parseHistory(
+    await _call('ext.orvo.travel', {
+      'container': '$id',
+      'to': to == null ? 'now' : '$to',
+    }),
+  );
+
+  @override
   Stream<Map<String, Object?>> get batches async* {
     // The page builds before DevTools has connected: wait for the service.
     final service = await serviceManager.onServiceAvailable;

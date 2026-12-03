@@ -50,6 +50,33 @@ final layout = derived((ref) {
   return (graph: data, slots: layoutGraph(data));
 }, name: 'layout');
 
+/// Bumped to fetch the state history again.
+final historyTick = state((ref) => 0, name: 'historyTick');
+
+/// The recorded state writes of the shown container (ADR-0032).
+final history = asyncDerived((ref) {
+  final id = ref.watch(shownContainer);
+  ref.watch(historyTick);
+  ref.watch(restartTick);
+  return id == null
+      ? Future.value(emptyHistory)
+      : ref.watch(client).history(id);
+}, name: 'history');
+
+/// Takes the app back to a recorded state write, or to now (null).
+final travelTo = action(
+  (ref, int? to) async {
+    final id = ref.read(shownContainer);
+    if (id == null) return;
+    await ref.read(client).travel(id, to);
+    ref
+      ..update(historyTick, (t) => t + 1)
+      ..update(snapshotTick, (t) => t + 1);
+  },
+  concurrency: Concurrency.queue,
+  name: 'travelTo',
+);
+
 /// Whether the app is streaming events to us.
 final recording = state((ref) => false, name: 'recording');
 
@@ -92,7 +119,9 @@ final setRecording = action(
 
 /// Fetches a new snapshot once events stop arriving for a moment.
 final refreshSnapshot = action(
-  (ref, Object? _) => ref.update(snapshotTick, (t) => t + 1),
+  (ref, Object? _) => ref
+    ..update(snapshotTick, (t) => t + 1)
+    ..update(historyTick, (t) => t + 1),
   concurrency: const Concurrency.debounce(Duration(milliseconds: 250)),
   name: 'refreshSnapshot',
 );

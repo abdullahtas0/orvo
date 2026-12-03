@@ -1018,14 +1018,73 @@ final class OrvoContainer implements Ref {
   void set(StateWrite<Object?> write) {
     // The value matches the node's type: StateDef.to checked it.
     final node = _node(write.def) as SourceNode<Object?>;
-    node.value = write.value;
+    final recorder = _root._stateWriteRecorder;
+    if (recorder == null) {
+      node.value = write.value;
+    } else {
+      _recorded(recorder, write.def, node, write.value);
+    }
     (node.owner as _NodeInfo?)?.persister?.changed();
   }
 
   @override
   void update<T>(StateDef<T> def, T Function(T current) update) {
     final node = nodeOf(def) as SourceNode<T>;
-    node.value = update(read(def));
+    final recorder = _root._stateWriteRecorder;
+    if (recorder == null) {
+      node.value = update(read(def));
+    } else {
+      _recorded(recorder, def, node, update(read(def)));
+    }
+    (node.owner as _NodeInfo?)?.persister?.changed();
+  }
+
+  /// Root only: told about every state write made with [set] or [update]
+  /// while DevTools records history (ADR-0032).
+  StateWriteRecorder? _stateWriteRecorder;
+
+  /// Sets the recorder of state writes in this container and its scopes
+  /// (ADR-0032). Internal: the DevTools bridge uses it.
+  @internal
+  set stateWriteRecorder(StateWriteRecorder? recorder) =>
+      _root._stateWriteRecorder = recorder;
+
+  void _recorded(
+    StateWriteRecorder recorder,
+    StateDef<Object?> def,
+    SourceNode<Object?> node,
+    Object? value,
+  ) {
+    final previous = node.peek();
+    node.value = value;
+    final next = node.peek();
+    if (identical(previous, next)) return;
+    recorder(
+      _ownerOf(def),
+      _canonical(def) as StateDef<Object?>,
+      previous,
+      next,
+    );
+  }
+
+  /// The container whose node [def] is: this one, or the ancestor a scope
+  /// shares it with.
+  OrvoContainer _ownerOf(NodeDef<Object?> def) {
+    var c = this;
+    while (true) {
+      final parent = c._parent;
+      if (parent == null || c._isLocal(c._canonical(def))) return c;
+      c = parent;
+    }
+  }
+
+  /// Writes [value] to [def] in this container without recording it, for
+  /// time travel (ADR-0032). Does nothing after dispose. Internal.
+  @internal
+  void restoreState(StateDef<Object?> def, Object? value) {
+    if (_disposed) return;
+    final node = _node(def) as SourceNode<Object?>;
+    node.value = value;
     (node.owner as _NodeInfo?)?.persister?.changed();
   }
 
@@ -1202,6 +1261,17 @@ final class OrvoContainer implements Ref {
 
 /// Runs one [AsyncDerivedDef] in a container: an effect re-runs the work when
 /// a dependency changes, and a source holds the resulting [AsyncValue].
+/// Told about a state write while DevTools records history (ADR-0032):
+/// the container that owns the state, the state, and its values before and
+/// after.
+@internal
+typedef StateWriteRecorder = void Function(
+  OrvoContainer owner,
+  StateDef<Object?> def,
+  Object? previous,
+  Object? next,
+);
+
 /// A family key: the family and the key.
 typedef _Key = ({Family<Object?, NodeDef<Object?>> family, Object? key});
 

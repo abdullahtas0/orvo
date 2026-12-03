@@ -300,3 +300,49 @@ EventData? _causeOf(EventData event, int container, List<EventData> events) {
   }
   return null;
 }
+
+/// One recorded state write (`ext.orvo.history`, ADR-0032).
+final class HistoryEntry {
+  const HistoryEntry({
+    required this.index,
+    required this.label,
+    required this.at,
+    this.previous,
+    this.next,
+    this.scoped = false,
+  });
+
+  factory HistoryEntry.fromJson(Map<String, Object?> json) => HistoryEntry(
+    index: json['index']! as int,
+    label: json['label']! as String,
+    at: DateTime.parse(json['at']! as String),
+    previous: json['previous'] as String?,
+    next: json['next'] as String?,
+    scoped: json['scoped'] as bool? ?? false,
+  );
+
+  final int index;
+  final String label;
+  final DateTime at;
+  final String? previous;
+  final String? next;
+
+  /// Written in a subtree scope, not in the container itself.
+  final bool scoped;
+}
+
+/// The `ext.orvo.history` response: the entries, oldest first, and the
+/// entry the app was taken back to (null: the latest state).
+typedef HistoryData = ({int? cursor, List<HistoryEntry> entries});
+
+/// No history yet.
+const HistoryData emptyHistory = (cursor: null, entries: <HistoryEntry>[]);
+
+/// Parses the `ext.orvo.history` and `ext.orvo.travel` responses.
+HistoryData parseHistory(Map<String, Object?> json) => (
+  cursor: json['cursor'] as int?,
+  entries: [
+    for (final e in (json['entries'] as List? ?? const []).cast<Map>())
+      HistoryEntry.fromJson(e.cast<String, Object?>()),
+  ],
+);

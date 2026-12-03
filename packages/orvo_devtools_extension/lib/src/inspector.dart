@@ -52,38 +52,163 @@ class _InspectorPageState extends State<InspectorPage> {
   @override
   Widget build(BuildContext context) {
     return const Material(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Toolbar(),
-          Divider(height: 1),
-          Expanded(
-            flex: 3,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: GraphView()),
-                VerticalDivider(width: 1),
-                SizedBox(width: 320, child: NodeDetails()),
+      child: DefaultTabController(
+        length: 2,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Toolbar(),
+            TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [
+                Tab(key: Key('tabGraph'), text: 'Graph'),
+                Tab(key: Key('tabHistory'), text: 'History'),
               ],
             ),
-          ),
-          Divider(height: 1),
-          Expanded(
-            flex: 2,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: Timeline()),
-                VerticalDivider(width: 1),
-                SizedBox(width: 320, child: CausePanel()),
-              ],
-            ),
-          ),
-        ],
+            Divider(height: 1),
+            Expanded(child: _TabBody(children: [GraphTab(), HistoryPanel()])),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// The selected tab's page. Not a TabBarView: that is a page view, which
+/// scrolling into view inside a page would move sideways.
+class _TabBody extends StatelessWidget {
+  const _TabBody({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = DefaultTabController.of(context);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) =>
+          IndexedStack(index: controller.index, children: children),
+    );
+  }
+}
+
+/// The dependency graph with node details, the event timeline and the
+/// cause of the selected event.
+class GraphTab extends StatelessWidget {
+  const GraphTab({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(
+        flex: 3,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: GraphView()),
+            VerticalDivider(width: 1),
+            SizedBox(width: 320, child: NodeDetails()),
+          ],
+        ),
+      ),
+      Divider(height: 1),
+      Expanded(
+        flex: 2,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: Timeline()),
+            VerticalDivider(width: 1),
+            SizedBox(width: 320, child: CausePanel()),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+/// Every recorded state write; click one to take the app back to it
+/// (ADR-0032).
+class HistoryPanel extends OrvoWidget {
+  const HistoryPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    final data = ref.watch(history).valueOrNull ?? emptyHistory;
+    final cursor = data.cursor;
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  cursor == null
+                      ? 'Showing the latest state. Click a write to go back '
+                            'to the moment right after it.'
+                      : 'Showing the app right after write #$cursor. A new '
+                            'change in the app drops the writes after it.',
+                ),
+              ),
+              FilledButton.tonalIcon(
+                key: const Key('travelNow'),
+                onPressed: cursor == null
+                    ? null
+                    : () => ref.run(travelTo, null),
+                icon: const Icon(Icons.fast_forward),
+                label: const Text('Back to now'),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: data.entries.isEmpty
+              ? const Center(
+                  child: Text(
+                    'No state writes yet. Press Record events, then use the '
+                    'app.',
+                  ),
+                )
+              : ListView.builder(
+                  itemCount: data.entries.length,
+                  itemBuilder: (context, i) {
+                    final e = data.entries[i];
+                    final isCursor = e.index == cursor;
+                    final isFuture = cursor != null && e.index > cursor;
+                    return ListTile(
+                      key: Key('history-${e.index}'),
+                      dense: true,
+                      selected: isCursor,
+                      selectedTileColor: scheme.primaryContainer,
+                      leading: Text('#${e.index}'),
+                      title: Text(
+                        '${e.label}${e.scoped ? ' (scope)' : ''}: '
+                        '${e.previous} → ${e.next}',
+                        style: isFuture
+                            ? TextStyle(color: scheme.outline)
+                            : null,
+                      ),
+                      subtitle: Text(_time(e.at)),
+                      onTap: () => ref.run(travelTo, e.index),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  static String _time(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:'
+      '${t.minute.toString().padLeft(2, '0')}:'
+      '${t.second.toString().padLeft(2, '0')}.'
+      '${t.millisecond.toString().padLeft(3, '0')}';
 }
 
 /// Container picker, record and refresh buttons, and counts.
