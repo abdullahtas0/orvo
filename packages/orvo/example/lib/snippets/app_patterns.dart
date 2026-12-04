@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:orvo/orvo.dart';
 import 'package:orvo/persist.dart';
+import 'package:orvo/query.dart';
 
 // Stand-ins for an app's API.
 class Session {
@@ -400,3 +401,44 @@ final sessions = asyncDerived((ref) async {
   return ref.read(sessionsApi).sessions(owner, cancel: ref.cancelSignal);
 }, name: 'sessions');
 // #endregion guide_select
+
+// #region guide_query_defaults
+// Lists are refreshed from a server-sent events line on every reconnect:
+// the built-in triggers would load them a second time.
+void runLiveApp() => runApp(
+  const OrvoScope(
+    queryDefaults: QueryDefaults(
+      refetchOnVisible: false,
+      refetchOnReconnect: false,
+    ),
+    child: App(),
+  ),
+);
+// #endregion guide_query_defaults
+
+final liveBookings = query((ref) async => <String>[], name: 'bookings');
+
+// #region guide_restart_loading
+// Called when the live line (re)connects: a load already in flight started
+// after the line went down, so it is the reload.
+void onLiveLineConnected(Ref ref) =>
+    ref.invalidate(liveBookings, restartLoading: false);
+// #endregion guide_restart_loading
+
+// #region guide_why_reload
+/// Prints why each async value or query ran: its first load, a dependency
+/// that changed, or `refresh(name)` (a refresh, an invalidate, a refetch
+/// trigger, polling or a retry).
+final class WhyReload implements GraphObserver {
+  @override
+  void onEvent(GraphEvent event) {
+    if (event case EffectRan(:final node?, :final cause)
+        when node.label.startsWith('async(')) {
+      final by = cause.changedDependency?.label ?? 'its first load';
+      debugPrint('${node.label} ran because of $by');
+    }
+  }
+}
+
+// OrvoScope(observer: WhyReload(), child: const App())
+// #endregion guide_why_reload

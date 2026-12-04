@@ -167,9 +167,10 @@ final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>>
   final Stream<T> Function(AsyncRef ref)? streamSource;
 
   /// The query behavior of a definition made with `query` (ADR-0023), or
-  /// null for a plain `asyncDerived`.
+  /// null for a plain `asyncDerived`. Settings it leaves null come from the
+  /// container's [QueryDefaults] (ADR-0044).
   @internal
-  final QueryOptions? queryOptions;
+  final QueryRequest? queryOptions;
 
   /// The paging behavior of a definition made with `paged` (ADR-0026), or
   /// null.
@@ -815,7 +816,77 @@ StateDef<T> persistedDef<T>(
   bool sensitive = false,
 }) => StateDef<T>._(initial, name, equals, sensitive, persist);
 
-/// The options of a `query`.
+/// What a container gives the queries that do not set their own
+/// (ADR-0044): `OrvoScope(queryDefaults: ...)` or
+/// `OrvoContainer(queryDefaults: ...)`.
+///
+/// ```dart
+/// // This app refreshes its lists from a server-sent events line on every
+/// // reconnect: the built-in triggers would load them a second time.
+/// OrvoScope(
+///   queryDefaults: const QueryDefaults(
+///     refetchOnVisible: false,
+///     refetchOnReconnect: false,
+///   ),
+///   child: const App(),
+/// )
+/// ```
+final class QueryDefaults {
+  /// Creates query defaults; each one is `query`'s own default unless given.
+  const QueryDefaults({
+    this.staleTime = Duration.zero,
+    this.cacheTime = const Duration(minutes: 5),
+    this.refetchOnVisible = true,
+    this.refetchOnReconnect = true,
+  });
+
+  /// See `query(staleTime:)`.
+  final Duration staleTime;
+
+  /// See `query(cacheTime:)`.
+  final Duration cacheTime;
+
+  /// See `query(refetchOnVisible:)`.
+  final bool refetchOnVisible;
+
+  /// See `query(refetchOnReconnect:)`.
+  final bool refetchOnReconnect;
+}
+
+/// What a `query` set itself; null means the container's default.
+@internal
+final class QueryRequest {
+  const QueryRequest({
+    required this.staleTime,
+    required this.cacheTime,
+    required this.retry,
+    required this.refetchInterval,
+    required this.refetchOnVisible,
+    required this.refetchOnReconnect,
+    required this.keepAlive,
+  });
+
+  final Duration? staleTime;
+  final Duration? cacheTime;
+  final RetryPolicy? retry;
+  final Duration? refetchInterval;
+  final bool? refetchOnVisible;
+  final bool? refetchOnReconnect;
+  final bool keepAlive;
+
+  /// The settings in a container with [defaults].
+  QueryOptions resolve(QueryDefaults defaults) => QueryOptions(
+    staleTime: staleTime ?? defaults.staleTime,
+    cacheTime: cacheTime ?? defaults.cacheTime,
+    retry: retry,
+    refetchInterval: refetchInterval,
+    refetchOnVisible: refetchOnVisible ?? defaults.refetchOnVisible,
+    refetchOnReconnect: refetchOnReconnect ?? defaults.refetchOnReconnect,
+    keepAlive: keepAlive,
+  );
+}
+
+/// The settings of a `query` in a container.
 @internal
 final class QueryOptions {
   const QueryOptions({
@@ -879,24 +950,33 @@ final StateDef<bool> online = state((ref) => true, name: 'online');
 ///   not. With [keepAlive], it is kept for the container's life.
 /// - `ref.invalidate(query)` makes it stale and reloads it if it is watched.
 ///
+/// - [staleTime], [cacheTime], [refetchOnVisible] and [refetchOnReconnect]
+///   left out come from the container's [QueryDefaults]
+///   (`OrvoScope(queryDefaults:)`); without those, they are zero, 5
+///   minutes, true and true (ADR-0044).
+/// - An app that refreshes data from a push or server-sent-events channel
+///   should turn off [refetchOnVisible] and [refetchOnReconnect] for that
+///   data, or for every query with [QueryDefaults]: otherwise the trigger
+///   and the channel's refresh load it twice.
+///
 /// The result is an ordinary async definition: watch it, await `.future`,
 /// refresh it, put it in a `family`, override it.
 AsyncDerivedDef<T> query<T>(
   FutureOr<T> Function(AsyncRef ref) fetch, {
   String? name,
   bool sensitive = false,
-  Duration staleTime = Duration.zero,
-  Duration cacheTime = const Duration(minutes: 5),
+  Duration? staleTime,
+  Duration? cacheTime,
   RetryPolicy? retry,
   Duration? refetchInterval,
-  bool refetchOnVisible = true,
-  bool refetchOnReconnect = true,
+  bool? refetchOnVisible,
+  bool? refetchOnReconnect,
   bool keepAlive = false,
 }) => AsyncDerivedDef<T>._(
   fetch,
   name,
   sensitive,
-  QueryOptions(
+  QueryRequest(
     staleTime: staleTime,
     cacheTime: cacheTime,
     retry: retry,

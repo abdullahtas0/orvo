@@ -63,7 +63,8 @@ final class OrvoContainer implements Ref {
   ///
   /// `retry` is the retry policy of queries that do not set their own
   /// (ADR-0023); `RetryPolicy.none` turns retries off, for example in
-  /// tests.
+  /// tests. `queryDefaults` gives them their freshness, cache time and
+  /// refetch triggers (ADR-0044).
   OrvoContainer({
     List<Override> overrides = const [],
     FlushScheduler scheduler = const SyncScheduler(),
@@ -71,6 +72,7 @@ final class OrvoContainer implements Ref {
     ValueDescriber describeValue = describeTypeOnly,
     DateTime Function()? clock,
     this._retry,
+    this._queryDefaults = const QueryDefaults(),
   }) : clock = clock ?? DateTime.now,
        graph = Graph(
          scheduler: scheduler,
@@ -93,6 +95,7 @@ final class OrvoContainer implements Ref {
     : clock = parent.clock,
       graph = parent.graph,
       _retry = parent._retry,
+      _queryDefaults = parent._queryDefaults,
       _overrides = {for (final o in overrides) ?o.def: o},
       _familyOverrides = {
         for (final o in overrides) ?o.family: o.familyReplacement!,
@@ -122,6 +125,9 @@ final class OrvoContainer implements Ref {
     if (overrides.isNotEmpty) _root._registerScope(child);
     return child;
   }
+
+  /// What queries that do not set their own use (ADR-0044).
+  final QueryDefaults _queryDefaults;
 
   /// The container this scope was made from, or null for a root.
   final OrvoContainer? _parent;
@@ -703,27 +709,27 @@ final class OrvoContainer implements Ref {
 
   /// Makes [target] stale: a query (async definition), a key of a family,
   /// or a whole family (ADR-0023).
-  void _invalidate(Invalidatable target) {
+  void _invalidate(Invalidatable target, [bool restart = true]) {
     switch (target) {
       case AsyncDerivedDef<Object?>():
         final def = _canonical(target) as AsyncDerivedDef<Object?>;
         final runner = _asyncRunners[def];
         if (runner != null) {
-          runner.invalidate();
+          runner.invalidate(restart: restart);
         } else if (!_isLocal(def) && !(_proxies[def]?.switched ?? false)) {
           // Shared with the parent (ADR-0031).
-          _parent?._invalidate(def);
+          _parent?._invalidate(def, restart);
         }
       case Family<Object?, NodeDef<Object?>>():
         // Together: what depends on several keys runs once.
         batch(() {
           for (final entry in List.of(_members.entries)) {
             if (identical(entry.key.family, target)) {
-              _asyncRunners[entry.value]?.invalidate();
+              _asyncRunners[entry.value]?.invalidate(restart: restart);
             }
           }
           if (!_familyOverrides.containsKey(target)) {
-            _parent?._invalidate(target);
+            _parent?._invalidate(target, restart);
           }
         });
     }
@@ -808,14 +814,9 @@ final class OrvoContainer implements Ref {
         // A keyed query is kept for its cache time first (ADR-0023).
         // A scope's stand-in for a shared query goes at once: the
         // parent's query keeps the cache.
-        if (def
-            case AsyncDerivedDef(queryOptions: QueryOptions(keepAlive: true))
-            when _asyncRunners.containsKey(def)) {
-          continue;
-        }
-        if (def case AsyncDerivedDef(queryOptions: final options?)
-            when options.cacheTime > Duration.zero &&
-                _asyncRunners.containsKey(def)) {
+        final options = _asyncRunners[def]?.options;
+        if (options != null && options.keepAlive) continue;
+        if (options != null && options.cacheTime > Duration.zero) {
           final info = _infoOf(_nodes[def]!);
           if (info.cacheExpired) {
             info.cacheExpired = false;
@@ -1873,7 +1874,7 @@ final class _AsyncRunner<T> {
         label: 'refresh(${def.name ?? 'node'})',
       ),
       _label = def.name ?? 'node',
-      options = def.queryOptions,
+      options = def.queryOptions?.resolve(container._root._queryDefaults),
       paging = def.paging,
       _subscribe = def.streamSource == null
           ? null
@@ -2061,9 +2062,13 @@ final class _AsyncRunner<T> {
     if (watched && shouldRefetch) refresh();
   }
 
-  void invalidate() {
+  void invalidate({bool restart = true}) {
     _invalidated = true;
-    if (watched) refresh();
+    if (!watched) return;
+    // The load in flight counts as the reload (ADR-0044): its data clears
+    // the mark when it lands.
+    if (!restart && _server is AsyncLoading<T> && _period != null) return;
+    refresh();
   }
 
   /// This node for DevTools' query inspector (ADR-0033).
@@ -3045,7 +3050,14 @@ extension QueryInvalidation on Ref {
   /// Use it after a write that makes the data old (at the end of an
   /// action). To reload now and wait for it (pull to refresh), use
   /// [refresh].
-  void invalidate(Invalidatable target) => container._invalidate(target);
+  ///
+  /// A watched query that is loading restarts its load, since the load may
+  /// have started before what made the data old. When you know it started
+  /// after (a push channel that reconnects right after the app came back,
+  /// whose own refetch is already loading), pass `restartLoading: false`:
+  /// the load in flight counts as the reload.
+  void invalidate(Invalidatable target, {bool restartLoading = true}) =>
+      container._invalidate(target, restartLoading);
 
   /// Runs [def] again now, watched or not, and completes with the value
   /// once the load settles: [AsyncData], or [AsyncError] if it failed.

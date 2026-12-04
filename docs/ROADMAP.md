@@ -14,7 +14,7 @@ orvo's public API only grows within 1.x: nothing is removed or changes meaning (
 | 1.5 | DevTools time travel, query inspector with fault injection, "why it rebuilt" and a performance view; `history` (undo/redo); `ref.optimisticAll`; `ref.listenable` |
 | 1.6 | [`orvo_lint`](../packages/orvo_lint): warnings for `watch` in event handlers, definitions in `build` and a missing `cancelSignal`, with quick fixes, and an assist that converts a `StatelessWidget` or `ConsumerWidget` to an `OrvoWidget`. A whole real-app feature compared with riverpod and bloc |
 | 1.7 | What a 25-screen app needed: `OrvoStatefulWidget`, `ref.listen` in widgets, `OrvoScope(onCreate:)`, `ref.onDispose`; `attempt`, `task` and `reset` for actions; `ref.refresh`; a typed `invalidate`; queries released after `cacheTime` when unwatched (`keepAlive` to opt out); `AsyncLoading.refetch`; preloaded and deletable persistence |
-| 1.8 | `stream` (an async value fed by a `Stream`, subscribed while watched) and `select` (watch one part of a value) |
+| 1.8 | `stream` (an async value fed by a `Stream`, subscribed while watched) and `select` (watch one part of a value); container-wide `QueryDefaults` |
 
 Details: [CHANGELOG](../packages/orvo/CHANGELOG.md).
 

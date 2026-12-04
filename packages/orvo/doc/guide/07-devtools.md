@@ -41,6 +41,30 @@ void runDebuggable(Widget app) => runApp(
 );
 ```
 
+## Why did my query reload?
+
+Extra requests do not show on screen, only in an HTTP profile. An observer tells which change ran each async value or query: its first load, the dependency that changed, or `refresh(name)`, which is a refresh, an invalidate, a refetch trigger (the app became visible, the connection came back), polling or a retry.
+
+```dart
+/// Prints why each async value or query ran: its first load, a dependency
+/// that changed, or `refresh(name)` (a refresh, an invalidate, a refetch
+/// trigger, polling or a retry).
+final class WhyReload implements GraphObserver {
+  @override
+  void onEvent(GraphEvent event) {
+    if (event case EffectRan(:final node?, :final cause)
+        when node.label.startsWith('async(')) {
+      final by = cause.changedDependency?.label ?? 'its first load';
+      debugPrint('${node.label} ran because of $by');
+    }
+  }
+}
+
+// OrvoScope(observer: WhyReload(), child: const App())
+```
+
+A query that reloads because of a dependency you did not expect often reads a whole object where it needs one field: `ref.watch(me.select((m) => m?.id))` reloads it only when the id changes.
+
 ## Privacy
 
 By default DevTools and observers see only the **type** of a value. `describeValue` opts in to more. A node created with `sensitive: true` is always redacted, whatever `describeValue` does, including in error messages and snapshots:
