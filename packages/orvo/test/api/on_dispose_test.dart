@@ -242,8 +242,9 @@ void main() {
           expect(times, lessThanOrEqualTo(1), reason: '$r released twice');
           // A resource that is not its node's latest one was replaced, so
           // it is released (async work: at the start of the next run).
-          if (!current(r))
+          if (!current(r)) {
             expect(times, 1, reason: '$r replaced, not released');
+          }
         }
       }
       container.dispose();
