@@ -1,3 +1,5 @@
+## Unreleased
+
 ## 1.8.0
 
 - `QueryDefaults`: `OrvoScope(queryDefaults:)` / `OrvoContainer(queryDefaults:)` set `staleTime`, `cacheTime`, `refetchOnVisible` and `refetchOnReconnect` for every query that does not set its own. `invalidate(restartLoading: false)` lets a load in flight count as the reload ([ADR-0044](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0044-query-varsayilanlari.md)).
