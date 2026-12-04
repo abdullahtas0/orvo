@@ -699,6 +699,7 @@ final class QueryOptions {
     required this.refetchInterval,
     required this.refetchOnVisible,
     required this.refetchOnReconnect,
+    this.keepAlive = false,
   });
 
   final Duration staleTime;
@@ -710,6 +711,9 @@ final class QueryOptions {
   final Duration? refetchInterval;
   final bool refetchOnVisible;
   final bool refetchOnReconnect;
+
+  /// Never released for being unwatched (ADR-0041).
+  final bool keepAlive;
 }
 
 /// Whether the app is online. Feed it from a connectivity plugin; queries
@@ -744,8 +748,9 @@ final StateDef<bool> online = state((ref) => true, name: 'online');
 ///   container's policy applies (`OrvoContainer(retry:)`, for example
 ///   [RetryPolicy.none] in tests), and without that
 ///   [RetryPolicy.exponential].
-/// - A keyed query (in a `family`) that nothing watches is kept for
-///   [cacheTime] before it is released.
+/// - A query that nothing watches is kept for [cacheTime], then released:
+///   its data goes, and the next read loads it again (ADR-0041). Keyed or
+///   not. With [keepAlive], it is kept for the container's life.
 /// - `ref.invalidate(query)` makes it stale and reloads it if it is watched.
 ///
 /// The result is an ordinary async definition: watch it, await `.future`,
@@ -760,6 +765,7 @@ AsyncDerivedDef<T> query<T>(
   Duration? refetchInterval,
   bool refetchOnVisible = true,
   bool refetchOnReconnect = true,
+  bool keepAlive = false,
 }) => AsyncDerivedDef<T>._(
   fetch,
   name,
@@ -771,5 +777,6 @@ AsyncDerivedDef<T> query<T>(
     refetchInterval: refetchInterval,
     refetchOnVisible: refetchOnVisible,
     refetchOnReconnect: refetchOnReconnect,
+    keepAlive: keepAlive,
   ),
 );

@@ -67,3 +67,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0038](0038-stateful-widget-ve-listen.md) | `OrvoStatefulWidget`, widget'ta `ref.listen`, `OrvoScope.onCreate` | Kabul |
 | [0039](0039-ondispose.md) | `ref.onDispose` ve public `isDisposed` | Kabul |
 | [0040](0040-persist-silme-ve-onyukleme.md) | Kalıcı değeri silmek ve depoyu önceden yüklemek | Kabul |
+| [0041](0041-query-birakma-ve-refetch.md) | Key'siz query'leri bırakmak, `AsyncLoading.refetch`, `requireValue` | Kabul |

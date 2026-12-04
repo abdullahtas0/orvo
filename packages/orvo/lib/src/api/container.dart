@@ -513,6 +513,12 @@ final class OrvoContainer implements Ref {
       _infoOf(node).member = member;
       // Released at the end of the turn unless something watches it.
       _scheduleRelease(member);
+    } else if (def is AsyncDerivedDef<Object?>) {
+      // A query only read, never watched, is released too (ADR-0041).
+      final runner = _asyncRunners[def];
+      if (runner != null && runner.options != null) {
+        _scheduleGlobalRelease(runner);
+      }
     }
     _root._registry?.markIfShadowed(node, def, member);
     if (parent == null) {
@@ -568,7 +574,64 @@ final class OrvoContainer implements Ref {
     final query = info.query;
     if (query != null && !query.watched) _scheduleUnwatched(query);
     final key = info.member;
-    if (key != null) _scheduleRelease(key);
+    if (key != null) {
+      _scheduleRelease(key);
+    } else if (query != null) {
+      _scheduleGlobalRelease(query);
+    }
+  }
+
+  /// A query that is not in a family, unwatched now: released after its
+  /// cache time unless watched again (ADR-0041).
+  void _scheduleGlobalRelease(_AsyncRunner<Object?> runner) {
+    final options = runner.options;
+    if (_disposed || options == null || options.keepAlive || runner.watched) {
+      return;
+    }
+    runner.cacheTimer?.cancel();
+    runner.cacheEndsAt = clock().add(options.cacheTime);
+    runner.cacheTimer = Timer(options.cacheTime, () {
+      runner.cacheTimer = null;
+      _releaseGlobal(runner);
+    });
+  }
+
+  void _releaseGlobal(_AsyncRunner<Object?> runner) {
+    if (_disposed || runner.isDisposed || runner.watched) return;
+    final def = runner.def;
+    if (!identical(_asyncRunners[def], runner)) return;
+    if (runner.awaited) {
+      // Someone awaits this load's future: release after it (INV-32).
+      runner.onPeriodEnd = () => _scheduleGlobalRelease(runner);
+      return;
+    }
+    _asyncRunners.remove(def);
+    runner.dispose();
+    for (final NodeDef<Object?> d in [def, def.future]) {
+      final node = _nodes.remove(d);
+      if (node == null) continue;
+      _runNodeDisposers(node);
+      node.owner = null;
+      node.dispose();
+      if (identical(d.cacheOwner, this)) {
+        d
+          ..cacheOwner = null
+          ..cacheNode = null;
+      }
+    }
+    // Scopes below read it through stand-ins: they read the next node.
+    void dropStandIns(OrvoContainer scope) {
+      for (final NodeDef<Object?> d in [def, def.future]) {
+        final proxy = scope._proxies[d];
+        if (proxy != null && !proxy.switched) {
+          scope._proxies.remove(d);
+          scope._nodes.remove(d)?.dispose();
+        }
+      }
+      scope._children.forEach(dropStandIns);
+    }
+
+    _children.forEach(dropStandIns);
   }
 
   void _onObserved(Node<Object?> node) {
@@ -577,6 +640,11 @@ final class OrvoContainer implements Ref {
     if (info is _ScopedInfo && !identical(info.container, this)) {
       info.container._onObserved(node);
       return;
+    }
+    final query = info.query;
+    if (query != null && query.cacheTimer != null) {
+      query.cacheTimer!.cancel();
+      query.cacheTimer = null;
     }
     if (info.member != null) {
       // Watched again within its cache time: keep it.
@@ -734,6 +802,11 @@ final class OrvoContainer implements Ref {
         // A keyed query is kept for its cache time first (ADR-0023).
         // A scope's stand-in for a shared query goes at once: the
         // parent's query keeps the cache.
+        if (def
+            case AsyncDerivedDef(queryOptions: QueryOptions(keepAlive: true))
+            when _asyncRunners.containsKey(def)) {
+          continue;
+        }
         if (def case AsyncDerivedDef(queryOptions: final options?)
             when options.cacheTime > Duration.zero &&
                 _asyncRunners.containsKey(def)) {
@@ -1755,7 +1828,7 @@ final class _CacheBucket {
 }
 
 final class _AsyncRunner<T> {
-  _AsyncRunner(this.container, AsyncDerivedDef<T> def, Override? override)
+  _AsyncRunner(this.container, this.def, Override? override)
     : _compute = override != null
           ? ((AsyncRef ref) => override.create!(ref) as FutureOr<T>)
           : def.compute,
@@ -1799,6 +1872,18 @@ final class _AsyncRunner<T> {
 
   /// The paging behavior (ADR-0026), or null.
   final Paging? paging;
+
+  /// The definition this runner runs.
+  final AsyncDerivedDef<T> def;
+
+  /// A query that is not in a family waits its cache time on this timer
+  /// once unwatched (ADR-0041).
+  Timer? cacheTimer;
+
+  /// When [cacheTimer] releases it, for DevTools.
+  DateTime? cacheEndsAt;
+
+  bool get isDisposed => _disposed;
 
   /// The cancel signal of the page load in progress, or null.
   CancelSignal? _moreSignal;
@@ -1980,8 +2065,10 @@ final class _AsyncRunner<T> {
             (options.staleTime - now.difference(updatedAt)).inMilliseconds,
       if (_invalidated) 'invalidated': true,
       if (bucket != null)
-        'cacheEndsInMs': (bucket.cacheTime - now.difference(bucket.startedAt))
-            .inMilliseconds,
+        'cacheEndsInMs':
+            (bucket.cacheTime - now.difference(bucket.startedAt)).inMilliseconds
+      else if (cacheTimer != null && cacheEndsAt != null)
+        'cacheEndsInMs': cacheEndsAt!.difference(now).inMilliseconds,
       if (_retryCount > 0) 'retryCount': _retryCount,
       if (value case AsyncError<T>(:final error))
         'error': sensitive ? redactedValue : '${error.runtimeType}: $error',
@@ -2114,6 +2201,9 @@ final class _AsyncRunner<T> {
     };
     final isRetry = _isRetry;
     _isRetry = false;
+    // A refresh, not a change of what it watched (ADR-0041).
+    final refetch = _refetchRequested && previous != null;
+    _refetchRequested = false;
     _interrupted = false;
     if (!isRetry) {
       _retryCount = 0;
@@ -2128,6 +2218,7 @@ final class _AsyncRunner<T> {
         previous: previous,
         lastError: isRetry ? _lastError : null,
         retryCount: isRetry ? _retryCount : 0,
+        refetch: refetch,
       ),
     );
     if (_period == null) {
@@ -2179,6 +2270,7 @@ final class _AsyncRunner<T> {
               previous: previous,
               lastError: error,
               retryCount: next,
+              refetch: refetch,
             ),
           );
           _releaseRetained();
@@ -2250,11 +2342,17 @@ final class _AsyncRunner<T> {
 
     return switch (value) {
       AsyncData<T>() => apply(value),
-      AsyncLoading<T>(:final previous?, :final lastError, :final retryCount) =>
+      AsyncLoading<T>(
+        :final previous?,
+        :final lastError,
+        :final retryCount,
+        :final refetch,
+      ) =>
         AsyncLoading<T>(
           previous: apply(previous),
           lastError: lastError,
           retryCount: retryCount,
+          refetch: refetch,
         ),
       AsyncError<T>(:final error, :final stackTrace, :final previous?) =>
         AsyncError<T>(error, stackTrace, previous: apply(previous)),
@@ -2286,8 +2384,12 @@ final class _AsyncRunner<T> {
     if (!watched) removeLayer(layer);
   }
 
+  /// Set by [refresh]: the next run reloads the same inputs.
+  bool _refetchRequested = false;
+
   void refresh() {
     if (_disposed) return;
+    _refetchRequested = true;
     // The new loading period starts now, not when the work runs (the
     // scheduler may run it later): a `.future` read right after (for
     // example by [reloadIfFailed]) gets the new result, not the previous
@@ -2324,6 +2426,8 @@ final class _AsyncRunner<T> {
     _releaseRetained();
     if (options != null) container._unregisterQuery(this);
     _endRun();
+    cacheTimer?.cancel();
+    cacheTimer = null;
     _settle()?.completeError(DisposedNodeError(_label));
     _effect.dispose();
     _refreshToken.dispose();
