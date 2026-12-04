@@ -58,8 +58,9 @@ void main() {
       async.elapse(const Duration(seconds: 10));
       expect(entry('todos')['staleInMs'], 20000);
       stop();
-      async.flushTimers();
+      async.elapse(Duration.zero);
       expect(entry('todos')['watched'], isFalse);
+      expect(entry('todos')['cacheEndsInMs'], 5 * 60 * 1000);
       expect(calls, 1);
     });
   });

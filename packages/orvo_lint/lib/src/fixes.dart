@@ -82,17 +82,24 @@ class PassCancelSignal extends ResolvedCorrectionProducer {
       _ => (null, null),
     };
     if (call == null || arguments == null) return;
-    final parameter = MissingCancelSignal.missingParameter(
+    final missing = MissingCancelSignal.missing(
       element is ExecutableElement ? element : null,
       arguments,
     );
     final callback = enclosingOrvoCallback(call, cancellableFactories);
     final ref = callback == null ? null : refName(callback);
-    if (parameter == null || ref == null) return;
+    if (missing == null || ref == null) return;
+    // Dio's CancelToken needs a statement before the call: no quick fix.
+    final value = switch (missing.kind) {
+      CancelKind.signal => '$ref.cancelSignal',
+      CancelKind.httpAbort => '$ref.cancelSignal.whenCancelled',
+      CancelKind.dioToken => null,
+    };
+    if (value == null) return;
     await _applyEdits(
       builder,
       file,
-      addCancelSignal(arguments, parameter, ref),
+      addArgument(arguments, missing.name, value),
     );
   }
 }

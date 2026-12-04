@@ -10,9 +10,10 @@ import '../core/graph.dart';
 import '../core/lifecycle.dart';
 import '../core/observer.dart';
 import '../core/scheduler.dart';
+import 'action_result.dart';
 import 'async_value.dart';
 import 'defs.dart';
-import 'persist.dart' show PersistStore;
+import 'persist.dart' show DeletablePersistStore, PersistStore;
 
 /// Access to other nodes from inside a computation, an action or a widget.
 ///
@@ -490,13 +491,14 @@ final class OrvoContainer implements Ref {
     final restoring = _restoring;
     _restoring = null;
     if (restoring != null && restoring.$2 != null) {
-      final (persist, store!, pending) = restoring;
+      final (persist, store!, pending, initial) = restoring;
       final persister = _Persister(
         this,
         node as SourceNode<Object?>,
         persist,
         store,
         pending,
+        initial,
       );
       _infoOf(node).persister = persister;
       _persisters.add(persister);
@@ -511,6 +513,12 @@ final class OrvoContainer implements Ref {
       _infoOf(node).member = member;
       // Released at the end of the turn unless something watches it.
       _scheduleRelease(member);
+    } else if (def is AsyncDerivedDef<Object?>) {
+      // A query only read, never watched, is released too (ADR-0041).
+      final runner = _asyncRunners[def];
+      if (runner != null && runner.options != null) {
+        _scheduleGlobalRelease(runner);
+      }
     }
     _root._registry?.markIfShadowed(node, def, member);
     if (parent == null) {
@@ -566,7 +574,64 @@ final class OrvoContainer implements Ref {
     final query = info.query;
     if (query != null && !query.watched) _scheduleUnwatched(query);
     final key = info.member;
-    if (key != null) _scheduleRelease(key);
+    if (key != null) {
+      _scheduleRelease(key);
+    } else if (query != null) {
+      _scheduleGlobalRelease(query);
+    }
+  }
+
+  /// A query that is not in a family, unwatched now: released after its
+  /// cache time unless watched again (ADR-0041).
+  void _scheduleGlobalRelease(_AsyncRunner<Object?> runner) {
+    final options = runner.options;
+    if (_disposed || options == null || options.keepAlive || runner.watched) {
+      return;
+    }
+    runner.cacheTimer?.cancel();
+    runner.cacheEndsAt = clock().add(options.cacheTime);
+    runner.cacheTimer = Timer(options.cacheTime, () {
+      runner.cacheTimer = null;
+      _releaseGlobal(runner);
+    });
+  }
+
+  void _releaseGlobal(_AsyncRunner<Object?> runner) {
+    if (_disposed || runner.isDisposed || runner.watched) return;
+    final def = runner.def;
+    if (!identical(_asyncRunners[def], runner)) return;
+    if (runner.awaited) {
+      // Someone awaits this load's future: release after it (INV-32).
+      runner.onPeriodEnd = () => _scheduleGlobalRelease(runner);
+      return;
+    }
+    _asyncRunners.remove(def);
+    runner.dispose();
+    for (final NodeDef<Object?> d in [def, def.future]) {
+      final node = _nodes.remove(d);
+      if (node == null) continue;
+      _runNodeDisposers(node);
+      node.owner = null;
+      node.dispose();
+      if (identical(d.cacheOwner, this)) {
+        d
+          ..cacheOwner = null
+          ..cacheNode = null;
+      }
+    }
+    // Scopes below read it through stand-ins: they read the next node.
+    void dropStandIns(OrvoContainer scope) {
+      for (final NodeDef<Object?> d in [def, def.future]) {
+        final proxy = scope._proxies[d];
+        if (proxy != null && !proxy.switched) {
+          scope._proxies.remove(d);
+          scope._nodes.remove(d)?.dispose();
+        }
+      }
+      scope._children.forEach(dropStandIns);
+    }
+
+    _children.forEach(dropStandIns);
   }
 
   void _onObserved(Node<Object?> node) {
@@ -575,6 +640,11 @@ final class OrvoContainer implements Ref {
     if (info is _ScopedInfo && !identical(info.container, this)) {
       info.container._onObserved(node);
       return;
+    }
+    final query = info.query;
+    if (query != null && query.cacheTimer != null) {
+      query.cacheTimer!.cancel();
+      query.cacheTimer = null;
     }
     if (info.member != null) {
       // Watched again within its cache time: keep it.
@@ -627,7 +697,7 @@ final class OrvoContainer implements Ref {
 
   /// Makes [target] stale: a query (async definition), a key of a family,
   /// or a whole family (ADR-0023).
-  void _invalidate(Object target) {
+  void _invalidate(Invalidatable target) {
     switch (target) {
       case AsyncDerivedDef<Object?>():
         final def = _canonical(target) as AsyncDerivedDef<Object?>;
@@ -650,12 +720,6 @@ final class OrvoContainer implements Ref {
             _parent?._invalidate(target);
           }
         });
-      default:
-        throw ArgumentError.value(
-          target,
-          'target',
-          'invalidate takes an async definition (query) or a family',
-        );
     }
   }
 
@@ -738,6 +802,11 @@ final class OrvoContainer implements Ref {
         // A keyed query is kept for its cache time first (ADR-0023).
         // A scope's stand-in for a shared query goes at once: the
         // parent's query keeps the cache.
+        if (def
+            case AsyncDerivedDef(queryOptions: QueryOptions(keepAlive: true))
+            when _asyncRunners.containsKey(def)) {
+          continue;
+        }
         if (def case AsyncDerivedDef(queryOptions: final options?)
             when options.cacheTime > Duration.zero &&
                 _asyncRunners.containsKey(def)) {
@@ -786,6 +855,7 @@ final class OrvoContainer implements Ref {
     for (final d in [def, if (def is AsyncDerivedDef) def.future]) {
       final node = _nodes.remove(d);
       if (node == null) continue;
+      _runNodeDisposers(node);
       _proxies.remove(d)?.local?.dispose();
       (node.owner as _NodeInfo?)?.cacheBucket = null;
       node.owner = null;
@@ -804,7 +874,7 @@ final class OrvoContainer implements Ref {
 
   /// Handed from the node factory to [_resolveNode]: the persisted state
   /// just created, its store, and its restore if it is still running.
-  (Persist, PersistStore?, Future<Object?>?)? _restoring;
+  (Persist, PersistStore?, Future<Object?>?, Object? initial)? _restoring;
 
   /// Reads [persist]'s stored value: at once if the store and the codec
   /// answer synchronously, else as a future. Failures are reported and
@@ -1207,7 +1277,23 @@ final class OrvoContainer implements Ref {
   /// Runs [def]'s asynchronous work again, even though nothing it watched
   /// changed (for example pull to refresh). Earlier data is kept while it
   /// runs.
-  void refresh<T>(AsyncDerivedDef<T> def) => _runnerFor(def)!.refresh();
+  ///
+  /// Completes with the value once the load settles: [AsyncData], or
+  /// [AsyncError] if it failed. Never throws (ADR-0037), so it can be
+  /// passed to `RefreshIndicator.onRefresh` or left unawaited.
+  Future<AsyncValue<T>> refresh<T>(AsyncDerivedDef<T> def) {
+    if (_disposed) throw StateError('OrvoContainer used after dispose');
+    var existed = false;
+    for (OrvoContainer? c = this; c != null && !existed; c = c._parent) {
+      existed = c._asyncRunners.containsKey(c._canonical(def));
+    }
+    final runner = _runnerFor(def)! as _AsyncRunner<T>;
+    // A node created just now has started its first run already.
+    if (existed) runner.refresh();
+    AsyncValue<T> settled() => runner.current;
+    return read(def.future)
+        .then((_) => settled(), onError: (Object _) => settled());
+  }
 
   @override
   Future<T?> run<A, T>(ActionDef<A, T> action, A argument) {
@@ -1230,6 +1316,29 @@ final class OrvoContainer implements Ref {
     return runner
         .start(argument, this)
         .then((outcome) => outcome.unwrap(runner.name));
+  }
+
+  _ActionRunner<A, T> _actionRunnerOf<A, T>(ActionDef<A, T> action) {
+    if (_disposed) throw StateError('OrvoContainer used after dispose');
+    return _runnerOf(action);
+  }
+
+  Future<ActionResult<T>> _attempt<A, T>(ActionDef<A, T> action, A argument) {
+    if (_disposed) {
+      return Future.value(ActionSkipped<T>(ActionCancelReason.disposed));
+    }
+    return _runnerOf(action)
+        .start(argument, this)
+        .then(
+          (outcome) => switch (outcome) {
+            _Outcome(:final error?, :final stackTrace?) => ActionFailed<T>(
+              error,
+              stackTrace,
+            ),
+            _Outcome(:final cancelled?) => ActionSkipped<T>(cancelled),
+            _Outcome(:final value) => ActionDone<T>(value as T),
+          },
+        );
   }
 
   _ActionRunner<A, T> _runnerOf<A, T>(ActionDef<A, T> action) {
@@ -1297,9 +1406,69 @@ final class OrvoContainer implements Ref {
 
   final List<void Function()> _disposers = [];
 
-  /// Whether [dispose] was called.
-  @internal
+  /// Whether [dispose] was called. A disposed container cannot be used:
+  /// check it in code that outlives the widgets (a reconnect timer, a
+  /// long-lived listener).
   bool get isDisposed => _disposed;
+
+  /// Callbacks registered with `ref.onDispose` in a derived computation or
+  /// a state's initial value, by node (ADR-0039). Null until one is.
+  Map<Node<Object?>, List<void Function()>>? _nodeDisposers;
+
+  /// Collects `ref.onDispose` callbacks while a state's initial value is
+  /// computed; null otherwise.
+  List<void Function()>? _initDisposers;
+
+  /// Root only: the graph's [Graph.beforeRecompute] hook, for every
+  /// container in this scope tree.
+  void _beforeRecompute(DerivedNode<Object?> node) {
+    final info = node.owner;
+    final owner = info is _ScopedInfo ? info.container : _ownerOfNode(node);
+    owner?._runNodeDisposers(node);
+  }
+
+  /// The container in this scope tree whose callbacks [node] has.
+  OrvoContainer? _ownerOfNode(Node<Object?> node) {
+    if (_nodeDisposers?.containsKey(node) ?? false) return this;
+    for (final child in _children) {
+      final found = child._ownerOfNode(node);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  /// Runs and forgets [node]'s `ref.onDispose` callbacks: before it
+  /// computes again, and when it is released or disposed.
+  void _runNodeDisposers(Node<Object?> node) {
+    final map = _nodeDisposers;
+    if (map == null) return;
+    final callbacks = map.remove(node);
+    if (callbacks != null) runDisposeCallbacks(callbacks);
+  }
+
+  /// Where `ref.onDispose` goes when the ref is this container: the derived
+  /// node computing now, the state whose initial value is being computed,
+  /// or else this container.
+  void _onDispose(void Function() callback) {
+    if (_disposed) {
+      runDisposeCallbacks([callback]);
+      return;
+    }
+    final init = _initDisposers;
+    if (init != null) {
+      init.add(callback);
+      return;
+    }
+    final active = graph.activeComputation;
+    if (active is DerivedNode<Object?>) {
+      ((_nodeDisposers ??= Map.identity())[active] ??= []).add(callback);
+      // Before it computes again, the previous computation's callbacks run.
+      // The graph is shared with scopes: each node's owner runs its own.
+      graph.beforeRecompute ??= _root._beforeRecompute;
+      return;
+    }
+    _disposers.add(callback);
+  }
 
   /// Stops every listener and releases every node. The container cannot be
   /// used afterwards.
@@ -1321,10 +1490,9 @@ final class OrvoContainer implements Ref {
       }
       _callerSignals.clear();
     }
-    for (final callback in _disposers) {
-      callback();
-    }
+    final disposers = List.of(_disposers);
     _disposers.clear();
+    runDisposeCallbacks(disposers);
     // No timer outlives the container (widget tests check for pending
     // timers when the tree is disposed).
     _releaseTimer?.cancel();
@@ -1362,6 +1530,13 @@ final class OrvoContainer implements Ref {
       proxy.local?.dispose();
     }
     _proxies.clear();
+    final nodeDisposers = _nodeDisposers;
+    _nodeDisposers = null;
+    if (nodeDisposers != null) {
+      for (final callbacks in nodeDisposers.values) {
+        runDisposeCallbacks(callbacks);
+      }
+    }
     for (final MapEntry(key: def, value: node) in _nodes.entries) {
       node.dispose();
       // Global definitions outlive containers: drop the reference.
@@ -1674,7 +1849,7 @@ final class _CacheBucket {
 }
 
 final class _AsyncRunner<T> {
-  _AsyncRunner(this.container, AsyncDerivedDef<T> def, Override? override)
+  _AsyncRunner(this.container, this.def, Override? override)
     : _compute = override != null
           ? ((AsyncRef ref) => override.create!(ref) as FutureOr<T>)
           : def.compute,
@@ -1718,6 +1893,18 @@ final class _AsyncRunner<T> {
 
   /// The paging behavior (ADR-0026), or null.
   final Paging? paging;
+
+  /// The definition this runner runs.
+  final AsyncDerivedDef<T> def;
+
+  /// A query that is not in a family waits its cache time on this timer
+  /// once unwatched (ADR-0041).
+  Timer? cacheTimer;
+
+  /// When [cacheTimer] releases it, for DevTools.
+  DateTime? cacheEndsAt;
+
+  bool get isDisposed => _disposed;
 
   /// The cancel signal of the page load in progress, or null.
   CancelSignal? _moreSignal;
@@ -1899,8 +2086,10 @@ final class _AsyncRunner<T> {
             (options.staleTime - now.difference(updatedAt)).inMilliseconds,
       if (_invalidated) 'invalidated': true,
       if (bucket != null)
-        'cacheEndsInMs': (bucket.cacheTime - now.difference(bucket.startedAt))
-            .inMilliseconds,
+        'cacheEndsInMs':
+            (bucket.cacheTime - now.difference(bucket.startedAt)).inMilliseconds
+      else if (cacheTimer != null && cacheEndsAt != null)
+        'cacheEndsInMs': cacheEndsAt!.difference(now).inMilliseconds,
       if (_retryCount > 0) 'retryCount': _retryCount,
       if (value case AsyncError<T>(:final error))
         'error': sensitive ? redactedValue : '${error.runtimeType}: $error',
@@ -1998,8 +2187,27 @@ final class _AsyncRunner<T> {
   /// the very first run, so this flag, not the effect, tells where we are.
   bool _inRun = false;
 
+  /// `ref.onDispose` callbacks of the current run (ADR-0039).
+  List<void Function()>? _runDisposers;
+
+  void _endRun() {
+    final callbacks = _runDisposers;
+    if (callbacks == null) return;
+    _runDisposers = null;
+    runDisposeCallbacks(callbacks);
+  }
+
+  void addRunDisposer(int generation, void Function() callback) {
+    if (_disposed || generation != _generation) {
+      runDisposeCallbacks([callback]);
+    } else {
+      (_runDisposers ??= []).add(callback);
+    }
+  }
+
   void _run() {
     _refreshToken.value; // Tracked: refresh() re-runs the work.
+    _endRun();
     final generation = ++_generation;
     _signal?.cancel();
     final signal = _signal = CancelSignal();
@@ -2014,6 +2222,9 @@ final class _AsyncRunner<T> {
     };
     final isRetry = _isRetry;
     _isRetry = false;
+    // A refresh, not a change of what it watched (ADR-0041).
+    final refetch = _refetchRequested && previous != null;
+    _refetchRequested = false;
     _interrupted = false;
     if (!isRetry) {
       _retryCount = 0;
@@ -2028,6 +2239,7 @@ final class _AsyncRunner<T> {
         previous: previous,
         lastError: isRetry ? _lastError : null,
         retryCount: isRetry ? _retryCount : 0,
+        refetch: refetch,
       ),
     );
     if (_period == null) {
@@ -2079,6 +2291,7 @@ final class _AsyncRunner<T> {
               previous: previous,
               lastError: error,
               retryCount: next,
+              refetch: refetch,
             ),
           );
           _releaseRetained();
@@ -2129,6 +2342,10 @@ final class _AsyncRunner<T> {
   /// Optimistic changes waiting for their request, oldest first.
   final List<_Layer> _layers = [];
 
+  /// The value shown, also after this runner was disposed (released or
+  /// container disposed), when its node can no longer be read.
+  AsyncValue<T> get current => _disposed ? _layered(_server) : state.peek();
+
   void _show(AsyncValue<T> value) {
     _server = value;
     state.value = _layered(value);
@@ -2146,11 +2363,17 @@ final class _AsyncRunner<T> {
 
     return switch (value) {
       AsyncData<T>() => apply(value),
-      AsyncLoading<T>(:final previous?, :final lastError, :final retryCount) =>
+      AsyncLoading<T>(
+        :final previous?,
+        :final lastError,
+        :final retryCount,
+        :final refetch,
+      ) =>
         AsyncLoading<T>(
           previous: apply(previous),
           lastError: lastError,
           retryCount: retryCount,
+          refetch: refetch,
         ),
       AsyncError<T>(:final error, :final stackTrace, :final previous?) =>
         AsyncError<T>(error, stackTrace, previous: apply(previous)),
@@ -2182,8 +2405,12 @@ final class _AsyncRunner<T> {
     if (!watched) removeLayer(layer);
   }
 
+  /// Set by [refresh]: the next run reloads the same inputs.
+  bool _refetchRequested = false;
+
   void refresh() {
     if (_disposed) return;
+    _refetchRequested = true;
     // The new loading period starts now, not when the work runs (the
     // scheduler may run it later): a `.future` read right after (for
     // example by [reloadIfFailed]) gets the new result, not the previous
@@ -2219,14 +2446,21 @@ final class _AsyncRunner<T> {
     stopPolling();
     _releaseRetained();
     if (options != null) container._unregisterQuery(this);
+    _endRun();
+    cacheTimer?.cancel();
+    cacheTimer = null;
     _settle()?.completeError(DisposedNodeError(_label));
     _effect.dispose();
     _refreshToken.dispose();
   }
 }
 
-final class _AsyncRefImpl implements AsyncRef {
+final class _AsyncRefImpl implements AsyncRef, DisposeHost {
   _AsyncRefImpl(this._runner, this._generation, this.cancelSignal);
+
+  @override
+  void addDisposeCallback(void Function() callback) =>
+      _runner.addRunDisposer(_generation, callback);
 
   final _AsyncRunner<Object?> _runner;
   final int _generation;
@@ -2294,8 +2528,12 @@ final class _Layer {
 /// depending. What the list restarts on is what its first page watched;
 /// a later page depending on item data would send the list back to its
 /// first page whenever one item reloads.
-final class _PageRef implements AsyncRef {
+final class _PageRef implements AsyncRef, DisposeHost {
   _PageRef(this._runner, this._generation, this.cancelSignal);
+
+  @override
+  void addDisposeCallback(void Function() callback) =>
+      _runner.addRunDisposer(_generation, callback);
 
   final _AsyncRunner<Object?> _runner;
   final int _generation;
@@ -2346,25 +2584,42 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
   @override
   Node<Object?> visitState<X>(StateDef<X> def) {
     final override = replacement;
-    var initial = _graph.untracked(
-      () => override != null
-          ? override.create!(container) as X
-          : def.initial(container),
-    );
+    final outerDisposers = container._initDisposers;
+    final disposers = container._initDisposers = [];
+    X initial;
+    try {
+      initial = _graph.untracked(
+        () => override != null
+            ? override.create!(container) as X
+            : def.initial(container),
+      );
+    } finally {
+      container._initDisposers = outerDisposers;
+    }
     final persist = def.persist;
     if (override == null && persist != null) {
       // After the initial value: a persisted state created while computing
       // it has picked up its own restore already.
       final restore = container._restore(persist);
+      final computed = initial;
       if (restore.restored) initial = restore.value as X;
-      container._restoring = (persist, restore.store, restore.pending);
+      container._restoring = (
+        persist,
+        restore.store,
+        restore.pending,
+        computed,
+      );
     }
-    return _graph.source<X>(
+    final node = _graph.source<X>(
       initial,
       equals: def.equals,
       label: def.name,
       sensitive: def.sensitive,
     );
+    if (disposers.isNotEmpty) {
+      (container._nodeDisposers ??= Map.identity())[node] = disposers;
+    }
+    return node;
   }
 
   @override
@@ -2583,11 +2838,20 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
           _running--;
           _active.remove(signal);
           if (scoped) caller._callerSignals.remove(signal);
+          ref.end();
         });
     return outcome.future;
   }
 
   bool _isCurrent(int generation) => !_disposed && generation == _generation;
+
+  /// Back to idle (ADR-0037, INV-57): runs in progress keep going, but
+  /// their results are no longer applied to the state.
+  void reset() {
+    if (_disposed) return;
+    _generation++;
+    state.value = AsyncIdle<T>();
+  }
 
   @override
   void dispose() {
@@ -2603,13 +2867,33 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
   }
 }
 
-final class _ActionRefImpl implements ActionRef {
+final class _ActionRefImpl implements ActionRef, DisposeHost {
   _ActionRefImpl(
     this._runner,
     this._generation,
     this.cancelSignal,
     this.container,
   );
+
+  /// `ref.onDispose` callbacks, run when the run ends (ADR-0039).
+  List<void Function()>? _disposers;
+  bool _ended = false;
+
+  @override
+  void addDisposeCallback(void Function() callback) {
+    if (_ended) {
+      runDisposeCallbacks([callback]);
+    } else {
+      (_disposers ??= []).add(callback);
+    }
+  }
+
+  void end() {
+    _ended = true;
+    final callbacks = _disposers;
+    _disposers = null;
+    if (callbacks != null) runDisposeCallbacks(callbacks);
+  }
 
   final _ActionRunner<Object?, Object?> _runner;
   final int _generation;
@@ -2647,12 +2931,178 @@ final class _ActionRefImpl implements ActionRef {
       container.runOrThrow(action, argument);
 }
 
-/// Invalidation for queries (ADR-0023); exported from `package:orvo/query.dart`.
+/// Invalidation and refresh of async definitions (ADR-0023, ADR-0037).
 extension QueryInvalidation on Ref {
   /// Makes [target] stale: an async definition (usually a `query`), one key
   /// of a family (`item(42)`), or a whole family (`item`). A watched query
   /// reloads at once; an unwatched one reloads when it is watched again.
-  void invalidate(Object target) => container._invalidate(target);
+  ///
+  /// Use it after a write that makes the data old (at the end of an
+  /// action). To reload now and wait for it (pull to refresh), use
+  /// [refresh].
+  void invalidate(Invalidatable target) => container._invalidate(target);
+
+  /// Runs [def] again now, watched or not, and completes with the value
+  /// once the load settles: [AsyncData], or [AsyncError] if it failed.
+  /// Never throws: the error is in the value.
+  ///
+  /// ```dart
+  /// RefreshIndicator(
+  ///   onRefresh: () => ref.refresh(catalog),
+  ///   child: list,
+  /// )
+  /// ```
+  Future<AsyncValue<T>> refresh<T>(AsyncDerivedDef<T> def) =>
+      container.refresh(def);
+}
+
+/// A ref that owns the listeners made through it (a widget's, ADR-0038).
+/// Internal.
+@internal
+abstract interface class ListenHost {
+  /// Listens to [def] for as long as this host decides.
+  void Function() listenFrom<T>(
+    NodeDef<T> def,
+    void Function(T? previous, T next) listener, {
+    required bool fireImmediately,
+  });
+}
+
+/// Calls each of [callbacks] in order; an error goes to the zone and does
+/// not stop the others. Internal.
+@internal
+void runDisposeCallbacks(List<void Function()> callbacks) {
+  for (final callback in callbacks) {
+    try {
+      callback();
+    } on Object catch (error, stackTrace) {
+      Zone.current.handleUncaughtError(error, stackTrace);
+    }
+  }
+}
+
+/// A ref that decides itself when its `onDispose` callbacks run (a run of
+/// async work, an action run, a widget; ADR-0039). Internal.
+@internal
+abstract interface class DisposeHost {
+  /// Runs [callback] when what this ref belongs to goes away.
+  void addDisposeCallback(void Function() callback);
+}
+
+/// Releasing what a computation built (ADR-0039).
+extension RefDispose on Ref {
+  /// Runs [callback] when what this ref belongs to is done with the value
+  /// it built:
+  ///
+  /// - in a `derived` computation: before it computes again, and when its
+  ///   node is released or the container is disposed;
+  /// - in a `state`'s initial value: when the node is released or the
+  ///   container is disposed;
+  /// - in async work (`asyncDerived`, `query`): when the next run starts,
+  ///   and when the node is released or the container is disposed;
+  /// - in an action: when the run ends;
+  /// - in a widget: when the widget is disposed;
+  /// - on a container, outside any of these: when it is disposed.
+  ///
+  /// ```dart
+  /// final pushService = derived((ref) {
+  ///   final service = PushService(ref.watch(api));
+  ///   ref.onDispose(service.dispose);
+  ///   return service;
+  /// });
+  /// ```
+  ///
+  /// A callback registered after that moment runs at once. Errors go to
+  /// the zone and do not stop the other callbacks.
+  void onDispose(void Function() callback) {
+    final self = this;
+    if (self is DisposeHost) {
+      (self as DisposeHost).addDisposeCallback(callback);
+    } else {
+      container._onDispose(callback);
+    }
+  }
+}
+
+/// Listening from any ref (ADR-0038).
+extension RefListen on Ref {
+  /// Calls [listener] with the previous and new value whenever [def]
+  /// changes; with [fireImmediately], also now, with a null previous
+  /// value. Returns a function that stops listening.
+  ///
+  /// From a widget (`OrvoWidget`, `OrvoState`, `OrvoBuilder`) the listener
+  /// belongs to the widget and stops when it is disposed:
+  ///
+  /// - in `initState` or an event handler, it listens until then;
+  /// - in `build`, it listens while each build makes the same call, and
+  ///   always calls the latest callback:
+  ///
+  /// ```dart
+  /// Widget build(BuildContext context, Ref ref) {
+  ///   ref.listen(saveNote, (previous, next) {
+  ///     if (next case AsyncError(:final error)) showError(context, error);
+  ///   });
+  ///   return ...;
+  /// }
+  /// ```
+  ///
+  /// Elsewhere (a container, an action), call the returned function to
+  /// stop. Not inside a derived computation, which must not have effects.
+  void Function() listen<T>(
+    NodeDef<T> def,
+    void Function(T? previous, T next) listener, {
+    bool fireImmediately = false,
+  }) {
+    final self = this;
+    if (self is ListenHost) {
+      return (self as ListenHost).listenFrom(
+        def,
+        listener,
+        fireImmediately: fireImmediately,
+      );
+    }
+    final computing = container.graph.computingDerivedLabel;
+    if (computing != null) {
+      throw StateError(
+        'ref.listen was called while "$computing" was computing. Derived '
+        'computations must not have side effects; listen from a widget, '
+        'an action, or the container.',
+      );
+    }
+    return container.listen(def, listener, fireImmediately: fireImmediately);
+  }
+}
+
+/// Resetting, attempting and triggering actions (ADR-0037).
+extension ActionControls on Ref {
+  /// Puts [action]'s state back to [AsyncIdle], for example when a screen
+  /// that shows its outcome opens again. Runs in progress are not
+  /// cancelled: their callers still get the result, but it is no longer
+  /// applied to the state (INV-57).
+  void reset<A, T>(ActionDef<A, T> action) =>
+      container._actionRunnerOf(action).reset();
+
+  /// Runs [action] with [argument] and tells how the call ended:
+  /// [ActionDone], [ActionFailed] or [ActionSkipped] (dropped, superseded,
+  /// debounced, disposed). Never throws.
+  ///
+  /// ```dart
+  /// switch (await ref.attempt(save, note)) {
+  ///   case ActionDone(): showSnack('Saved');
+  ///   case ActionFailed(:final error): showSnack('$error');
+  ///   case ActionSkipped(): break;
+  /// }
+  /// ```
+  Future<ActionResult<T>> attempt<A, T>(ActionDef<A, T> action, A argument) =>
+      container._attempt(action, argument);
+
+  /// Runs an action without an argument, made with `task`: like
+  /// `run(action, null)`.
+  Future<T?> trigger<T>(ActionDef<Null, T> action) => run(action, null);
+
+  /// Like [trigger], but like [Ref.runOrThrow].
+  Future<T> triggerOrThrow<T>(ActionDef<Null, T> action) =>
+      runOrThrow(action, null);
 }
 
 /// Loads the next page of a `paged` definition in [container] (ADR-0026).
@@ -2787,6 +3237,7 @@ final class _Persister {
     this.persist,
     this.store,
     Future<Object?>? pending,
+    this.initial,
   ) : _latest = node.peek() {
     pending?.then(
       (value) {
@@ -2809,6 +3260,10 @@ final class _Persister {
   final SourceNode<Object?> node;
   final Persist persist;
   final PersistStore store;
+
+  /// The initial value the definition computed, before any restore: with
+  /// `deleteWhenInitial`, writing it removes the key (ADR-0040).
+  final Object? initial;
 
   /// The value to save next.
   Object? _latest;
@@ -2857,7 +3312,14 @@ final class _Persister {
   void _write() {
     _writing = true;
     final value = _latest;
+    final store = this.store;
     Future<void>.sync(() async {
+      if (persist.deleteWhenInitial &&
+          store is DeletablePersistStore &&
+          value == initial) {
+        await store.delete(persist.key);
+        return;
+      }
       final text = await persist.encode(value);
       await store.write(persist.key, text);
     }).then(

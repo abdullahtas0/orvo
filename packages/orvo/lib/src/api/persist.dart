@@ -38,7 +38,7 @@ abstract interface class PersistStore {
 }
 
 /// A [PersistStore] in memory, for tests.
-final class MemoryPersistStore implements PersistStore {
+final class MemoryPersistStore implements DeletablePersistStore {
   /// A store holding [values] (copied).
   MemoryPersistStore([Map<String, String>? values]) : values = {...?values};
 
@@ -55,6 +55,113 @@ final class MemoryPersistStore implements PersistStore {
   Future<void> write(String key, String value) async {
     writes++;
     values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    writes++;
+    values.remove(key);
+  }
+}
+
+/// A [PersistStore] that can also remove a key (ADR-0040). A `persisted`
+/// state with `deleteWhenInitial` removes its key through it.
+abstract interface class DeletablePersistStore implements PersistStore {
+  /// Removes [key]; reading it then gives null.
+  Future<void> delete(String key);
+}
+
+/// A [PersistStore] whose values were read before the app started
+/// (ADR-0040): it answers [read] at once from memory, so persisted states
+/// have their saved values from the first frame, even over an
+/// asynchronous store (secure storage, a file, IndexedDB). Writes and
+/// deletes go to the memory copy and to the store.
+///
+/// ```dart
+/// Future<void> main() async {
+///   WidgetsFlutterBinding.ensureInitialized();
+///   final store = await PreloadedPersistStore.load(
+///     SecureStorageStore(),
+///     states: [locale, themeMode, appLocked],
+///   );
+///   runApp(
+///     OrvoScope(
+///       overrides: [persistStore.overrideWithValue(store)],
+///       child: const App(),
+///     ),
+///   );
+/// }
+/// ```
+///
+/// Keys that were not loaded are read from the store as usual (later, if it
+/// is asynchronous).
+final class PreloadedPersistStore implements DeletablePersistStore {
+  /// A store over [store] that already holds [values] (for example from a
+  /// `readAll`). Keys missing from [values] count as loaded and absent when
+  /// they are in [loaded], and are read from [store] otherwise.
+  PreloadedPersistStore(
+    this.store,
+    Map<String, String> values, {
+    Iterable<String>? loaded,
+  }) : _values = {...values},
+       _loaded = {...values.keys, ...?loaded};
+
+  /// Reads the keys of [states] (persisted states) and [keys] from [store],
+  /// all at once, and returns a store that answers them from memory.
+  static Future<PreloadedPersistStore> load(
+    PersistStore store, {
+    Iterable<StateDef<Object?>> states = const [],
+    Iterable<String> keys = const [],
+  }) async {
+    final all = {for (final def in states) _keyOf(def), ...keys}.toList();
+    final texts = await Future.wait([
+      for (final key in all) Future<String?>.sync(() => store.read(key)),
+    ]);
+    return PreloadedPersistStore(store, {
+      for (final (i, key) in all.indexed) key: ?texts[i],
+    }, loaded: all);
+  }
+
+  static String _keyOf(StateDef<Object?> def) {
+    final persist = def.persist;
+    if (persist == null || !identical(persist.store, persistStore)) {
+      throw ArgumentError.value(
+        def,
+        'states',
+        'is not a persisted state (made with persisted())',
+      );
+    }
+    return persist.key;
+  }
+
+  /// The store underneath.
+  final PersistStore store;
+  final Map<String, String> _values;
+  final Set<String> _loaded;
+
+  @override
+  FutureOr<String?> read(String key) =>
+      _loaded.contains(key) ? _values[key] : store.read(key);
+
+  @override
+  Future<void> write(String key, String value) {
+    _loaded.add(key);
+    _values[key] = value;
+    return store.write(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) {
+    _loaded.add(key);
+    _values.remove(key);
+    final inner = store;
+    if (inner is DeletablePersistStore) return inner.delete(key);
+    return Future.error(
+      UnsupportedError(
+        '${inner.runtimeType} cannot delete keys: implement '
+        'DeletablePersistStore',
+      ),
+    );
   }
 }
 
@@ -145,6 +252,7 @@ final class _Persist<T> implements Persist {
     this.onError, {
     required this.store,
     required this.storeRequired,
+    this.deleteWhenInitial = false,
   });
 
   @override
@@ -158,6 +266,8 @@ final class _Persist<T> implements Persist {
   final Map<int, String Function(String data)> migrate;
   @override
   final Duration debounce;
+  @override
+  final bool deleteWhenInitial;
   final void Function(PersistError error, StackTrace stackTrace)? onError;
 
   @override
@@ -245,6 +355,15 @@ final class _Persist<T> implements Persist {
 ///   keeps [initial] and a [PersistError] (OV012) goes to [onError], or to
 ///   the zone's error handler. The stored text is not overwritten until the
 ///   value changes, so a bug in a new version does not erase saved data.
+/// - With [deleteWhenInitial], writing a value equal to the initial value
+///   removes the key from a [DeletablePersistStore] instead of storing it,
+///   so the next start gets the initial value again. Use it for a value
+///   that can go back to "not set", such as a nullable id:
+///   `persisted<String?>((ref) => null, ..., deleteWhenInitial: true)`;
+///   the codec is then never asked to encode the initial value.
+/// - An asynchronous store restores a moment after the first read; wrap it
+///   in a [PreloadedPersistStore] before `runApp` to have the saved values
+///   from the first frame.
 /// - The result is an ordinary state: `ref.set`, `ref.update`, `family`
 ///   and overrides work as for any state. An override replaces it, without
 ///   persistence.
@@ -258,6 +377,7 @@ StateDef<T> persisted<T>(
   void Function(PersistError error, StackTrace stackTrace)? onError,
   String? name,
   Equality<T>? equals,
+  bool deleteWhenInitial = false,
 }) {
   if (version < 0) throw ArgumentError.value(version, 'version');
   return persistedDef<T>(
@@ -271,6 +391,7 @@ StateDef<T> persisted<T>(
       onError,
       store: persistStore,
       storeRequired: true,
+      deleteWhenInitial: deleteWhenInitial,
     ),
     name: name ?? key,
     equals: equals,

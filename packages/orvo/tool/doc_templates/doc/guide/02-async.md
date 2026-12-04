@@ -25,13 +25,27 @@ Keeping the previous data in `AsyncLoading` and `AsyncError` is the reason a ref
 
 ## 3. Refreshing, and waiting for it
 
-`container.refresh(def)` runs the computation again even though nothing it watched changed. To wait for that run, read `def.future`:
+`ref.refresh(def)` runs the computation again even though nothing it watched changed, and completes with the new value once the run settles: `AsyncData`, or `AsyncError` if it failed. It never throws, so it fits `onRefresh` as it is:
 
 {{guide_refresh}}
 
-`def.future` is the result of the current **loading period**: it completes with the first data or error after loading started, even if runs in between were superseded, so nobody awaiting it is ever left hanging ([INV-32](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+`refresh` or `invalidate`? `refresh` reloads now, watched or not, and can be awaited: pull to refresh, a retry button. `invalidate` marks the data stale: a watched value reloads at once, an unwatched one when it is watched again. Use it after a write that makes the data old, for example at the end of an action.
 
-## 4. Async values build on async values
+To wait for a load you did not start, read `def.future`. `def.future` is the result of the current **loading period**: it completes with the first data or error after loading started, even if runs in between were superseded, so nobody awaiting it is ever left hanging ([INV-32](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## 4. Reloading without a spinner
+
+A reload (a refresh, a refetch when the app comes back, a new dependency) is `AsyncLoading` with the previous data. A `switch` that only shows the list for `AsyncData` flashes a spinner on every reload. Match "has a value" first instead:
+
+{{guide_has_value}}
+
+`requireValue` is the data whenever `hasValue` is true, also when `T` is nullable and the data was `null` (where `valueOrNull?` would not match).
+
+`AsyncLoading.refetch` tells a reload of the same inputs from a load for new ones. Same filter, refreshing: keep the old grid. A new filter: the old photos belong to the previous one.
+
+{{guide_refetch}}
+
+## 5. Async values build on async values
 
 Watch another async value's `future` and await it. Several at once? A record's `.wait` keeps the types and collects every error:
 

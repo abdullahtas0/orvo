@@ -1,4 +1,6 @@
 // The public testing kit (Phase 0.x P5), through package:orvo/testing.dart.
+import 'dart:async';
+
 import 'package:orvo/testing.dart';
 import 'package:test/test.dart';
 
@@ -18,7 +20,7 @@ void main() {
       DateTime.utc(2026, 1, 1),
     );
     clock.advance(const Duration(minutes: 5));
-    container.refresh(loaded);
+    unawaited(container.refresh(loaded));
     await settle();
     expect(
       (container.read(loaded) as AsyncData<int>).updatedAt,

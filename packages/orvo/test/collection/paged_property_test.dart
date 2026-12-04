@@ -122,7 +122,7 @@ void main() {
           case 2:
             steps.add('refresh');
             final before = container.read(list);
-            container.refresh(list);
+            unawaited(container.refresh(list));
             final after = container.read(list);
             if (before is AsyncData<PagedList<String>> &&
                 after is AsyncLoading<PagedList<String>> &&

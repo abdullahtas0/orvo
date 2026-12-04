@@ -43,6 +43,22 @@ void main() {
     });
   });
 
+  test('pass the abort trigger to an http request', () {
+    const source = "final v = action((ref, Uri u) => send('GET', u));";
+    expect(
+      apply(
+        source,
+        addArgument(
+          call(source, 'send').argumentList,
+          'abortTrigger',
+          'ref.cancelSignal.whenCancelled',
+        ),
+      ),
+      "final v = action((ref, Uri u) => send('GET', u, "
+      'abortTrigger: ref.cancelSignal.whenCancelled));',
+    );
+  });
+
   group('pass cancelSignal', () {
     String fix(String source) => apply(
       source,

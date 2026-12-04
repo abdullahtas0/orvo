@@ -25,6 +25,18 @@ sealed class AsyncValue<T> {
   /// Whether some data is available ([valueOrNull] is meaningful).
   bool get hasValue;
 
+  /// The latest data, as [valueOrNull], when [hasValue]; throws a
+  /// [StateError] otherwise. Unlike `valueOrNull!`, it is right for a
+  /// nullable [T], and in a pattern after `hasValue: true` it never throws:
+  /// `AsyncValue(hasValue: true, :final requireValue)` matches data, and
+  /// loading or an error that kept data.
+  T get requireValue {
+    if (!hasValue) {
+      throw StateError('$runtimeType has no value');
+    }
+    return valueOrNull as T;
+  }
+
   /// Whether work is in progress.
   bool get isLoading => this is AsyncLoading<T>;
 
@@ -57,12 +69,39 @@ final class AsyncIdle<T> extends AsyncValue<T> {
 }
 
 /// Work in progress; [previous] is the last data, if any.
+///
+/// To keep showing data while it reloads (a background refetch when the
+/// app comes back), match "has a value" before loading:
+///
+/// ```dart
+/// switch (ref.watch(bookings)) {
+///   AsyncValue(hasValue: true, :final requireValue) => BookingList(requireValue),
+///   AsyncError(:final error) => ErrorPanel(error),
+///   _ => const Spinner(),
+/// }
+/// ```
+///
+/// [refetch] tells a reload of the same inputs (keep the old data on
+/// screen) from a load for new inputs (the old data belongs to something
+/// else, for example another filter).
 final class AsyncLoading<T> extends AsyncValue<T> {
   /// Creates a loading state.
-  const AsyncLoading({this.previous, this.lastError, this.retryCount = 0});
+  const AsyncLoading({
+    this.previous,
+    this.lastError,
+    this.retryCount = 0,
+    this.refetch = false,
+  });
 
   /// The last data, kept while loading (INV-30).
   final AsyncData<T>? previous;
+
+  /// Whether this load reloads the same inputs (ADR-0041): started by a
+  /// refresh, an invalidation, a refetch trigger (visible, reconnect,
+  /// watched again), polling or a retry, with earlier data. False for the
+  /// first load and when something the work watched changed: then
+  /// [previous] is data for the old inputs.
+  final bool refetch;
 
   /// While a `query` is retrying: the error of the last failed attempt.
   final Object? lastError;
@@ -81,15 +120,16 @@ final class AsyncLoading<T> extends AsyncValue<T> {
       other is AsyncLoading<T> &&
       other.previous == previous &&
       other.lastError == lastError &&
-      other.retryCount == retryCount;
+      other.retryCount == retryCount &&
+      other.refetch == refetch;
 
   @override
   int get hashCode =>
-      Object.hash(AsyncLoading<T>, previous, lastError, retryCount);
+      Object.hash(AsyncLoading<T>, previous, lastError, retryCount, refetch);
 
   @override
   String toString() => retryCount == 0
-      ? 'AsyncLoading<$T>(previous: $previous)'
+      ? 'AsyncLoading<$T>(previous: $previous${refetch ? ', refetch' : ''})'
       : 'AsyncLoading<$T>(previous: $previous, retry $retryCount after '
             '$lastError)';
 }

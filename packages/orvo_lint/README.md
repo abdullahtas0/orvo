@@ -8,7 +8,7 @@ Add it to `analysis_options.yaml` at the root of your package or workspace, then
 
 ```yaml
 plugins:
-  orvo_lint: ^1.0.0
+  orvo_lint: ^1.1.0
 ```
 
 No `dev_dependencies` entry is needed. Requires Dart 3.13 or later (analysis server plugins).
@@ -19,14 +19,15 @@ No `dev_dependencies` entry is needed. Requires Dart 3.13 or later (analysis ser
 |---|---|---|
 | `orvo_watch_in_event_handler` | `ref.watch` inside `onPressed`, `onTap` and other `on…` callbacks, where it only reads and the widget does not rebuild | Use `ref.read` |
 | `orvo_definition_in_build` | `state`, `derived`, `query` and other definitions created in a `build` method: a new definition, with a new value, on every build | |
-| `orvo_missing_cancel_signal` | a call inside `asyncDerived`, `query`, `paged` or an `action` that takes a `CancelSignal` but is not given `ref.cancelSignal`, so replaced or unwatched work keeps its request running | Pass `ref.cancelSignal` |
+| `orvo_missing_cancel_signal` | a call inside `asyncDerived`, `query`, `paged`, an `action` or a `task` that can be cancelled but is not given the ref's cancel signal, so replaced or unwatched work keeps its request running: an orvo `CancelSignal`, Dio's `CancelToken` (`cancelToken:`), or package:http's `abortTrigger` | Pass `ref.cancelSignal`, or `ref.cancelSignal.whenCancelled` for http |
+| `orvo_async_data_only_switch` | a `switch` over an `AsyncValue` that shows data only for `AsyncData`: a reload (a refresh, a refetch when the app comes back) keeps its data in `AsyncLoading`, so the screen flashes its loading case | |
 
-All three are warnings, on by default. Turn one off with `// ignore: orvo_definition_in_build` on a line, or in `analysis_options.yaml`:
+The first three are warnings, the last one is a hint; all are on by default. Turn one off with `// ignore: orvo_definition_in_build` on a line, or in `analysis_options.yaml`:
 
 ```yaml
 plugins:
   orvo_lint:
-    version: ^1.0.0
+    version: ^1.1.0
     diagnostics:
       orvo_definition_in_build: false
 ```

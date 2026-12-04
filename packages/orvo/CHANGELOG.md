@@ -1,5 +1,28 @@
 ## Unreleased
 
+What a 25-screen app built on orvo needed (issues #32 to #47).
+
+- **Widgets** ([ADR-0038](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0038-stateful-widget-ve-listen.md)):
+  - `OrvoStatefulWidget` and `OrvoState`: a `State` with a `ref`, usable from `initState`.
+  - `ref.listen` in widgets: in `build` it keeps one subscription while the call is made and calls the latest callback; in `initState` it lasts until the widget is disposed. Elsewhere it is `container.listen`.
+  - `OrvoScope(onCreate:)`: start-up work on the scope's container before anything below builds.
+- **`ref.onDispose`** in `state`, `derived`, async work, actions and widgets, and a public `container.isDisposed` ([ADR-0039](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0039-ondispose.md)).
+- **Actions** ([ADR-0037](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0037-action-ve-ref-ergonomisi.md)):
+  - `ref.attempt(action, arg)`: `ActionDone`, `ActionFailed` or `ActionSkipped` (dropped, superseded, debounced, disposed). Never throws.
+  - `task((ref) async {...})` and `ref.trigger(def)`: actions without an argument.
+  - `ref.reset(action)`: back to `AsyncIdle`; a run in progress no longer lands in the state.
+- **Async** ([ADR-0037](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0037-action-ve-ref-ergonomisi.md), [ADR-0041](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0041-query-birakma-ve-refetch.md)):
+  - `ref.refresh(def)` on every ref; `OrvoContainer.refresh` now returns a `Future<AsyncValue<T>>` that completes when the load settles, and never throws.
+  - `invalidate` takes only async definitions and families (`Invalidatable`): passing a `state` or `derived` no longer compiles. It comes with `package:orvo/orvo.dart`; `query.dart` is no longer needed for it.
+  - `AsyncLoading.refetch`: a reload of the same inputs, as opposed to a load for new ones.
+  - `AsyncValue.requireValue`, for `AsyncValue(hasValue: true, :final requireValue)`.
+- **Behavior change: a `query` that nothing watches is released after its `cacheTime`** (5 minutes by default), in a `family` or not. Before, only keyed queries were; `cacheTime` was ignored on the others. The next watcher loads it again. Add `keepAlive: true` to keep one for the container's life ([ADR-0041](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0041-query-birakma-ve-refetch.md)).
+- **Persistence** ([ADR-0040](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0040-persist-silme-ve-onyukleme.md)):
+  - `PreloadedPersistStore`: read the keys of an asynchronous store before `runApp`, so saved values are there in the first frame.
+  - `persisted(deleteWhenInitial: true)` and `DeletablePersistStore`: writing the initial value removes the key.
+- The published pubspec no longer carries the repository's `resolution: workspace`.
+- Guides: a new [Widgets](doc/guide/14-widgets.md) guide; actions (`attempt`, `task`, `reset`, `ActionRef` in helpers, UI steps in an action), reloading without a spinner, `refresh` or `invalidate`, preloading, and migration notes for riverpod users.
+
 ## 1.6.0
 
 - [`orvo_lint`](https://pub.dev/packages/orvo_lint) 1.0.0, a separate analyzer plugin: warnings for `ref.watch` in event handlers, definitions created in `build`, and a call that takes a `CancelSignal` without `ref.cancelSignal`; quick fixes for the first and the last; an assist that converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`.

@@ -24,6 +24,7 @@ To use orvo in a project: add `orvo` to pubspec.yaml, wrap the app in `OrvoScope
 - [Saved state with `persisted`](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/11-persist.md)
 - [Scopes: a different value for one part of the tree](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/12-scopes.md)
 - [Undo and redo with `history`](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/13-history.md)
+- [Widgets](https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/guide/14-widgets.md)
 
 ## Rules for agents
 

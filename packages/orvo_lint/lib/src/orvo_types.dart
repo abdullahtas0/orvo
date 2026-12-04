@@ -22,8 +22,48 @@ bool isCancelSignal(DartType? type) =>
     type.element.name == 'CancelSignal' &&
     isFromOrvo(type.element);
 
+/// How a call can be cancelled, and what to pass it from an orvo ref.
+enum CancelKind {
+  /// orvo's own `CancelSignal`: `ref.cancelSignal`.
+  signal,
+
+  /// package:http's `abortTrigger`: `ref.cancelSignal.whenCancelled`.
+  httpAbort,
+
+  /// Dio's `CancelToken`: a token cancelled by `ref.cancelSignal`.
+  dioToken,
+}
+
+/// Whether [element] is declared in [package].
+bool isFrom(Element? element, String package) =>
+    element?.library?.uri.toString().startsWith('package:$package/') ?? false;
+
+/// How a parameter of [type] named [name] declared by [declaredBy] cancels
+/// the call, or null if it does not.
+CancelKind? cancelKindOf(DartType? type, String name, Element? declaredBy) {
+  if (isCancelSignal(type)) return CancelKind.signal;
+  if (type is InterfaceType &&
+      type.element.name == 'CancelToken' &&
+      isFrom(type.element, 'dio')) {
+    return CancelKind.dioToken;
+  }
+  if (name == 'abortTrigger' && isFrom(declaredBy, 'http')) {
+    return CancelKind.httpAbort;
+  }
+  return null;
+}
+
+/// Whether [type] is orvo's `AsyncValue` (or one of its states).
+bool isAsyncValue(DartType? type) {
+  if (type is! InterfaceType) return false;
+  bool isIt(InterfaceType t) =>
+      t.element.name == 'AsyncValue' && isFromOrvo(t.element);
+  return isIt(type) || type.allSupertypes.any(isIt);
+}
+
 /// orvo's functions that create a definition.
 const definitionFactories = {
+  'task',
   'state',
   'derived',
   'asyncDerived',
@@ -38,7 +78,13 @@ const definitionFactories = {
 };
 
 /// orvo's functions whose callback gets a ref with a `cancelSignal`.
-const cancellableFactories = {'asyncDerived', 'query', 'action', 'paged'};
+const cancellableFactories = {
+  'asyncDerived',
+  'query',
+  'action',
+  'task',
+  'paged',
+};
 
 /// Whether [node] calls one of orvo's top-level functions named in [names].
 bool callsOrvoFunction(MethodInvocation node, Set<String> names) =>

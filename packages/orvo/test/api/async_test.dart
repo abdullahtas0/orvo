@@ -164,7 +164,7 @@ void main() {
     final counterFromServer = asyncDerived((ref) async => ++calls);
     container.read(counterFromServer);
     await settle();
-    container.refresh(counterFromServer);
+    unawaited(container.refresh(counterFromServer));
     expect(container.read(counterFromServer).isRefreshing, isTrue);
     await settle();
     expect(container.read(counterFromServer).valueOrNull, 2);

@@ -79,7 +79,7 @@ void main() {
       );
       container.listen(item(7), (_, _) {});
       expect(await container.read(item(7).future), '7#1');
-      container.refresh(item(7));
+      unawaited(container.refresh(item(7)));
       expect(await container.read(item(7).future), '7#2');
     });
 

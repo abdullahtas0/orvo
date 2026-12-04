@@ -21,6 +21,12 @@ description: >-
 - A derived value must not depend on itself; a cycle throws `CycleError` (OV001) with the path.
 - Replace a definition in tests or for a subtree with `def.overrideWithValue(v)` or `def.overrideWith((ref) => ...)` in `OrvoScope(overrides: [...])` or `testContainer(overrides: [...])`.
 - An `OrvoScope` inside another one is a subtree scope: it takes only `overrides`. Do not add `dependencies` lists (there are none): a definition that reads an override is computed per scope automatically, everything else is shared. A per-row value: `OrvoScope(key: ValueKey(item.id), overrides: [currentItem.overrideWithValue(item)], child: const ItemTile())`.
+- A screen with controllers or timers: `OrvoStatefulWidget` + `OrvoState`, whose `ref` works from `initState`. Do not look up the container by hand in `didChangeDependencies`.
+- React to a change (navigate, snackbar) with `ref.listen(def, (previous, next) {...})` in `build` or in `initState` of an `OrvoState`; it stops when the widget is disposed. Do not keep unsubscribe functions in widget fields.
+- Start-up work goes in `OrvoScope(onCreate: (container) {...})`, not in a widget's first `didChangeDependencies`.
+- A derived value that builds something holding resources calls `ref.onDispose(resource.dispose)`. `container.isDisposed` is public.
+- A local variable must not reuse a definition's name (`final booking = ref.watch(booking(id))` does not compile); name the local `value` or similar.
+- Definitions whose initializers refer to each other in a cycle need one explicit type (`final DerivedDef<Dio> dio = derived(...)`), or Dart reports `top_level_cycle`.
 - There is no code generation, no annotations and no `BuildContext` needed to read state.
 
 ## Examples
@@ -52,4 +58,4 @@ class CounterPage extends OrvoWidget {
 ```
 - Undo/redo: `history([title, body])` from `package:orvo/history.dart`; `ref.watch(h.canUndo)`, `ref.undo(h)`, `ref.redo(h)`. Do not hand-roll undo stacks.
 - A definition as a Flutter `Listenable` (GoRouter `refreshListenable`, `ValueListenableBuilder`): `ref.listenable(def)`. Do not write a `ChangeNotifier` wrapper.
-- Suggest `orvo_lint` (`plugins:\n  orvo_lint: ^1.0.0` in analysis_options.yaml): it flags `ref.watch` in event handlers, definitions created in `build`, and missing `ref.cancelSignal`.
+- Suggest `orvo_lint` (`plugins:\n  orvo_lint: ^1.1.0` in analysis_options.yaml): it flags `ref.watch` in event handlers, definitions created in `build`, a missing cancel signal (also Dio's `CancelToken` and http's `abortTrigger`), and `AsyncValue` switches that show a spinner on every refetch.

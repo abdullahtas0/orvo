@@ -56,7 +56,7 @@ void main() {
     await settle();
     expect(container.read(dependent).valueOrNull, 'v1');
 
-    container.refresh(source);
+    unawaited(container.refresh(source));
     final loading = container.read(dependent);
     expect(loading, isA<AsyncLoading<String>>());
     expect(loading.valueOrNull, 'v1');
@@ -125,7 +125,7 @@ void main() {
     final first = container.read(source.future);
     expect(await first, 1);
     expect(identical(container.read(source.future), first), isTrue);
-    container.refresh(source);
+    unawaited(container.refresh(source));
     final second = container.read(source.future);
     expect(identical(second, first), isFalse);
     expect(await second, 2);
@@ -136,7 +136,7 @@ void main() {
     final source = asyncDerived((ref) async => ++n);
     container.listen(source, (_, _) {});
     await container.read(source.future);
-    container.refresh(source);
+    unawaited(container.refresh(source));
     expect(await container.read(source.future), 2);
   });
 
@@ -249,7 +249,7 @@ void deferredSchedulerTests() {
     final source = asyncDerived((ref) async => ++n);
     container.listen(source, (_, _) {});
     expect(await container.read(source.future), 1);
-    container.refresh(source);
+    unawaited(container.refresh(source));
     expect(await container.read(source.future), 2);
   });
 
@@ -275,7 +275,7 @@ void deferredSchedulerTests() {
     );
     container.listen(stories, (_, _) {});
     expect(await container.read(stories.future), 'stories for 1');
-    container.refresh(ids);
+    unawaited(container.refresh(ids));
     expect(container.read(stories), isA<AsyncLoading<String>>());
     expect(await container.read(stories.future), 'stories for 2');
   });

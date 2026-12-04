@@ -117,14 +117,16 @@ class _DefinitionVisitor extends SimpleAstVisitor<void> {
   }
 }
 
-/// A call inside an async definition or an action that takes a
-/// `CancelSignal` but is not given the ref's: the request is not cancelled
-/// when the work is replaced or nobody watches it any more.
+/// A call inside an async definition or an action that can be cancelled
+/// (orvo's `CancelSignal`, Dio's `CancelToken`, package:http's
+/// `abortTrigger`) but is not given the ref's cancel signal: the request is
+/// not cancelled when the work is replaced or nobody watches it any more.
 class MissingCancelSignal extends AnalysisRule {
   static const code = LintCode(
     'orvo_missing_cancel_signal',
-    "'{0}' takes a CancelSignal ('{1}') but is not given 'ref.cancelSignal'.",
-    correctionMessage: "Try passing '{1}: ref.cancelSignal'.",
+    "'{0}' can be cancelled through '{1}', but is not given the ref's cancel "
+        'signal.',
+    correctionMessage: 'Try passing {2}.',
     severity: DiagnosticSeverity.WARNING,
   );
 
@@ -132,7 +134,8 @@ class MissingCancelSignal extends AnalysisRule {
     : super(
         name: 'orvo_missing_cancel_signal',
         description:
-            'Pass ref.cancelSignal to calls that accept one, so replaced or '
+            'Pass ref.cancelSignal (or, for Dio and http, a token or trigger '
+            'made from it) to calls that can be cancelled, so replaced or '
             'unwatched work stops its I/O.',
       );
 
@@ -150,9 +153,9 @@ class MissingCancelSignal extends AnalysisRule {
       ..addInstanceCreationExpression(this, visitor);
   }
 
-  /// The name of the CancelSignal parameter [element] takes and [arguments]
-  /// do not give, or null.
-  static String? missingParameter(
+  /// The cancel parameter [element] takes and [arguments] do not give:
+  /// its name and kind, or null.
+  static ({String name, CancelKind kind})? missing(
     ExecutableElement? element,
     ArgumentList arguments,
   ) {
@@ -163,15 +166,31 @@ class MissingCancelSignal extends AnalysisRule {
     };
     for (final p in element.formalParameters) {
       final name = p.name;
-      if (p.isNamed &&
-          name != null &&
-          isCancelSignal(p.type) &&
-          !given.contains(name)) {
-        return name;
-      }
+      if (!p.isNamed || name == null || given.contains(name)) continue;
+      final kind = cancelKindOf(p.type, name, p);
+      if (kind != null) return (name: name, kind: kind);
     }
     return null;
   }
+
+  /// The name of the CancelSignal parameter [element] takes and [arguments]
+  /// do not give, or null.
+  static String? missingParameter(
+    ExecutableElement? element,
+    ArgumentList arguments,
+  ) {
+    final m = missing(element, arguments);
+    return m != null && m.kind == CancelKind.signal ? m.name : null;
+  }
+
+  /// What to pass for [kind], as the correction says it.
+  static String suggestion(String name, CancelKind kind) => switch (kind) {
+    CancelKind.signal => "'$name: ref.cancelSignal'",
+    CancelKind.httpAbort => "'$name: ref.cancelSignal.whenCancelled'",
+    CancelKind.dioToken =>
+      "a CancelToken that ref.cancelSignal cancels: "
+          "'final token = CancelToken(); ref.cancelSignal.onCancel(token.cancel);'",
+  };
 }
 
 class _CancelVisitor extends SimpleAstVisitor<void> {
@@ -185,10 +204,17 @@ class _CancelVisitor extends SimpleAstVisitor<void> {
     ExecutableElement? e,
     ArgumentList args,
   ) {
-    final missing = MissingCancelSignal.missingParameter(e, args);
+    final missing = MissingCancelSignal.missing(e, args);
     if (missing == null) return;
     if (enclosingOrvoCallback(node, cancellableFactories) == null) return;
-    rule.reportAtNode(at, arguments: [callee, missing]);
+    rule.reportAtNode(
+      at,
+      arguments: [
+        callee,
+        missing.name,
+        MissingCancelSignal.suggestion(missing.name, missing.kind),
+      ],
+    );
   }
 
   @override
@@ -212,5 +238,127 @@ class _CancelVisitor extends SimpleAstVisitor<void> {
       node.constructorName.element,
       node.argumentList,
     );
+  }
+}
+
+/// A `switch` over an `AsyncValue` that shows data only for `AsyncData`:
+/// a reload (a refresh, a background refetch) is `AsyncLoading` with the
+/// previous data, so the screen flashes its loading arm every time.
+class AsyncDataOnlySwitch extends AnalysisRule {
+  static const code = LintCode(
+    'orvo_async_data_only_switch',
+    'This switch shows data only for AsyncData: a reload, which keeps its '
+        'data, shows the loading case instead.',
+    correctionMessage:
+        "Try matching 'AsyncValue(hasValue: true, :final requireValue)' "
+        'before the loading case.',
+    severity: DiagnosticSeverity.INFO,
+  );
+
+  AsyncDataOnlySwitch()
+    : super(
+        name: 'orvo_async_data_only_switch',
+        description:
+            'A reload is AsyncLoading with the previous data; a switch that '
+            'shows data only for AsyncData shows a spinner on every '
+            'background refetch.',
+      );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  /// Names that show the switch already handles data kept while loading.
+  static const _keptData = {
+    'hasValue',
+    'valueOrNull',
+    'requireValue',
+    'previous',
+    'isRefreshing',
+    'refetch',
+  };
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    final visitor = _AsyncSwitchVisitor(this);
+    registry
+      ..addSwitchExpression(this, visitor)
+      ..addSwitchStatement(this, visitor);
+  }
+
+  /// Whether a switch over [scrutinee] with these [patterns] and [bodies]
+  /// shows data only for `AsyncData`.
+  static bool dataOnly(
+    Expression scrutinee,
+    List<DartPattern> patterns,
+    List<AstNode> bodies,
+  ) {
+    if (!isAsyncValue(scrutinee.staticType)) return false;
+    var hasData = false;
+    for (final pattern in patterns) {
+      if (pattern case ObjectPattern(:final type)
+          when type.name.lexeme == 'AsyncData') {
+        hasData = true;
+      }
+    }
+    if (!hasData) return false;
+    final names = _Names();
+    for (final node in [...patterns, ...bodies]) {
+      node.accept(names);
+    }
+    return !names.found.any(_keptData.contains);
+  }
+}
+
+class _Names extends RecursiveAstVisitor<void> {
+  final Set<String> found = {};
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) => found.add(node.name);
+
+  @override
+  void visitPatternField(PatternField node) {
+    final name = node.name?.name?.lexeme;
+    if (name != null) found.add(name);
+    super.visitPatternField(node);
+  }
+
+  @override
+  void visitDeclaredVariablePattern(DeclaredVariablePattern node) {
+    found.add(node.name.lexeme);
+    super.visitDeclaredVariablePattern(node);
+  }
+}
+
+class _AsyncSwitchVisitor extends SimpleAstVisitor<void> {
+  _AsyncSwitchVisitor(this.rule);
+  final AsyncDataOnlySwitch rule;
+
+  @override
+  void visitSwitchExpression(SwitchExpression node) {
+    if (AsyncDataOnlySwitch.dataOnly(
+      node.expression,
+      [for (final c in node.cases) c.guardedPattern.pattern],
+      [for (final c in node.cases) c.expression],
+    )) {
+      rule.reportAtToken(node.switchKeyword);
+    }
+  }
+
+  @override
+  void visitSwitchStatement(SwitchStatement node) {
+    final patterns = <DartPattern>[];
+    final bodies = <AstNode>[];
+    for (final member in node.members) {
+      if (member is SwitchPatternCase) {
+        patterns.add(member.guardedPattern.pattern);
+      }
+      bodies.addAll(member.statements);
+    }
+    if (AsyncDataOnlySwitch.dataOnly(node.expression, patterns, bodies)) {
+      rule.reportAtToken(node.switchKeyword);
+    }
   }
 }

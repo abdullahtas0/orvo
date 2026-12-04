@@ -90,7 +90,7 @@ void main() {
     final write = Completer<void>();
     unawaited(container.optimistic(list, (l) => [...l, 4], () => write.future));
     server.data = [1, 2, 3, 9];
-    container.refresh(list);
+    unawaited(container.refresh(list));
     server.answerReads();
     await settle();
     expect(shown(), [1, 2, 3, 9, 4]);
@@ -104,7 +104,7 @@ void main() {
       await write.future;
       server.data = [1, 2, 3, 4];
     });
-    container.refresh(list); // started before the write finishes
+    unawaited(container.refresh(list)); // started before the write finishes
     final early = server.reads.last;
     write.complete();
     await done;
@@ -127,7 +127,7 @@ void main() {
     await loaded();
     final write = Completer<void>();
     unawaited(container.optimistic(list, (l) => [...l, 4], () => write.future));
-    container.refresh(list);
+    unawaited(container.refresh(list));
     final value = container.read(list) as AsyncLoading<List<int>>;
     expect(value.previous!.value, [1, 2, 3, 4]);
   });

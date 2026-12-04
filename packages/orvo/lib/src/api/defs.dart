@@ -51,6 +51,12 @@ sealed class NodeDef<T> {
   String toString() => name ?? '$runtimeType#${identityHashCode(this)}';
 }
 
+/// What `ref.invalidate` takes (ADR-0037): an async definition (usually a
+/// `query`), one key of a family (`item(42)`), or a whole family (`item`).
+/// A state or a derived value is not stale data, so passing one does not
+/// compile.
+sealed class Invalidatable {}
+
 /// Dispatches on the kind of a [NodeDef] with its value type.
 @internal
 abstract interface class DefVisitor<R> {
@@ -145,7 +151,8 @@ final class DerivedDef<T> extends NodeDef<T> {
 /// The work runs when the node is first used and again when anything it
 /// watched changes, or on `refresh`. Only the latest run's result is applied
 /// (INV-22); earlier runs get their [AsyncRef.cancelSignal] triggered.
-final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>> {
+final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>>
+    implements Invalidatable {
   AsyncDerivedDef._(
     this.compute,
     String? name,
@@ -421,6 +428,29 @@ ActionDef<A, T> action<A, T>(
   bool sensitive = false,
 }) => ActionDef<A, T>._(body, concurrency, name, sensitive);
 
+/// Defines an action without an argument (ADR-0037): sign out, clear,
+/// retry.
+///
+/// ```dart
+/// final signOut = task((ref) async {
+///   await api.signOut(cancel: ref.cancelSignal);
+///   ref.set(session.to(null));
+/// });
+///
+/// // In a widget:
+/// onPressed: () => ref.trigger(signOut),
+/// ```
+///
+/// It is an ordinary action whose argument is `null`: watch it for its
+/// state, `ref.run(signOut, null)` and `ref.attempt(signOut, null)` work
+/// too.
+ActionDef<Null, T> task<T>(
+  FutureOr<T> Function(ActionRef ref) body, {
+  Concurrency concurrency = Concurrency.concurrent,
+  String? name,
+  bool sensitive = false,
+}) => ActionDef<Null, T>._((ref, _) => body(ref), concurrency, name, sensitive);
+
 /// The family and key of a keyed definition.
 final class _Member {
   _Member(this.family, this.key);
@@ -481,7 +511,7 @@ NodeDef<Object?> buildMember(
 /// the turn, and its asynchronous work is cancelled; reading the key again
 /// builds it again. A key that is only read, not watched, is released the
 /// same way. Global definitions are never released.
-final class Family<K, D extends NodeDef<Object?>> {
+final class Family<K, D extends NodeDef<Object?>> implements Invalidatable {
   Family._(this._builder, this.name);
 
   final D Function(K key) _builder;
@@ -635,6 +665,9 @@ abstract interface class Persist {
   /// How long after a change it is saved.
   Duration get debounce;
 
+  /// Whether writing the initial value removes the key instead (ADR-0040).
+  bool get deleteWhenInitial;
+
   /// Decodes stored text: reads the version header, migrates, decodes.
   /// Throws if it cannot.
   FutureOr<Object?> decode(String stored);
@@ -666,6 +699,7 @@ final class QueryOptions {
     required this.refetchInterval,
     required this.refetchOnVisible,
     required this.refetchOnReconnect,
+    this.keepAlive = false,
   });
 
   final Duration staleTime;
@@ -677,6 +711,9 @@ final class QueryOptions {
   final Duration? refetchInterval;
   final bool refetchOnVisible;
   final bool refetchOnReconnect;
+
+  /// Never released for being unwatched (ADR-0041).
+  final bool keepAlive;
 }
 
 /// Whether the app is online. Feed it from a connectivity plugin; queries
@@ -711,8 +748,9 @@ final StateDef<bool> online = state((ref) => true, name: 'online');
 ///   container's policy applies (`OrvoContainer(retry:)`, for example
 ///   [RetryPolicy.none] in tests), and without that
 ///   [RetryPolicy.exponential].
-/// - A keyed query (in a `family`) that nothing watches is kept for
-///   [cacheTime] before it is released.
+/// - A query that nothing watches is kept for [cacheTime], then released:
+///   its data goes, and the next read loads it again (ADR-0041). Keyed or
+///   not. With [keepAlive], it is kept for the container's life.
 /// - `ref.invalidate(query)` makes it stale and reloads it if it is watched.
 ///
 /// The result is an ordinary async definition: watch it, await `.future`,
@@ -727,6 +765,7 @@ AsyncDerivedDef<T> query<T>(
   Duration? refetchInterval,
   bool refetchOnVisible = true,
   bool refetchOnReconnect = true,
+  bool keepAlive = false,
 }) => AsyncDerivedDef<T>._(
   fetch,
   name,
@@ -738,5 +777,6 @@ AsyncDerivedDef<T> query<T>(
     refetchInterval: refetchInterval,
     refetchOnVisible: refetchOnVisible,
     refetchOnReconnect: refetchOnReconnect,
+    keepAlive: keepAlive,
   ),
 );

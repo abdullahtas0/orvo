@@ -195,6 +195,12 @@ final class Graph {
   /// observed.
   void Function(Node<Object?> node)? onUnobserved;
 
+  /// Called before a derived node computes again (not before its first
+  /// computation), so its owner can release what the previous computation
+  /// built (`ref.onDispose`, ADR-0039). Null until someone needs it: a
+  /// recompute then costs one null check.
+  void Function(DerivedNode<Object?> node)? beforeRecompute;
+
   /// Called for every dependency link a computation creates: `dependency`
   /// was read for the first time by `dependent` (a [DerivedNode], an
   /// [EffectNode] or a [WatcherNode]). Called after the computation's run
@@ -1255,6 +1261,8 @@ final class DerivedNode<T> extends Node<T> with _Computation {
   /// Recomputes; [changedDependency] is what made it necessary (null for the
   /// first computation).
   void _recompute(Node<Object?>? changedDependency) {
+    final before = graph.beforeRecompute;
+    if (before != null && computeCount > 0) before(this);
     computeCount++;
     final observer = graph.observer;
     final stopwatch = observer == null ? null : (Stopwatch()..start());
