@@ -27,7 +27,7 @@ Bir `derived` kaynak tutan bir servis kurabilir: `StreamController`, soket, SSE 
 
 **2. Maliyet:** `derived` ref olarak container'ı almaya devam eder, node başına yeni bir ref nesnesi yok.
 - `onDispose` o an hesaplanan node'u grafın `activeComputation`'ından bulur.
-- Callback'ler container'da node'a göre bir haritada tutulur. Kimse `onDispose` kullanmadıysa harita null'dır ve her hesaplamanın maliyeti tek bir null kontrolüdür.
+- Callback'ler container'da node'a göre bir haritada tutulur. Yeniden hesaplamadan önce onları grafın `beforeRecompute` kancası çalıştırır. Kanca, ilk `onDispose` kaydında bağlanır. O zamana kadar null'dır ve her hesaplamanın maliyeti tek bir null kontrolüdür. Hesaplamayı saran ilk sürüm Diamond benchmark'ında %5–12 yavaştı, kanca bu farkı gürültü seviyesine indirdi.
 - `state`'in ilk değeri için container, ilk değer hesaplanırken geçici bir liste tutar.
 - Async iş, action ve widget kendi ref nesnelerinde tutar (bunlar zaten çalışma ya da widget başına bir nesne).
 
