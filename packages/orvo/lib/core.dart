@@ -35,6 +35,7 @@ export 'src/api/defs.dart'
         Family,
         Invalidatable,
         NodeDef,
+        NodeDefSelect,
         Override,
         StateDef,
         StateWrite,
@@ -44,6 +45,7 @@ export 'src/api/defs.dart'
         derived,
         family,
         state,
+        stream,
         task;
 export 'src/core/errors.dart'
     show

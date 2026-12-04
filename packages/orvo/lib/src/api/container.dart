@@ -520,6 +520,12 @@ final class OrvoContainer implements Ref {
         _scheduleGlobalRelease(runner);
       }
     }
+    // A stream only read, never watched, is unsubscribed after this event
+    // (ADR-0042).
+    if (def is AsyncDerivedDef<Object?>) {
+      final runner = _asyncRunners[def];
+      if (runner != null && runner.isStream) _scheduleUnwatched(runner);
+    }
     _root._registry?.markIfShadowed(node, def, member);
     if (parent == null) {
       original
@@ -1868,7 +1874,12 @@ final class _AsyncRunner<T> {
       ),
       _label = def.name ?? 'node',
       options = def.queryOptions,
-      paging = def.paging {
+      paging = def.paging,
+      _subscribe = def.streamSource == null
+          ? null
+          : override != null
+          ? override.create!
+          : ((Ref ref) => def.streamSource!(ref as AsyncRef)) {
     final period = _period = _newPeriod();
     future = container.graph.source<Future<T>>(
       period.future,
@@ -1885,11 +1896,19 @@ final class _AsyncRunner<T> {
       ..maintain(future, _effect);
     if (options != null) {
       container._registerQuery(this);
-    } else if (paging != null) {
-      // Only to hear when nothing watches it (a page load is cancelled).
+    } else if (paging != null || _subscribe != null) {
+      // Only to hear when nothing watches it (a page load is cancelled, a
+      // stream unsubscribed).
       container._infoOf(state).query = this;
+      container._infoOf(future).query = this;
     }
   }
+
+  /// Subscribes a `stream` definition (ADR-0042): returns its stream, or a
+  /// value or future when an override replaced it with `overrideWith`.
+  final Object? Function(Ref ref)? _subscribe;
+
+  bool get isStream => _subscribe != null;
 
   /// The paging behavior (ADR-0026), or null.
   final Paging? paging;
@@ -2024,6 +2043,11 @@ final class _AsyncRunner<T> {
 
   /// Watched again after nothing watched it.
   void onWatched() {
+    if (isStream) {
+      // Unsubscribed when the last watcher left: subscribe again.
+      if (_interrupted) refresh();
+      return;
+    }
     if (options == null) return; // paged without query options
     if (shouldRefetch) {
       refresh();
@@ -2130,6 +2154,30 @@ final class _AsyncRunner<T> {
           ),
         );
       }
+    }
+    if (isStream) {
+      // Unsubscribe and keep the last value (ADR-0042), unless someone
+      // awaits the first event.
+      if (_interrupted) return;
+      if (awaited) {
+        // Check again once the awaited event has come.
+        final previous = onPeriodEnd;
+        onPeriodEnd = () {
+          previous?.call();
+          container._scheduleUnwatched(this);
+        };
+        return;
+      }
+      _generation++;
+      _signal?.cancel();
+      _signal = null;
+      _interrupted = true;
+      _releaseRetained();
+      final value = _server;
+      if (value is AsyncLoading<T> && value.previous != null) {
+        _show(value.previous!);
+      }
+      return;
     }
     if (options == null) return;
     stopPolling();
@@ -2250,6 +2298,10 @@ final class _AsyncRunner<T> {
     // (ADR-0015). Null without an observer.
     final context = container.graph.currentWriteContext;
     final ref = _AsyncRefImpl(this, generation, signal);
+    if (isStream) {
+      _listen(ref, signal, context, previous);
+      return;
+    }
     final Future<T> result;
     _inRun = true;
     try {
@@ -2310,6 +2362,59 @@ final class _AsyncRunner<T> {
         if (options != null) schedulePoll();
       },
     );
+  }
+
+  /// Subscribes the stream of a `stream` definition for this run
+  /// (ADR-0042); [signal] cancels the subscription.
+  void _listen(
+    _AsyncRefImpl ref,
+    CancelSignal signal,
+    WriteContext? context,
+    AsyncData<T>? previous,
+  ) {
+    Object? produced;
+    _inRun = true;
+    try {
+      produced = _subscribe!(ref);
+    } on Object catch (error, stackTrace) {
+      produced = Stream<T>.error(error, stackTrace);
+    } finally {
+      _inRun = false;
+    }
+    final Stream<T> source = produced is Stream<T>
+        ? produced
+        : Stream<T>.fromFuture(Future<T>.sync(() => produced as FutureOr<T>));
+    var latest = previous;
+    var gotEvent = false;
+    final subscription = source.listen(
+      (value) {
+        if (!ref.isCurrent) return;
+        gotEvent = true;
+        _invalidated = false;
+        final data = latest = AsyncData<T>(value, updatedAt: container.clock());
+        _write(context, data);
+        _settle()?.complete(value);
+        _releaseRetained();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!ref.isCurrent) return;
+        gotEvent = true;
+        _write(context, AsyncError<T>(error, stackTrace, previous: latest));
+        _settle()?.completeError(error, stackTrace);
+        _releaseRetained();
+      },
+      onDone: () {
+        if (!ref.isCurrent || gotEvent) return;
+        final error = StateError('stream "$_label" ended without an event');
+        _write(
+          context,
+          AsyncError<T>(error, StackTrace.current, previous: latest),
+        );
+        _settle()?.completeError(error);
+        _releaseRetained();
+      },
+    );
+    signal.onCancel(subscription.cancel);
   }
 
   /// A new loading period. Its failure is not reported to the zone when

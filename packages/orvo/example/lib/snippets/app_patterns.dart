@@ -356,3 +356,47 @@ void onPayPressed(BuildContext context, Ref ref) => ref.run(payWithCheck, (
   confirm: (Uri uri) => showSecureView(context, uri),
 ));
 // #endregion guide_action_ui
+
+enum Link { wifi, mobile, none }
+
+/// Stand-in for connectivity_plus.
+class Connectivity {
+  Stream<List<Link>> get onConnectivityChanged => const Stream.empty();
+}
+
+// #region guide_stream
+final connectivity = stream(
+  (ref) => Connectivity().onConnectivityChanged,
+  name: 'connectivity',
+);
+
+final isOffline = derived(
+  (ref) => ref.watch(connectivity).valueOrNull?.contains(Link.none) ?? false,
+  name: 'isOffline',
+);
+// #endregion guide_stream
+
+class Me {
+  const Me(this.id, this.name, this.locale);
+  final String id;
+  final String name;
+  final String locale;
+}
+
+class SessionsApi {
+  Future<List<String>> sessions(
+    String? owner, {
+    required CancelSignal cancel,
+  }) async => [];
+}
+
+final me = state<Me?>((ref) => null, name: 'me');
+final sessionsApi = state((ref) => SessionsApi(), name: 'sessionsApi');
+
+// #region guide_select
+final sessions = asyncDerived((ref) async {
+  // Reloads when the account changes, not on every profile refresh.
+  final owner = ref.watch(me.select((m) => m?.id));
+  return ref.read(sessionsApi).sessions(owner, cancel: ref.cancelSignal);
+}, name: 'sessions');
+// #endregion guide_select

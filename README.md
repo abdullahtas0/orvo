@@ -135,6 +135,10 @@ class HeadlineText extends OrvoWidget {
 
 Loading and error states keep the previous data (`valueOrNull`), so a refresh never blanks the screen.
 
+### `stream`: a fact that keeps arriving
+
+`stream((ref) => connectivity.onChanged)` is an async value fed by a `Stream`: subscribed while watched, the last value kept when nobody watches ([guide](packages/orvo/doc/guide/02-async.md#6-values-that-arrive-as-a-stream)).
+
 ### `.future`: a fact that waits for another
 
 ```dart
@@ -583,8 +587,8 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 
 ## Guides
 
-1. [Thinking in orvo](packages/orvo/doc/guide/01-thinking-in-orvo.md): definitions, containers, the one reading rule
-2. [Async data](packages/orvo/doc/guide/02-async.md): cancellation, `.future`, refresh, combining sources
+1. [Thinking in orvo](packages/orvo/doc/guide/01-thinking-in-orvo.md): definitions, containers, the one reading rule, `select`
+2. [Async data](packages/orvo/doc/guide/02-async.md): cancellation, `.future`, refresh, reloading without a spinner, combining sources, streams
 3. [Actions](packages/orvo/doc/guide/03-actions.md): the five policies, `attempt`, actions without an argument, `reset`
 4. [Data per key](packages/orvo/doc/guide/04-keyed-data.md): `family` and when keys are released
 5. [The app lifecycle](packages/orvo/doc/guide/05-lifecycle.md): saving on time, on every platform
@@ -621,7 +625,7 @@ For example: *"Read https://raw.githubusercontent.com/abdullahtas0/orvo/main/llm
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`; 1.6 adds `orvo_lint`; 1.7 adds `OrvoStatefulWidget`, `ref.listen` in widgets, `ref.onDispose`, `attempt`, `task` and `reset` for actions, `ref.refresh`, and preloaded persistence. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): a `stream` source and `select`. Each addition is optional and comes with its own design record.
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`; 1.6 adds `orvo_lint`; 1.7 adds `OrvoStatefulWidget`, `ref.listen` in widgets, `ref.onDispose`, `attempt`, `task` and `reset` for actions, `ref.refresh`, and preloaded persistence; 1.8 adds `stream` and `select`. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md). Each addition is optional and comes with its own design record.
 
 ## This repository
 

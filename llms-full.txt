@@ -144,6 +144,10 @@ class HeadlineText extends OrvoWidget {
 
 Loading and error states keep the previous data (`valueOrNull`), so a refresh never blanks the screen.
 
+### `stream`: a fact that keeps arriving
+
+`stream((ref) => connectivity.onChanged)` is an async value fed by a `Stream`: subscribed while watched, the last value kept when nobody watches ([guide](doc/guide/02-async.md#6-values-that-arrive-as-a-stream)).
+
 ### `.future`: a fact that waits for another
 
 ```dart
@@ -592,8 +596,8 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 
 ## Guides
 
-1. [Thinking in orvo](doc/guide/01-thinking-in-orvo.md): definitions, containers, the one reading rule
-2. [Async data](doc/guide/02-async.md): cancellation, `.future`, refresh, combining sources
+1. [Thinking in orvo](doc/guide/01-thinking-in-orvo.md): definitions, containers, the one reading rule, `select`
+2. [Async data](doc/guide/02-async.md): cancellation, `.future`, refresh, reloading without a spinner, combining sources, streams
 3. [Actions](doc/guide/03-actions.md): the five policies, `attempt`, actions without an argument, `reset`
 4. [Data per key](doc/guide/04-keyed-data.md): `family` and when keys are released
 5. [The app lifecycle](doc/guide/05-lifecycle.md): saving on time, on every platform
@@ -630,7 +634,7 @@ For example: *"Read https://raw.githubusercontent.com/abdullahtas0/orvo/main/llm
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`; 1.6 adds `orvo_lint`; 1.7 adds `OrvoStatefulWidget`, `ref.listen` in widgets, `ref.onDispose`, `attempt`, `task` and `reset` for actions, `ref.refresh`, and preloaded persistence. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): a `stream` source and `select`. Each addition is optional and comes with its own design record.
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`; 1.6 adds `orvo_lint`; 1.7 adds `OrvoStatefulWidget`, `ref.listen` in widgets, `ref.onDispose`, `attempt`, `task` and `reset` for actions, `ref.refresh`, and preloaded persistence; 1.8 adds `stream` and `select`. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md). Each addition is optional and comes with its own design record.
 
 ## Contributing
 
@@ -652,7 +656,7 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **provider:** `ChangeNotifierProvider` + `ChangeNotifier` | `state(...)` for each piece of data, `derived(...)` for computed values, actions for methods with side effects |
 | **provider:** `context.watch<T>()` | `ref.watch(def)` in an `OrvoWidget` or `OrvoBuilder` (no `BuildContext` needed, also in dialogs and new routes) |
 | **provider:** `context.read<T>()` | `ref.read(def)` |
-| **provider:** `Selector` / `context.select` | a `derived` value; widgets rebuild only when its result changes |
+| **provider:** `Selector` / `context.select` | `ref.watch(def.select((v) => v.part))`, or a `derived` value; widgets rebuild only when the result changes |
 | **riverpod:** `ProviderScope` | `OrvoScope` |
 | **riverpod:** `StateProvider` / `NotifierProvider` (synchronous state) | `state((ref) => initial)`; write with `ref.set(def.to(value))` / `ref.update(def, (old) => new)` |
 | **riverpod:** `Provider((ref) => ...)` | `derived((ref) => ...)` |
@@ -660,6 +664,8 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **riverpod:** `.family` (`FutureProvider.family`, ...) | `family((K key) => definition)`; call it with the key: `ref.watch(story(id))` |
 | **riverpod:** `autoDispose` | automatic: keyed definitions are released when nothing watches them, and every `query` after its `cacheTime` (5 minutes by default); `query(keepAlive: true)` keeps one for the app's life |
 | **riverpod:** `ref.watch(provider.future)` | `await ref.watch(def.future)` |
+| **riverpod:** `StreamProvider` | `stream((ref) => aStream)`: subscribed while watched, the last value kept |
+| **riverpod:** `ref.watch(p.select((v) => v.id))` | `ref.watch(def.select((v) => v.id))` |
 | **riverpod:** `ref.refresh(provider.future)` | `ref.refresh(asyncDef)`: reloads now, keeps the previous data while loading, and completes with the new value; never throws |
 | **riverpod:** `ref.invalidate(provider)` | `ref.invalidate(asyncDef)` for async definitions and families: stale now, reloaded when watched |
 | **riverpod:** `ConsumerWidget` / `Consumer` | `OrvoWidget` / `OrvoBuilder` |
@@ -675,7 +681,7 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **bloc:** `Bloc` events + `on<Event>` handlers | one action per event type |
 | **bloc:** `droppable()` / `restartable()` / `sequential()` (bloc_concurrency) | `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`; plus `Concurrency.debounce` |
 | **bloc:** `emit.isDone` checks after `await` | `ref.cancelSignal.isCancelled`, or `ref.cancelSignal.onCancel(...)` to abort I/O immediately |
-| **bloc:** `BlocBuilder` / `BlocSelector` | `OrvoBuilder` reading a `derived` value |
+| **bloc:** `BlocBuilder` / `BlocSelector` | `OrvoBuilder` with `ref.watch(def.select(...))` or a `derived` value |
 | **replay_bloc:** `ReplayCubit` / `undo()` / `redo()` | `history([states])` with `ref.undo` / `ref.redo` (`package:orvo/history.dart`), for any states |
 | **riverpod:** a `ChangeNotifier` written for GoRouter's `refreshListenable` | `ref.listenable(def)` |
 | **bloc:** `BlocObserver` | a `GraphObserver` passed to `OrvoScope(observer: ...)`; events carry the cause of each change |
@@ -742,6 +748,20 @@ final total = derived((ref) {
 - **In callbacks and actions**, use `read`: a tap handler has nothing to recompute.
 
 Writing is just as uniform: `ref.set(def.to(value))` and `ref.update(def, (old) => next)`. A derived computation is not allowed to write (OV003): it describes a value, it does not cause effects.
+
+### Watching one part of a value
+
+`ref.watch(def)` reruns when the value changes by `==`. To rerun only when one part changes (an id, a locale), watch a selection:
+
+```dart
+final sessions = asyncDerived((ref) async {
+  // Reloads when the account changes, not on every profile refresh.
+  final owner = ref.watch(me.select((m) => m?.id));
+  return ref.read(sessionsApi).sessions(owner, cancel: ref.cancelSignal);
+}, name: 'sessions');
+```
+
+The selector is written inline; the selected value is what is compared, by `==` or by the `equals:` you pass. No extra definition to declare, and a selection nobody watches is released.
 
 ## 3. A change travels through a graph, once
 
@@ -895,6 +915,24 @@ final dashboard = asyncDerived((ref) async {
 ```
 
 `dashboard` reloads when either source reloads, keeps its previous data while it does, and fails with a `ParallelWaitError` that carries each failure if a source fails.
+
+## 6. Values that arrive as a stream
+
+Connectivity, push messages, an auth state stream, server-sent events: `stream` turns a `Stream` into an async value. It is loading until the first event, then each event is `AsyncData`; an error event keeps the last data.
+
+```dart
+final connectivity = stream(
+  (ref) => Connectivity().onConnectivityChanged,
+  name: 'connectivity',
+);
+
+final isOffline = derived(
+  (ref) => ref.watch(connectivity).valueOrNull?.contains(Link.none) ?? false,
+  name: 'isOffline',
+);
+```
+
+It is subscribed while something watches it. When the last watcher leaves, the subscription is cancelled and the last value stays; the next watcher subscribes again. What the function watched before returning the stream is a dependency: when it changes, the old subscription is cancelled and a new one starts. In tests, `overrideWithStream((ref) => controller.stream)` replaces it.
 
 ## Things to know
 
@@ -2791,7 +2829,7 @@ class CounterPage extends OrvoWidget {
 ```
 - Undo/redo: `history([title, body])` from `package:orvo/history.dart`; `ref.watch(h.canUndo)`, `ref.undo(h)`, `ref.redo(h)`. Do not hand-roll undo stacks.
 - A definition as a Flutter `Listenable` (GoRouter `refreshListenable`, `ValueListenableBuilder`): `ref.listenable(def)`. Do not write a `ChangeNotifier` wrapper.
-- Suggest `orvo_lint` (`plugins:\n  orvo_lint: ^1.0.0` in analysis_options.yaml): it flags `ref.watch` in event handlers, definitions created in `build`, and missing `ref.cancelSignal`.
+- Suggest `orvo_lint` (`plugins:\n  orvo_lint: ^1.1.0` in analysis_options.yaml): it flags `ref.watch` in event handlers, definitions created in `build`, a missing cancel signal (also Dio's `CancelToken` and http's `abortTrigger`), and `AsyncValue` switches that show a spinner on every refetch.
 
 
 ---

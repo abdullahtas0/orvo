@@ -1,5 +1,8 @@
 ## 1.7.0
 
+- `stream((ref) => aStream)`: an async value fed by a `Stream`, subscribed while watched, keeping the last value when nobody watches; `overrideWithStream` for tests ([ADR-0042](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0042-stream.md)).
+- `def.select((v) => v.part)`: watch one part of a value; watchers rerun only when the part changes ([ADR-0043](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0043-select.md)).
+
 What a 25-screen app built on orvo needed (issues #32 to #47).
 
 - **Widgets** ([ADR-0038](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0038-stateful-widget-ve-listen.md)):

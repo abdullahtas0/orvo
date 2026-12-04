@@ -159,7 +159,12 @@ final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>>
     bool sensitive, [
     this.queryOptions,
     this.paging,
+    this.streamSource,
   ]) : super._(name, null, sensitive);
+
+  /// The stream of a definition made with `stream` (ADR-0042), or null.
+  @internal
+  final Stream<T> Function(AsyncRef ref)? streamSource;
 
   /// The query behavior of a definition made with `query` (ADR-0023), or
   /// null for a plain `asyncDerived`.
@@ -178,6 +183,19 @@ final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>>
   /// Replaces the work in one container (tests, scopes).
   Override overrideWith(FutureOr<T> Function(AsyncRef ref) compute) =>
       Override._(this, (ref) => compute(ref as AsyncRef));
+
+  /// Replaces the stream of a definition made with `stream` in one
+  /// container (tests, scopes), for example with a `StreamController`'s.
+  Override overrideWithStream(Stream<T> Function(AsyncRef ref) subscribe) {
+    if (streamSource == null) {
+      throw ArgumentError.value(
+        this,
+        'this',
+        'overrideWithStream is for definitions made with stream()',
+      );
+    }
+    return Override._(this, (ref) => subscribe(ref as AsyncRef));
+  }
 
   /// The result of the current loading period as a [Future], to await
   /// this node from other asynchronous work or from a callback (ADR-0020):
@@ -427,6 +445,114 @@ ActionDef<A, T> action<A, T>(
   String? name,
   bool sensitive = false,
 }) => ActionDef<A, T>._(body, concurrency, name, sensitive);
+
+/// Watching one part of a value (ADR-0043).
+extension NodeDefSelect<T> on NodeDef<T> {
+  /// A derived value of [selector] applied to this definition's value: it
+  /// changes, and its watchers rerun, only when the selected part changes
+  /// by `==` (or [equals]).
+  ///
+  /// ```dart
+  /// final sessions = query((ref) async {
+  ///   // Reloads when the account changes, not on every profile refresh.
+  ///   final owner = ref.watch(me.select((m) => m?.id));
+  ///   return api.sessions(owner, cancel: ref.cancelSignal);
+  /// });
+  /// ```
+  ///
+  /// Write the selector inline: it is not compared, the selected value is.
+  /// A selection is keyed like a `family` member: nothing to declare, and
+  /// released when nothing watches it.
+  DerivedDef<R> select<R>(
+    R Function(T value) selector, {
+    Equality<R>? equals,
+  }) => _selections(_Selection<T, R>(this, selector, equals)) as DerivedDef<R>;
+}
+
+/// One `select` call's key: the source and the selector. Equal when the
+/// source is the same definition (or the same key of a family) and the
+/// selector is the same function.
+final class _Selection<T, R> {
+  _Selection(this.source, this.selector, this.equals)
+    : _selector = selector,
+      _equals = equals;
+
+  final NodeDef<T> source;
+  final R Function(T value) selector;
+  final Equality<R>? equals;
+
+  // The same functions as Object, to compare selections of other types
+  // (reading `selector` through `_Selection<Object?, Object?>` would check
+  // its type, and a function of `Me` is not one of `Object?`).
+  final Object _selector;
+  final Object? _equals;
+
+  DerivedDef<R> build() => DerivedDef<R>._(
+    (ref) => selector(ref.watch(source)),
+    source.name == null ? null : '${source.name}.select',
+    equals,
+    source.sensitive,
+  );
+
+  bool _sameSource(NodeDef<Object?> other) {
+    if (identical(source, other)) return true;
+    final a = source._member, b = other._member;
+    return a != null && a == b;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Selection &&
+      identical(other._selector, _selector) &&
+      identical(other._equals, _equals) &&
+      _sameSource(other.source);
+
+  @override
+  int get hashCode => Object.hash(source._member ?? source, _selector);
+}
+
+/// The definitions `select` makes, one per selection.
+final Family<_Selection<Object?, Object?>, DerivedDef<Object?>> _selections =
+    family((_Selection<Object?, Object?> s) => s.build(), name: 'select');
+
+/// Defines a value fed by a stream (ADR-0042): connectivity changes, a
+/// server-sent event stream, push messages, an auth state stream.
+///
+/// ```dart
+/// final connectivity = stream(
+///   (ref) => Connectivity().onConnectivityChanged,
+///   name: 'connectivity',
+/// );
+///
+/// // In a widget:
+/// final results = ref.watch(connectivity).valueOrNull;
+/// ```
+///
+/// - Watching it gives an [AsyncValue]: loading until the first event,
+///   then the latest event as [AsyncData]; an error event is an
+///   [AsyncError] that keeps the last data, and later events replace it.
+/// - It is subscribed while something watches it. When the last watcher
+///   leaves, the subscription is cancelled and the last value is kept; the
+///   next watcher subscribes again. A read that nobody watches subscribes
+///   until the end of the current event.
+/// - What [subscribe] watched before returning the stream is a dependency:
+///   when it changes, the old subscription is cancelled and [subscribe]
+///   runs again.
+/// - `.future` completes with the first event after (re)subscribing.
+/// - If the stream ends, the last value stays. A stream that ends without
+///   any event is an error.
+AsyncDerivedDef<T> stream<T>(
+  Stream<T> Function(AsyncRef ref) subscribe, {
+  String? name,
+  bool sensitive = false,
+}) => AsyncDerivedDef<T>._(
+  (ref) => throw StateError('stream definitions are subscribed, not run'),
+  name,
+  sensitive,
+  null,
+  null,
+  subscribe,
+);
 
 /// Defines an action without an argument (ADR-0037): sign out, clear,
 /// retry.

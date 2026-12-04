@@ -24,6 +24,14 @@ There is one way to read and depend on a value, `ref.watch`, and one way to read
 
 Writing is just as uniform: `ref.set(def.to(value))` and `ref.update(def, (old) => next)`. A derived computation is not allowed to write (OV003): it describes a value, it does not cause effects.
 
+### Watching one part of a value
+
+`ref.watch(def)` reruns when the value changes by `==`. To rerun only when one part changes (an id, a locale), watch a selection:
+
+{{guide_select}}
+
+The selector is written inline; the selected value is what is compared, by `==` or by the `equals:` you pass. No extra definition to declare, and a selection nobody watches is released.
+
 ## 3. A change travels through a graph, once
 
 Definitions that watch each other form a graph. Here is the smallest graph that breaks naive implementations:

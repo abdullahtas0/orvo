@@ -1,6 +1,6 @@
 name: orvo_lint
 description: Lint rules, quick fixes and assists for orvo, the Flutter state management package. An analysis server plugin.
-version: 1.1.0
+version: 1.2.0
 repository: https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_lint
 issue_tracker: https://github.com/abdullahtas0/orvo/issues
 topics: [lints, analyzer, flutter, state-management]
