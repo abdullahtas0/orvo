@@ -2718,6 +2718,67 @@ extension QueryInvalidation on Ref {
       container.refresh(def);
 }
 
+/// A ref that owns the listeners made through it (a widget's, ADR-0038).
+/// Internal.
+@internal
+abstract interface class ListenHost {
+  /// Listens to [def] for as long as this host decides.
+  void Function() listenFrom<T>(
+    NodeDef<T> def,
+    void Function(T? previous, T next) listener, {
+    required bool fireImmediately,
+  });
+}
+
+/// Listening from any ref (ADR-0038).
+extension RefListen on Ref {
+  /// Calls [listener] with the previous and new value whenever [def]
+  /// changes; with [fireImmediately], also now, with a null previous
+  /// value. Returns a function that stops listening.
+  ///
+  /// From a widget (`OrvoWidget`, `OrvoState`, `OrvoBuilder`) the listener
+  /// belongs to the widget and stops when it is disposed:
+  ///
+  /// - in `initState` or an event handler, it listens until then;
+  /// - in `build`, it listens while each build makes the same call, and
+  ///   always calls the latest callback:
+  ///
+  /// ```dart
+  /// Widget build(BuildContext context, Ref ref) {
+  ///   ref.listen(saveNote, (previous, next) {
+  ///     if (next case AsyncError(:final error)) showError(context, error);
+  ///   });
+  ///   return ...;
+  /// }
+  /// ```
+  ///
+  /// Elsewhere (a container, an action), call the returned function to
+  /// stop. Not inside a derived computation, which must not have effects.
+  void Function() listen<T>(
+    NodeDef<T> def,
+    void Function(T? previous, T next) listener, {
+    bool fireImmediately = false,
+  }) {
+    final self = this;
+    if (self is ListenHost) {
+      return (self as ListenHost).listenFrom(
+        def,
+        listener,
+        fireImmediately: fireImmediately,
+      );
+    }
+    final computing = container.graph.computingDerivedLabel;
+    if (computing != null) {
+      throw StateError(
+        'ref.listen was called while "$computing" was computing. Derived '
+        'computations must not have side effects; listen from a widget, '
+        'an action, or the container.',
+      );
+    }
+    return container.listen(def, listener, fireImmediately: fireImmediately);
+  }
+}
+
 /// Resetting, attempting and triggering actions (ADR-0037).
 extension ActionControls on Ref {
   /// Puts [action]'s state back to [AsyncIdle], for example when a screen
