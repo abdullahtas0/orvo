@@ -4,6 +4,8 @@
 /// Flutter apps import `package:orvo/orvo.dart`, which includes it.
 library;
 
+export 'src/api/action_result.dart'
+    show ActionDone, ActionFailed, ActionResult, ActionSkipped;
 export 'src/api/async_value.dart'
     show
         AsyncData,
@@ -12,7 +14,8 @@ export 'src/api/async_value.dart'
         AsyncLoading,
         AsyncValue,
         CancelSignal;
-export 'src/api/container.dart' show OrvoContainer, Ref;
+export 'src/api/container.dart'
+    show ActionControls, OrvoContainer, QueryInvalidation, Ref;
 export 'src/api/defs.dart'
     show
         ActionDef,
@@ -24,6 +27,7 @@ export 'src/api/defs.dart'
         Debounce,
         DerivedDef,
         Family,
+        Invalidatable,
         NodeDef,
         Override,
         StateDef,
@@ -33,7 +37,8 @@ export 'src/api/defs.dart'
         asyncDerived,
         derived,
         family,
-        state;
+        state,
+        task;
 export 'src/core/errors.dart'
     show
         ActionCancelReason,

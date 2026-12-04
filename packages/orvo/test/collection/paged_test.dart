@@ -177,7 +177,7 @@ void main() {
     backend.answer();
     await more;
     backend.total = 4;
-    container.refresh(list);
+    unawaited(container.refresh(list));
     final refreshing = container.read(list) as AsyncLoading<PagedList<String>>;
     expect(refreshing.previous!.value.items, hasLength(6));
     expect(refreshing.previous!.value.isLoadingMore, isFalse);
@@ -193,7 +193,7 @@ void main() {
     backend.answer();
     await settle();
     unawaited(container.loadMore(list));
-    container.refresh(list);
+    unawaited(container.refresh(list));
     expect(backend.cancelled, contains(3));
     final refreshing = container.read(list) as AsyncLoading<PagedList<String>>;
     expect(refreshing.previous!.value.isLoadingMore, isFalse);

@@ -100,11 +100,8 @@ class ProfileScreen extends OrvoWidget {
   Widget build(BuildContext context, Ref ref) {
     final value = ref.watch(profile);
     return RefreshIndicator(
-      onRefresh: () async {
-        ref.container.refresh(profile);
-        // Completes when the new load ends; earlier data stays on screen.
-        await ref.read(profile.future).then<void>((_) {}, onError: (_) {});
-      },
+      // Completes when the new load ends; earlier data stays on screen.
+      onRefresh: () => ref.refresh(profile),
       child: ListView(
         children: [
           if (value.valueOrNull case final p?) Text(p.name),

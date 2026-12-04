@@ -63,3 +63,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0034](0034-cok-hedefli-optimistic.md) | `ref.optimisticAll`: çok hedefli iyimser işlem | Kabul |
 | [0035](0035-neden-yeniden-cizildi-ve-performans.md) | "Neden yeniden çizildi?" ve performans görünümü | Kabul |
 | [0036](0036-listenable-ve-entegrasyonlar.md) | `ref.listenable` ve entegrasyon tarifleri | Kabul |
+| [0037](0037-action-ve-ref-ergonomisi.md) | Action ve ref ergonomisi: `reset`, `attempt`, `task`, `refresh`, tipli `invalidate` | Kabul |

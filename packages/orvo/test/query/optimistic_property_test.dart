@@ -114,7 +114,7 @@ void main() {
             );
           case 5:
             steps.add('refresh');
-            container.refresh(list);
+            unawaited(container.refresh(list));
           default:
             steps.add('wait');
         }

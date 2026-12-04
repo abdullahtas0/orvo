@@ -10,6 +10,7 @@ import '../core/graph.dart';
 import '../core/lifecycle.dart';
 import '../core/observer.dart';
 import '../core/scheduler.dart';
+import 'action_result.dart';
 import 'async_value.dart';
 import 'defs.dart';
 import 'persist.dart' show PersistStore;
@@ -627,7 +628,7 @@ final class OrvoContainer implements Ref {
 
   /// Makes [target] stale: a query (async definition), a key of a family,
   /// or a whole family (ADR-0023).
-  void _invalidate(Object target) {
+  void _invalidate(Invalidatable target) {
     switch (target) {
       case AsyncDerivedDef<Object?>():
         final def = _canonical(target) as AsyncDerivedDef<Object?>;
@@ -650,12 +651,6 @@ final class OrvoContainer implements Ref {
             _parent?._invalidate(target);
           }
         });
-      default:
-        throw ArgumentError.value(
-          target,
-          'target',
-          'invalidate takes an async definition (query) or a family',
-        );
     }
   }
 
@@ -1207,7 +1202,23 @@ final class OrvoContainer implements Ref {
   /// Runs [def]'s asynchronous work again, even though nothing it watched
   /// changed (for example pull to refresh). Earlier data is kept while it
   /// runs.
-  void refresh<T>(AsyncDerivedDef<T> def) => _runnerFor(def)!.refresh();
+  ///
+  /// Completes with the value once the load settles: [AsyncData], or
+  /// [AsyncError] if it failed. Never throws (ADR-0037), so it can be
+  /// passed to `RefreshIndicator.onRefresh` or left unawaited.
+  Future<AsyncValue<T>> refresh<T>(AsyncDerivedDef<T> def) {
+    if (_disposed) throw StateError('OrvoContainer used after dispose');
+    var existed = false;
+    for (OrvoContainer? c = this; c != null && !existed; c = c._parent) {
+      existed = c._asyncRunners.containsKey(c._canonical(def));
+    }
+    final runner = _runnerFor(def)! as _AsyncRunner<T>;
+    // A node created just now has started its first run already.
+    if (existed) runner.refresh();
+    AsyncValue<T> settled() => runner.current;
+    return read(def.future)
+        .then((_) => settled(), onError: (Object _) => settled());
+  }
 
   @override
   Future<T?> run<A, T>(ActionDef<A, T> action, A argument) {
@@ -1230,6 +1241,29 @@ final class OrvoContainer implements Ref {
     return runner
         .start(argument, this)
         .then((outcome) => outcome.unwrap(runner.name));
+  }
+
+  _ActionRunner<A, T> _actionRunnerOf<A, T>(ActionDef<A, T> action) {
+    if (_disposed) throw StateError('OrvoContainer used after dispose');
+    return _runnerOf(action);
+  }
+
+  Future<ActionResult<T>> _attempt<A, T>(ActionDef<A, T> action, A argument) {
+    if (_disposed) {
+      return Future.value(ActionSkipped<T>(ActionCancelReason.disposed));
+    }
+    return _runnerOf(action)
+        .start(argument, this)
+        .then(
+          (outcome) => switch (outcome) {
+            _Outcome(:final error?, :final stackTrace?) => ActionFailed<T>(
+              error,
+              stackTrace,
+            ),
+            _Outcome(:final cancelled?) => ActionSkipped<T>(cancelled),
+            _Outcome(:final value) => ActionDone<T>(value as T),
+          },
+        );
   }
 
   _ActionRunner<A, T> _runnerOf<A, T>(ActionDef<A, T> action) {
@@ -2129,6 +2163,10 @@ final class _AsyncRunner<T> {
   /// Optimistic changes waiting for their request, oldest first.
   final List<_Layer> _layers = [];
 
+  /// The value shown, also after this runner was disposed (released or
+  /// container disposed), when its node can no longer be read.
+  AsyncValue<T> get current => _disposed ? _layered(_server) : state.peek();
+
   void _show(AsyncValue<T> value) {
     _server = value;
     state.value = _layered(value);
@@ -2589,6 +2627,14 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
 
   bool _isCurrent(int generation) => !_disposed && generation == _generation;
 
+  /// Back to idle (ADR-0037, INV-57): runs in progress keep going, but
+  /// their results are no longer applied to the state.
+  void reset() {
+    if (_disposed) return;
+    _generation++;
+    state.value = AsyncIdle<T>();
+  }
+
   @override
   void dispose() {
     if (_disposed) return;
@@ -2647,12 +2693,61 @@ final class _ActionRefImpl implements ActionRef {
       container.runOrThrow(action, argument);
 }
 
-/// Invalidation for queries (ADR-0023); exported from `package:orvo/query.dart`.
+/// Invalidation and refresh of async definitions (ADR-0023, ADR-0037).
 extension QueryInvalidation on Ref {
   /// Makes [target] stale: an async definition (usually a `query`), one key
   /// of a family (`item(42)`), or a whole family (`item`). A watched query
   /// reloads at once; an unwatched one reloads when it is watched again.
-  void invalidate(Object target) => container._invalidate(target);
+  ///
+  /// Use it after a write that makes the data old (at the end of an
+  /// action). To reload now and wait for it (pull to refresh), use
+  /// [refresh].
+  void invalidate(Invalidatable target) => container._invalidate(target);
+
+  /// Runs [def] again now, watched or not, and completes with the value
+  /// once the load settles: [AsyncData], or [AsyncError] if it failed.
+  /// Never throws: the error is in the value.
+  ///
+  /// ```dart
+  /// RefreshIndicator(
+  ///   onRefresh: () => ref.refresh(catalog),
+  ///   child: list,
+  /// )
+  /// ```
+  Future<AsyncValue<T>> refresh<T>(AsyncDerivedDef<T> def) =>
+      container.refresh(def);
+}
+
+/// Resetting, attempting and triggering actions (ADR-0037).
+extension ActionControls on Ref {
+  /// Puts [action]'s state back to [AsyncIdle], for example when a screen
+  /// that shows its outcome opens again. Runs in progress are not
+  /// cancelled: their callers still get the result, but it is no longer
+  /// applied to the state (INV-57).
+  void reset<A, T>(ActionDef<A, T> action) =>
+      container._actionRunnerOf(action).reset();
+
+  /// Runs [action] with [argument] and tells how the call ended:
+  /// [ActionDone], [ActionFailed] or [ActionSkipped] (dropped, superseded,
+  /// debounced, disposed). Never throws.
+  ///
+  /// ```dart
+  /// switch (await ref.attempt(save, note)) {
+  ///   case ActionDone(): showSnack('Saved');
+  ///   case ActionFailed(:final error): showSnack('$error');
+  ///   case ActionSkipped(): break;
+  /// }
+  /// ```
+  Future<ActionResult<T>> attempt<A, T>(ActionDef<A, T> action, A argument) =>
+      container._attempt(action, argument);
+
+  /// Runs an action without an argument, made with `task`: like
+  /// `run(action, null)`.
+  Future<T?> trigger<T>(ActionDef<Null, T> action) => run(action, null);
+
+  /// Like [trigger], but like [Ref.runOrThrow].
+  Future<T> triggerOrThrow<T>(ActionDef<Null, T> action) =>
+      runOrThrow(action, null);
 }
 
 /// Loads the next page of a `paged` definition in [container] (ADR-0026).
