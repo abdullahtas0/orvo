@@ -44,5 +44,11 @@ jobs:
             echo "orvo $version is already on pub.dev (published by hand); nothing to do."
             exit 0
           fi
+          # The workspace marker means nothing outside this repository: the
+          # published pubspec goes without it (issue #32). The package then
+          # resolves on its own, as it will for users.
+          sed -i '/^resolution: workspace$/d' pubspec.yaml
+          ! grep -q '^resolution:' pubspec.yaml
+          flutter pub get
           dart pub publish --dry-run
           dart pub publish --force
