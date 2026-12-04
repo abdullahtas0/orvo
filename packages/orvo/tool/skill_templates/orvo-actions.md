@@ -19,7 +19,11 @@ description: >-
   - `Concurrency.debounce(duration)`: run only after calls stop for `duration` (typing).
 - Pass `ref.cancelSignal` to I/O so a restarted or disposed run stops its request. Use `ref.cancelSignal.onCancel(...)` to abort immediately, `isCancelled` to check after an `await`.
 - `ref.watch(actionDef)` gives the latest run as an `AsyncValue`; use `.isLoading` to disable a button while saving.
-- `ref.run` never throws, so it is safe in `onPressed` without `await`. It returns the result, or `null` when the run failed (the error is in the action's state) or did not run (dropped, superseded, debounced, disposed). Use `ref.runOrThrow` when you need to know: it rethrows the error, or throws `ActionCancelled` (OV008) with a `reason`.
+- `ref.run` never throws, so it is safe in `onPressed` without `await`. It returns the result, or `null` when the run failed (the error is in the action's state) or did not run (dropped, superseded, debounced, disposed). When you need the outcome, use `ref.attempt(action, arg)` and switch on `ActionDone` / `ActionFailed` / `ActionSkipped` (a dropped double tap is skipped, not failed). `ref.runOrThrow` gives the same outcome as an exception (`ActionCancelled`, OV008, when it did not run).
+- An action without an argument: `task((ref) async {...})`, run with `ref.trigger(def)`. Do not write `action<Object?, void>((ref, _) ...)`.
+- An action's state is shared and outlives the screen: call `ref.reset(action)` when a screen that shows its outcome opens.
+- Helpers called from actions take an `ActionRef` (not `Ref`) so they can pass `ref.cancelSignal` on.
+- An action needs no `BuildContext`. A UI step in the middle (3-D Secure, a dialog) is a callback in the argument; reactions to the outcome use `ref.listen` in the widget.
 - An action may read and write any state with `ref.read`, `ref.set` and `ref.update`, and run other actions.
 - Never run an action inside a `derived` computation: it throws `ActionDuringComputeError` (OV009).
 

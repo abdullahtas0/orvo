@@ -1419,6 +1419,24 @@ final class OrvoContainer implements Ref {
   /// computed; null otherwise.
   List<void Function()>? _initDisposers;
 
+  /// Root only: the graph's [Graph.beforeRecompute] hook, for every
+  /// container in this scope tree.
+  void _beforeRecompute(DerivedNode<Object?> node) {
+    final info = node.owner;
+    final owner = info is _ScopedInfo ? info.container : _ownerOfNode(node);
+    owner?._runNodeDisposers(node);
+  }
+
+  /// The container in this scope tree whose callbacks [node] has.
+  OrvoContainer? _ownerOfNode(Node<Object?> node) {
+    if (_nodeDisposers?.containsKey(node) ?? false) return this;
+    for (final child in _children) {
+      final found = child._ownerOfNode(node);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
   /// Runs and forgets [node]'s `ref.onDispose` callbacks: before it
   /// computes again, and when it is released or disposed.
   void _runNodeDisposers(Node<Object?> node) {
@@ -1444,6 +1462,9 @@ final class OrvoContainer implements Ref {
     final active = graph.activeComputation;
     if (active is DerivedNode<Object?>) {
       ((_nodeDisposers ??= Map.identity())[active] ??= []).add(callback);
+      // Before it computes again, the previous computation's callbacks run.
+      // The graph is shared with scopes: each node's owner runs its own.
+      graph.beforeRecompute ??= _root._beforeRecompute;
       return;
     }
     _disposers.add(callback);
@@ -2609,13 +2630,8 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
     final compute = override != null
         ? (Ref ref) => (container._overrides[def] ?? override).create!(ref) as X
         : def.compute;
-    late final Node<X> node;
-    return node = _graph.derived<X>(
-      () {
-        // ref.onDispose of the previous computation (ADR-0039).
-        if (container._nodeDisposers != null) container._runNodeDisposers(node);
-        return compute(container);
-      },
+    return _graph.derived<X>(
+      () => compute(container),
       equals: def.equals,
       label: def.name,
       sensitive: def.sensitive,

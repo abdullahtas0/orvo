@@ -20,8 +20,11 @@ List<Edit> addCancelSignal(
   ArgumentList arguments,
   String parameter,
   String ref,
-) {
-  final argument = '$parameter: $ref.cancelSignal';
+) => addArgument(arguments, parameter, '$ref.cancelSignal');
+
+/// Adds `parameter: value` to [arguments].
+List<Edit> addArgument(ArgumentList arguments, String parameter, String value) {
+  final argument = '$parameter: $value';
   final close = arguments.rightParenthesis;
   if (arguments.arguments.isEmpty) {
     return [(offset: close.offset, length: 0, text: argument)];

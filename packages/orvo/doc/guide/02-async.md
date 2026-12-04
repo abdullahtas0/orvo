@@ -65,7 +65,46 @@ class ProfileScreen extends OrvoWidget {
 
 To wait for a load you did not start, read `def.future`. `def.future` is the result of the current **loading period**: it completes with the first data or error after loading started, even if runs in between were superseded, so nobody awaiting it is ever left hanging ([INV-32](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
-## 4. Async values build on async values
+## 4. Reloading without a spinner
+
+A reload (a refresh, a refetch when the app comes back, a new dependency) is `AsyncLoading` with the previous data. A `switch` that only shows the list for `AsyncData` flashes a spinner on every reload. Match "has a value" first instead:
+
+```dart
+class Bookings extends OrvoWidget {
+  const Bookings({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => switch (ref.watch(bookings)) {
+    // Data, and a reload (or an error) that kept data: no spinner when the
+    // app comes back and the list refetches.
+    AsyncValue(hasValue: true, :final requireValue) => BookingList(
+      requireValue,
+    ),
+    AsyncError(:final error) => Text('Error: $error'),
+    _ => const CircularProgressIndicator(),
+  };
+}
+```
+
+`requireValue` is the data whenever `hasValue` is true, also when `T` is nullable and the data was `null` (where `valueOrNull?` would not match).
+
+`AsyncLoading.refetch` tells a reload of the same inputs from a load for new ones. Same filter, refreshing: keep the old grid. A new filter: the old photos belong to the previous one.
+
+```dart
+Widget gallery(AsyncValue<List<String>> photos) => switch (photos) {
+  // Same filter, reloading: keep the grid.
+  AsyncLoading(refetch: true, :final previous?) => Text(
+    '${previous.value.length} photos',
+  ),
+  // A new filter: the old photos belong to another one.
+  AsyncLoading() => const CircularProgressIndicator(),
+  AsyncData(:final value) => Text('${value.length} photos'),
+  AsyncError(:final error) => Text('$error'),
+  AsyncIdle() => const SizedBox(),
+};
+```
+
+## 5. Async values build on async values
 
 Watch another async value's `future` and await it. Several at once? A record's `.wait` keeps the types and collects every error:
 

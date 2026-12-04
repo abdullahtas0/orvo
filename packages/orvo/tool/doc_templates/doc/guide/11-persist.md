@@ -16,7 +16,17 @@ orvo depends on no storage package. Implement `PersistStore` over the one you us
 
 A store that answers `read` synchronously (like `SharedPreferencesWithCache`, or hive) restores values before anything reads them, so the first frame already shows the saved theme. An asynchronous store (secure storage) restores them a moment later: the state starts from its initial value, and the saved value replaces it when it arrives, unless the user changed it in the meantime.
 
+To have saved values in the first frame over an asynchronous store, read them before `runApp` with `PreloadedPersistStore`. The theme, the language and an app lock are then right from the start:
+
+{{guide_preload}}
+
 Without a store, the first persisted state read throws OV011: storing in memory silently would lose data in production.
+
+### Going back to "not set"
+
+A value that can go back to absent, such as a nullable id, would need a codec that writes `null` as some marker. With `deleteWhenInitial`, writing the initial value removes the key instead, from a store that implements `DeletablePersistStore` (`MemoryPersistStore` and `PreloadedPersistStore` do):
+
+{{guide_delete_when_initial}}
 
 ## The codec
 

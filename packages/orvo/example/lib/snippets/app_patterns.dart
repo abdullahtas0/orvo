@@ -1,0 +1,358 @@
+// Snippets used in doc/guide/ and docs/migration.md for patterns of a whole
+// app: stateful screens, listening, start-up work, releasing resources,
+// actions without an argument, attempt and reset (see counter.dart).
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:orvo/orvo.dart';
+import 'package:orvo/persist.dart';
+
+// Stand-ins for an app's API.
+class Session {
+  const Session(this.userId);
+  final String userId;
+}
+
+class AuthApi {
+  Future<Session> signIn(String email, {required CancelSignal cancel}) async =>
+      Session(email);
+  Future<void> signOut({required CancelSignal cancel}) async {}
+  Future<void> cancelBooking(String id, {required CancelSignal cancel}) async {}
+}
+
+final authApi = state((ref) => AuthApi(), name: 'authApi');
+final session = state<Session?>((ref) => null, name: 'session');
+
+final signIn = action(
+  (ref, String email) async {
+    final s = await ref.read(authApi).signIn(email, cancel: ref.cancelSignal);
+    ref.set(session.to(s));
+  },
+  concurrency: Concurrency.drop,
+  name: 'signIn',
+);
+
+// #region guide_task
+final signOut = task((ref) async {
+  await ref.read(authApi).signOut(cancel: ref.cancelSignal);
+  ref.set(session.to(null));
+}, name: 'signOut');
+
+class SignOutButton extends OrvoWidget {
+  const SignOutButton({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => TextButton(
+    onPressed: () => ref.trigger(signOut),
+    child: const Text('Sign out'),
+  );
+}
+// #endregion guide_task
+
+final cancelBooking = action(
+  (ref, String id) =>
+      ref.read(authApi).cancelBooking(id, cancel: ref.cancelSignal),
+  concurrency: Concurrency.drop,
+  name: 'cancelBooking',
+);
+
+// #region guide_attempt
+Future<void> onCancelPressed(BuildContext context, Ref ref, String id) async {
+  final messenger = ScaffoldMessenger.of(context);
+  switch (await ref.attempt(cancelBooking, id)) {
+    case ActionDone():
+      messenger.showSnackBar(const SnackBar(content: Text('Cancelled')));
+    case ActionFailed(:final error):
+      messenger.showSnackBar(SnackBar(content: Text('Failed: $error')));
+    case ActionSkipped():
+      break; // a dropped double tap: nothing to say
+  }
+}
+// #endregion guide_attempt
+
+// #region guide_reset
+class BookingScreen extends OrvoStatefulWidget {
+  const BookingScreen({required this.id, super.key});
+
+  final String id;
+
+  @override
+  OrvoState<BookingScreen> createState() => _BookingScreenState();
+}
+
+class _BookingScreenState extends OrvoState<BookingScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // The outcome shown is this visit's, not the last booking's.
+    ref.reset(cancelBooking);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cancel = ref.watch(cancelBooking);
+    return Column(
+      children: [
+        if (cancel is AsyncData) const Text('Cancelled'),
+        ElevatedButton(
+          onPressed: cancel.isLoading
+              ? null
+              : () => ref.run(cancelBooking, widget.id),
+          child: const Text('Cancel booking'),
+        ),
+      ],
+    );
+  }
+}
+// #endregion guide_reset
+
+// #region guide_action_ref
+/// A helper used by several actions: typed ActionRef, so it can pass the
+/// run's cancel signal on.
+Future<Session> refreshSession(ActionRef ref) =>
+    ref.read(authApi).signIn('again', cancel: ref.cancelSignal);
+// #endregion guide_action_ref
+
+// #region guide_stateful
+class SignInScreen extends OrvoStatefulWidget {
+  const SignInScreen({super.key});
+
+  @override
+  OrvoState<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends OrvoState<SignInScreen> {
+  final email = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // Stops by itself when the screen is disposed.
+    ref.listen(session, (previous, next) {
+      if (previous == null && next != null) Navigator.of(context).pop();
+    });
+  }
+
+  @override
+  void dispose() {
+    email.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = ref.watch(signIn).isLoading;
+    return Column(
+      children: [
+        TextField(controller: email, enabled: !busy),
+        ElevatedButton(
+          onPressed: busy ? null : () => ref.run(signIn, email.text),
+          child: const Text('Sign in'),
+        ),
+      ],
+    );
+  }
+}
+// #endregion guide_stateful
+
+// #region guide_listen_build
+class SignInErrors extends OrvoWidget {
+  const SignInErrors({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    // One subscription while the widget keeps making this call; the
+    // latest callback runs.
+    ref.listen(signIn, (previous, next) {
+      if (next case AsyncError(:final error)) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
+      }
+    });
+    return child;
+  }
+}
+// #endregion guide_listen_build
+
+class PushService {
+  PushService(this.auth);
+  final AuthApi auth;
+  final StreamController<String> messages = StreamController.broadcast();
+  void dispose() => unawaited(messages.close());
+}
+
+// #region guide_on_dispose
+final pushService = derived((ref) {
+  final service = PushService(ref.watch(authApi));
+  // Before the next computation, and when the container goes.
+  ref.onDispose(service.dispose);
+  return service;
+}, name: 'pushService');
+// #endregion guide_on_dispose
+
+final restoreSession = task((ref) async {
+  // Read a saved token, refresh it, ...
+}, name: 'restoreSession');
+
+class App extends StatelessWidget {
+  const App({super.key});
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+
+// #region guide_on_create
+void main() {
+  runApp(
+    OrvoScope(
+      name: 'app',
+      onCreate: (container) => container.trigger(restoreSession),
+      child: const App(),
+    ),
+  );
+}
+// #endregion guide_on_create
+
+class Booking {
+  const Booking(this.id);
+  final String id;
+}
+
+final bookings = state<AsyncValue<List<Booking>>>(
+  (ref) => const AsyncLoading(),
+  name: 'bookings',
+);
+
+class BookingList extends StatelessWidget {
+  const BookingList(this.items, {super.key});
+  final List<Booking> items;
+
+  @override
+  Widget build(BuildContext context) => Text('${items.length}');
+}
+
+// #region guide_has_value
+class Bookings extends OrvoWidget {
+  const Bookings({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => switch (ref.watch(bookings)) {
+    // Data, and a reload (or an error) that kept data: no spinner when the
+    // app comes back and the list refetches.
+    AsyncValue(hasValue: true, :final requireValue) => BookingList(
+      requireValue,
+    ),
+    AsyncError(:final error) => Text('Error: $error'),
+    _ => const CircularProgressIndicator(),
+  };
+}
+// #endregion guide_has_value
+
+// #region guide_refetch
+Widget gallery(AsyncValue<List<String>> photos) => switch (photos) {
+  // Same filter, reloading: keep the grid.
+  AsyncLoading(refetch: true, :final previous?) => Text(
+    '${previous.value.length} photos',
+  ),
+  // A new filter: the old photos belong to another one.
+  AsyncLoading() => const CircularProgressIndicator(),
+  AsyncData(:final value) => Text('${value.length} photos'),
+  AsyncError(:final error) => Text('$error'),
+  AsyncIdle() => const SizedBox(),
+};
+// #endregion guide_refetch
+
+class Dio {
+  Dio(this.onUnauthorized);
+  final Future<void> Function() onUnauthorized;
+}
+
+// #region guide_typed_cycle
+// dio's interceptor runs an action that reads dio again: Dart cannot infer
+// a type through the cycle (top_level_cycle). Write the type.
+final DerivedDef<Dio> dio = derived(
+  (ref) => Dio(() => ref.container.trigger(expireSession)),
+  name: 'dio',
+);
+
+final expireSession = task((ref) async {
+  ref.read(dio); // for example to clear its cache
+  ref.set(session.to(null));
+}, name: 'expireSession');
+// #endregion guide_typed_cycle
+
+class SecureStore implements PersistStore {
+  final Map<String, String> _values = {};
+
+  @override
+  Future<String?> read(String key) async => _values[key];
+
+  @override
+  Future<void> write(String key, String value) async => _values[key] = value;
+}
+
+final locale = persisted<String>(
+  (ref) => 'en',
+  key: 'locale',
+  codec: PersistCodec(encode: (v) => v, decode: (s) => s),
+);
+final appLocked = persisted<bool>(
+  (ref) => true,
+  key: 'appLocked',
+  codec: PersistCodec(encode: (v) => '$v', decode: (s) => s == 'true'),
+);
+
+// #region guide_preload
+Future<void> startApp() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Read once, before the first frame: secure storage answers later.
+  final store = await PreloadedPersistStore.load(
+    SecureStore(),
+    states: [locale, appLocked],
+  );
+  runApp(
+    OrvoScope(
+      overrides: [persistStore.overrideWithValue(store)],
+      child: const App(),
+    ),
+  );
+}
+// #endregion guide_preload
+
+// #region guide_delete_when_initial
+final pendingCheckId = persisted<String?>(
+  (ref) => null,
+  key: 'check.id',
+  codec: PersistCodec(encode: (v) => v!, decode: (s) => s),
+  // Back to null removes the key, from a store that can delete.
+  deleteWhenInitial: true,
+);
+// #endregion guide_delete_when_initial
+
+class PaymentsApi {
+  Future<Uri?> start(int cents, {required CancelSignal cancel}) async => null;
+  Future<bool> finish({required CancelSignal cancel}) async => true;
+}
+
+final paymentsApi = state((ref) => PaymentsApi(), name: 'paymentsApi');
+
+Future<bool> showSecureView(BuildContext context, Uri uri) async => true;
+
+// #region guide_action_ui
+typedef Payment = ({int cents, Future<bool> Function(Uri) confirm});
+
+final payWithCheck = action((ref, Payment p) async {
+  final api = ref.read(paymentsApi);
+  final challenge = await api.start(p.cents, cancel: ref.cancelSignal);
+  // The widget supplies the UI step; the action stays free of BuildContext.
+  if (challenge != null && !await p.confirm(challenge)) return false;
+  return api.finish(cancel: ref.cancelSignal);
+}, concurrency: Concurrency.drop);
+
+void onPayPressed(BuildContext context, Ref ref) => ref.run(payWithCheck, (
+  cents: 4990,
+  confirm: (Uri uri) => showSecureView(context, uri),
+));
+// #endregion guide_action_ui

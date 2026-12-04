@@ -132,7 +132,7 @@ The policy is part of the definition, not of every call site:
 | `Concurrency.queue` | waits its turn |
 | `Concurrency.debounce(d)` | replaces the first, until calls pause for `d` |
 
-`ref.run` never throws, so it is safe in `onPressed`; the error is in the action's state. `ref.runOrThrow` gives you the error when you want it.
+`ref.run` never throws, so it is safe in `onPressed`; the error is in the action's state. `ref.attempt` tells done, failed and skipped (a dropped double tap) apart when you want the outcome. `task` defines an action without an argument (`ref.trigger(signOut)`), and `ref.reset` clears an outcome when a screen opens again.
 
 ### The app's own weather
 
@@ -223,7 +223,7 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 
 1. [Thinking in orvo](doc/guide/01-thinking-in-orvo.md): definitions, containers, the one reading rule
 2. [Async data](doc/guide/02-async.md): cancellation, `.future`, refresh, combining sources
-3. [Actions](doc/guide/03-actions.md): the five policies and when to use each
+3. [Actions](doc/guide/03-actions.md): the five policies, `attempt`, actions without an argument, `reset`
 4. [Data per key](doc/guide/04-keyed-data.md): `family` and when keys are released
 5. [The app lifecycle](doc/guide/05-lifecycle.md): saving on time, on every platform
 6. [Testing](doc/guide/06-testing.md)
@@ -234,16 +234,17 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 11. [Saved state with `persisted`](doc/guide/11-persist.md): stores, codecs, versions and migrations, failures, and `restorable` after the OS killed the app
 12. [Scopes](doc/guide/12-scopes.md): a value per list row, a preview with fake data, what a scope shares and what it computes
 13. [Undo and redo with `history`](doc/guide/13-history.md)
+14. [Widgets](doc/guide/14-widgets.md): stateful screens, `ref.listen`, start-up work, releasing resources, naming
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time.
 
 ## Lints and quick fixes
 
-[`orvo_lint`](https://pub.dev/packages/orvo_lint) warns while you type about the mistakes that compile but do not work: `ref.watch` in an `onPressed` (it only reads there), a definition created in `build` (a new one on every build), and a request inside a query or an action that is not given `ref.cancelSignal`. Alt+Enter fixes the first and the last, and converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`. Add it to `analysis_options.yaml`:
+[`orvo_lint`](https://pub.dev/packages/orvo_lint) warns while you type about the mistakes that compile but do not work: `ref.watch` in an `onPressed` (it only reads there), a definition created in `build` (a new one on every build), a request inside a query or an action that is not given the ref's cancel signal (orvo's `CancelSignal`, Dio's `CancelToken`, http's `abortTrigger`), and a `switch` that shows a spinner on every background refetch. Alt+Enter fixes the first and the cancel signal, and converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`. Add it to `analysis_options.yaml`:
 
 ```yaml
 plugins:
-  orvo_lint: ^1.0.0
+  orvo_lint: ^1.1.0
 ```
 
 ## With an AI coding agent
@@ -258,7 +259,7 @@ For example: *"Read https://raw.githubusercontent.com/abdullahtas0/orvo/main/llm
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): `orvo_lint` with quick fixes. Each addition is optional and comes with its own design record.
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`; 1.6 adds `orvo_lint`; 1.7 adds `OrvoStatefulWidget`, `ref.listen` in widgets, `ref.onDispose`, `attempt`, `task` and `reset` for actions, `ref.refresh`, and preloaded persistence. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): a `stream` source and `select`. Each addition is optional and comes with its own design record.
 
 ## Contributing
 

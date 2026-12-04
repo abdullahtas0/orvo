@@ -454,7 +454,7 @@ The policy is part of the definition, not of every call site:
 | `Concurrency.queue` | waits its turn |
 | `Concurrency.debounce(d)` | replaces the first, until calls pause for `d` |
 
-`ref.run` never throws, so it is safe in `onPressed`; the error is in the action's state. `ref.runOrThrow` gives you the error when you want it.
+`ref.run` never throws, so it is safe in `onPressed`; the error is in the action's state. `ref.attempt` tells done, failed and skipped (a dropped double tap) apart when you want the outcome. `task` defines an action without an argument (`ref.trigger(signOut)`), and `ref.reset` clears an outcome when a screen opens again.
 
 ### The app's own weather
 
@@ -594,7 +594,7 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 
 1. [Thinking in orvo](doc/guide/01-thinking-in-orvo.md): definitions, containers, the one reading rule
 2. [Async data](doc/guide/02-async.md): cancellation, `.future`, refresh, combining sources
-3. [Actions](doc/guide/03-actions.md): the five policies and when to use each
+3. [Actions](doc/guide/03-actions.md): the five policies, `attempt`, actions without an argument, `reset`
 4. [Data per key](doc/guide/04-keyed-data.md): `family` and when keys are released
 5. [The app lifecycle](doc/guide/05-lifecycle.md): saving on time, on every platform
 6. [Testing](doc/guide/06-testing.md)
@@ -605,16 +605,17 @@ Every error orvo throws has a stable code, `OV001` to `OV010`, and a page that e
 11. [Saved state with `persisted`](doc/guide/11-persist.md): stores, codecs, versions and migrations, failures, and `restorable` after the OS killed the app
 12. [Scopes](doc/guide/12-scopes.md): a value per list row, a preview with fake data, what a scope shares and what it computes
 13. [Undo and redo with `history`](doc/guide/13-history.md)
+14. [Widgets](doc/guide/14-widgets.md): stateful screens, `ref.listen`, start-up work, releasing resources, naming
 
 Coming from provider, riverpod or bloc? The [migration guide](https://github.com/abdullahtas0/orvo/blob/main/docs/migration.md) maps every concept. orvo works next to them, so you can move one screen at a time.
 
 ## Lints and quick fixes
 
-[`orvo_lint`](https://pub.dev/packages/orvo_lint) warns while you type about the mistakes that compile but do not work: `ref.watch` in an `onPressed` (it only reads there), a definition created in `build` (a new one on every build), and a request inside a query or an action that is not given `ref.cancelSignal`. Alt+Enter fixes the first and the last, and converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`. Add it to `analysis_options.yaml`:
+[`orvo_lint`](https://pub.dev/packages/orvo_lint) warns while you type about the mistakes that compile but do not work: `ref.watch` in an `onPressed` (it only reads there), a definition created in `build` (a new one on every build), a request inside a query or an action that is not given the ref's cancel signal (orvo's `CancelSignal`, Dio's `CancelToken`, http's `abortTrigger`), and a `switch` that shows a spinner on every background refetch. Alt+Enter fixes the first and the cancel signal, and converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`. Add it to `analysis_options.yaml`:
 
 ```yaml
 plugins:
-  orvo_lint: ^1.0.0
+  orvo_lint: ^1.1.0
 ```
 
 ## With an AI coding agent
@@ -629,7 +630,7 @@ For example: *"Read https://raw.githubusercontent.com/abdullahtas0/orvo/main/llm
 
 ## What 1.x is, and is not
 
-1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): `orvo_lint` with quick fixes. Each addition is optional and comes with its own design record.
+1.0 is the core, with a public API that only grows from here ([what is frozen](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0022-1.0-api-dondurma.md)). 1.1 adds `query`; 1.2 adds `paged`, `optimistic` and `persisted`; 1.3 adds `restorable` and `offlineQueue`; 1.4 adds scopes that override definitions for a subtree; 1.5 adds time travel, a query inspector and a performance view in DevTools, `history` for undo and redo, `optimisticAll`, and `ref.listenable`; 1.6 adds `orvo_lint`; 1.7 adds `OrvoStatefulWidget`, `ref.listen` in widgets, `ref.onDispose`, `attempt`, `task` and `reset` for actions, `ref.refresh`, and preloaded persistence. Next on the [roadmap](https://github.com/abdullahtas0/orvo/blob/main/docs/ROADMAP.md): a `stream` source and `select`. Each addition is optional and comes with its own design record.
 
 ## Contributing
 
@@ -657,15 +658,19 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **riverpod:** `Provider((ref) => ...)` | `derived((ref) => ...)` |
 | **riverpod:** `FutureProvider` / `AsyncNotifier` build | `asyncDerived((ref) async => ...)`, same `AsyncValue` idea (`AsyncData`, `AsyncLoading`, `AsyncError`, plus `AsyncIdle`) |
 | **riverpod:** `.family` (`FutureProvider.family`, ...) | `family((K key) => definition)`; call it with the key: `ref.watch(story(id))` |
-| **riverpod:** `autoDispose` | automatic for keyed definitions: released when nothing watches them; global definitions live with the scope |
+| **riverpod:** `autoDispose` | automatic: keyed definitions are released when nothing watches them, and every `query` after its `cacheTime` (5 minutes by default); `query(keepAlive: true)` keeps one for the app's life |
 | **riverpod:** `ref.watch(provider.future)` | `await ref.watch(def.future)` |
-| **riverpod:** `ref.invalidate` / `ref.refresh` on a future | `container.refresh(asyncDef)` (keeps the previous data while loading) |
+| **riverpod:** `ref.refresh(provider.future)` | `ref.refresh(asyncDef)`: reloads now, keeps the previous data while loading, and completes with the new value; never throws |
+| **riverpod:** `ref.invalidate(provider)` | `ref.invalidate(asyncDef)` for async definitions and families: stale now, reloaded when watched |
 | **riverpod:** `ConsumerWidget` / `Consumer` | `OrvoWidget` / `OrvoBuilder` |
+| **riverpod:** `ConsumerStatefulWidget` / `ConsumerState` | `OrvoStatefulWidget` / `OrvoState`; `ref` works from `initState` |
+| **riverpod:** `ref.listen` in a widget | `ref.listen` in `build`, or in `initState` of an `OrvoState`; it stops when the widget is disposed |
+| **riverpod:** `ref.onDispose` | `ref.onDispose` in `state`, `derived`, async work, actions and widgets |
 | **riverpod:** `ProviderContainer` in tests | `testContainer()` from `package:orvo/testing.dart` |
 | **riverpod:** `overrideWith` / `overrideWithValue` | the same names on orvo definitions |
 | **riverpod:** nested `ProviderScope(overrides:)` with `dependencies: [...]` | a nested `OrvoScope(overrides:)`; drop the `dependencies` lists: what reads an override is computed per scope automatically (ADR-0031) |
 | **provider:** a `Provider.value` per list item | a nested `OrvoScope` per item overriding a definition with `overrideWithValue(item)` |
-| **riverpod:** experimental mutations | `action(...)` with a concurrency policy |
+| **riverpod:** experimental mutations | `action(...)` with a concurrency policy; `ref.attempt` for the outcome, `ref.reset` to clear it |
 | **bloc:** `Cubit` state + methods | `state(...)` + actions |
 | **bloc:** `Bloc` events + `on<Event>` handlers | one action per event type |
 | **bloc:** `droppable()` / `restartable()` / `sequential()` (bloc_concurrency) | `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`; plus `Concurrency.debounce` |
@@ -678,7 +683,10 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 
 ## Things that work differently
 
-- **One reading rule.** `ref.watch` tracks during build, layout and paint, and only reads in event handlers. There is no separate `listen` in widgets; use `container.listen` or an action.
+- **One reading rule.** `ref.watch` tracks during build, layout and paint, and only reads in event handlers. To react to a change (navigate, show a snackbar), use `ref.listen` in the widget ([Widgets](../packages/orvo/doc/guide/14-widgets.md)).
+- **A reload keeps its data.** A refresh, a refetch when the app comes back, or a new dependency is `AsyncLoading` with the previous data. A `switch` that shows the list only for `AsyncData` shows a spinner on every background refetch: match `AsyncValue(hasValue: true, :final requireValue)` first ([Async data](../packages/orvo/doc/guide/02-async.md#4-reloading-without-a-spinner)).
+- **Actions keep their last outcome.** An action's state is shared and outlives the screen that ran it; call `ref.reset(action)` when a screen that shows it opens.
+- **Write the type in a cycle.** Definitions whose initializers refer to each other (a client whose interceptor runs an action that reads the client) need one explicit type, or Dart reports `top_level_cycle`.
 - **Lifecycle is built in.** Save state in a `LifecycleTransition.hidden` hook; it fires on every platform. Do not rely on `paused` or `detached` (they never arrive on desktop, nor on the web except when the last view of a multi-view app is removed).
 - **Equality.** Values change when `==` says so. Lists, maps and sets compare by identity, so write a new list to change one, or pass `equals:` to `state(...)`.
 - **No code generation** and no annotations.
@@ -833,7 +841,46 @@ class ProfileScreen extends OrvoWidget {
 
 To wait for a load you did not start, read `def.future`. `def.future` is the result of the current **loading period**: it completes with the first data or error after loading started, even if runs in between were superseded, so nobody awaiting it is ever left hanging ([INV-32](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
-## 4. Async values build on async values
+## 4. Reloading without a spinner
+
+A reload (a refresh, a refetch when the app comes back, a new dependency) is `AsyncLoading` with the previous data. A `switch` that only shows the list for `AsyncData` flashes a spinner on every reload. Match "has a value" first instead:
+
+```dart
+class Bookings extends OrvoWidget {
+  const Bookings({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => switch (ref.watch(bookings)) {
+    // Data, and a reload (or an error) that kept data: no spinner when the
+    // app comes back and the list refetches.
+    AsyncValue(hasValue: true, :final requireValue) => BookingList(
+      requireValue,
+    ),
+    AsyncError(:final error) => Text('Error: $error'),
+    _ => const CircularProgressIndicator(),
+  };
+}
+```
+
+`requireValue` is the data whenever `hasValue` is true, also when `T` is nullable and the data was `null` (where `valueOrNull?` would not match).
+
+`AsyncLoading.refetch` tells a reload of the same inputs from a load for new ones. Same filter, refreshing: keep the old grid. A new filter: the old photos belong to the previous one.
+
+```dart
+Widget gallery(AsyncValue<List<String>> photos) => switch (photos) {
+  // Same filter, reloading: keep the grid.
+  AsyncLoading(refetch: true, :final previous?) => Text(
+    '${previous.value.length} photos',
+  ),
+  // A new filter: the old photos belong to another one.
+  AsyncLoading() => const CircularProgressIndicator(),
+  AsyncData(:final value) => Text('${value.length} photos'),
+  AsyncError(:final error) => Text('$error'),
+  AsyncIdle() => const SizedBox(),
+};
+```
+
+## 5. Async values build on async values
 
 Watch another async value's `future` and await it. Several at once? A record's `.wait` keeps the types and collects every error:
 
@@ -925,7 +972,23 @@ bloc offers similar policies for events through bloc_concurrency, but not for Cu
 
 `ref.run(action, argument)` returns a `Future<T?>` and **never throws**: an error goes into the action's state, and a call that did not run (dropped, superseded, debounced, or the container is gone) completes with `null`. That makes it safe to call from `onPressed` without `await`.
 
-When the caller needs the outcome, `ref.runOrThrow` completes with the error, or with `ActionCancelled` and the reason it did not run:
+When the caller needs the outcome, `ref.attempt` tells the three cases apart and never throws: it ran and finished (`ActionDone`), it ran and failed (`ActionFailed`; the error is in the action's state too), or it did not run (`ActionSkipped`, with the reason). A dropped double tap is not a failure:
+
+```dart
+Future<void> onCancelPressed(BuildContext context, Ref ref, String id) async {
+  final messenger = ScaffoldMessenger.of(context);
+  switch (await ref.attempt(cancelBooking, id)) {
+    case ActionDone():
+      messenger.showSnackBar(const SnackBar(content: Text('Cancelled')));
+    case ActionFailed(:final error):
+      messenger.showSnackBar(SnackBar(content: Text('Failed: $error')));
+    case ActionSkipped():
+      break; // a dropped double tap: nothing to say
+  }
+}
+```
+
+`ref.runOrThrow` gives the same outcome as an exception: the error, or `ActionCancelled` with the reason it did not run:
 
 ```dart
 Future<void> checkout(BuildContext context, Ref ref) async {
@@ -942,11 +1005,108 @@ Future<void> checkout(BuildContext context, Ref ref) async {
 }
 ```
 
+## Actions without an argument
+
+Sign out, clear, retry: `task` defines an action whose body takes only `ref`, and `ref.trigger` runs it.
+
+```dart
+final signOut = task((ref) async {
+  await ref.read(authApi).signOut(cancel: ref.cancelSignal);
+  ref.set(session.to(null));
+}, name: 'signOut');
+
+class SignOutButton extends OrvoWidget {
+  const SignOutButton({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => TextButton(
+    onPressed: () => ref.trigger(signOut),
+    child: const Text('Sign out'),
+  );
+}
+```
+
+It is an ordinary action: watch it, override it, or run it with `ref.run(signOut, null)`.
+
+## Inside an action
+
+The body gets an `ActionRef`: a `Ref` with the run's `cancelSignal` and `isCurrent`. A helper shared by several actions should take an `ActionRef`, not a `Ref`, or it cannot pass the cancel signal on to its requests:
+
+```dart
+/// A helper used by several actions: typed ActionRef, so it can pass the
+/// run's cancel signal on.
+Future<Session> refreshSession(ActionRef ref) =>
+    ref.read(authApi).signIn('again', cancel: ref.cancelSignal);
+```
+
 ## Watching an action
 
 `ref.watch(action)` gives the latest call's `AsyncValue`: `AsyncIdle` before the first call, then loading, data or error. A button can disable itself while its action runs, as in the README's `SaveButton`.
 
+An action has one state per container, shared by everything that watches it, and it outlives the screen that ran it: cancel booking A, open booking B, and the action still shows A's success. `ref.reset(action)` puts it back to `AsyncIdle`, for example when the screen opens:
+
+```dart
+class BookingScreen extends OrvoStatefulWidget {
+  const BookingScreen({required this.id, super.key});
+
+  final String id;
+
+  @override
+  OrvoState<BookingScreen> createState() => _BookingScreenState();
+}
+
+class _BookingScreenState extends OrvoState<BookingScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // The outcome shown is this visit's, not the last booking's.
+    ref.reset(cancelBooking);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cancel = ref.watch(cancelBooking);
+    return Column(
+      children: [
+        if (cancel is AsyncData) const Text('Cancelled'),
+        ElevatedButton(
+          onPressed: cancel.isLoading
+              ? null
+              : () => ref.run(cancelBooking, widget.id),
+          child: const Text('Cancel booking'),
+        ),
+      ],
+    );
+  }
+}
+```
+
+A run in progress when you reset keeps going and its caller still gets the result, but the result no longer lands in the state. For a state per caller, keep the outcome in the widget: `await ref.attempt(...)`, then `setState`. To know whether any of several actions is busy, derive it: `derived((ref) => ref.watch(a).isLoading || ref.watch(b).isLoading)`.
+
 Actions are not allowed inside derived computations (OV009): computing a value must not cause effects.
+
+## UI in the middle of an action
+
+An action has no `BuildContext`, on purpose: it may run on after the screen is gone. When a step needs the UI (a 3-D Secure web view during a payment, a confirmation dialog), make that step part of the argument, as a callback the widget supplies:
+
+```dart
+typedef Payment = ({int cents, Future<bool> Function(Uri) confirm});
+
+final payWithCheck = action((ref, Payment p) async {
+  final api = ref.read(paymentsApi);
+  final challenge = await api.start(p.cents, cancel: ref.cancelSignal);
+  // The widget supplies the UI step; the action stays free of BuildContext.
+  if (challenge != null && !await p.confirm(challenge)) return false;
+  return api.finish(cancel: ref.cancelSignal);
+}, concurrency: Concurrency.drop);
+
+void onPayPressed(BuildContext context, Ref ref) => ref.run(payWithCheck, (
+  cents: 4990,
+  confirm: (Uri uri) => showSecureView(context, uri),
+));
+```
+
+When the UI only reacts to the outcome (navigate, show a snackbar), listen instead: `ref.listen(action, ...)` in the widget; see [Widgets](14-widgets.md).
 
 Next: [Data per key](04-keyed-data.md).
 
@@ -1465,7 +1625,7 @@ No adapter package needed: `onCancel` and `whenCancelled` are all it takes.
 
 ## Pull to refresh
 
-`RefreshIndicator` wants a `Future` that ends when the refresh is done. Refresh, then await the definition's future, as in the async guide's `ProfileScreen` ([Async data](02-async.md#3-refreshing-and-waiting-for-it)). On desktop and the web, add a refresh button too: a mouse does not drag scroll views by default, so pull to refresh is touch-only.
+`RefreshIndicator` wants a `Future` that ends when the refresh is done: `onRefresh: () => ref.refresh(def)`, as in the async guide's `ProfileScreen` ([Async data](02-async.md#3-refreshing-and-waiting-for-it)). It never throws; a failure shows in the value. On desktop and the web, add a refresh button too: a mouse does not drag scroll views by default, so pull to refresh is touch-only.
 
 ---
 
@@ -1511,7 +1671,7 @@ The default `staleTime` is zero: data is stale at once, but it is still only rel
 
 A change in what the query watches is not a trigger, it is a different query: if `todo` watches the signed-in user and the user changes, it loads again at once, watched or not, because showing the old user's data would be wrong.
 
-## Data per key, kept for a while
+## Kept for a while, then released
 
 ```dart
 final todo = family(
@@ -1538,7 +1698,7 @@ class TodoTitle extends OrvoWidget {
 }
 ```
 
-A keyed query works like any `family` member, with one difference: when nothing watches a key, it is kept for `cacheTime` (default 5 minutes) instead of being released at once. Open todo 3, go back, open it again within a minute: no spinner, no request. After `cacheTime` with no watcher, it is released.
+When nothing watches a query, it is kept for `cacheTime` (default 5 minutes), then released: its data goes, and the next watcher loads it again. Open todo 3, go back, open it again within a minute: no spinner, no request. This holds for every query, in a `family` or not, so the data of a screen you left does not stay in memory for the app's life. A query that should live as long as the app (the signed-in user, the settings) says `keepAlive: true`.
 
 If the last watcher leaves while the key is loading, the load is cancelled and the next watcher starts it again, unless someone awaits its `future`. Leaving a page stops its requests.
 
@@ -1754,7 +1914,9 @@ The value is an `AsyncValue<PagedList<T>>`:
 The list starts again from its first page when:
 
 - a value the first page watched changes (the search term, the selected feed, the API client);
-- or `refresh` is called (pull to refresh).
+- or `ref.refresh(list)` is called (pull to refresh: it completes when the first page has arrived).
+
+`ref.invalidate(list)` starts over too, but only when the list is watched, and nobody can await it: use it after a write that makes the list old, and `refresh` for pull to refresh.
 
 Until the new first page arrives, the old pages stay on screen in `AsyncLoading.previous`, so `valueOrNull` keeps the list (INV-30). A page load in progress is cancelled through `ref.cancelSignal`, and its result never enters the list ([INV-39](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
@@ -1891,7 +2053,40 @@ Widget app(Prefs prefs, Widget child) => OrvoScope(
 
 A store that answers `read` synchronously (like `SharedPreferencesWithCache`, or hive) restores values before anything reads them, so the first frame already shows the saved theme. An asynchronous store (secure storage) restores them a moment later: the state starts from its initial value, and the saved value replaces it when it arrives, unless the user changed it in the meantime.
 
+To have saved values in the first frame over an asynchronous store, read them before `runApp` with `PreloadedPersistStore`. The theme, the language and an app lock are then right from the start:
+
+```dart
+Future<void> startApp() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Read once, before the first frame: secure storage answers later.
+  final store = await PreloadedPersistStore.load(
+    SecureStore(),
+    states: [locale, appLocked],
+  );
+  runApp(
+    OrvoScope(
+      overrides: [persistStore.overrideWithValue(store)],
+      child: const App(),
+    ),
+  );
+}
+```
+
 Without a store, the first persisted state read throws OV011: storing in memory silently would lose data in production.
+
+### Going back to "not set"
+
+A value that can go back to absent, such as a nullable id, would need a codec that writes `null` as some marker. With `deleteWhenInitial`, writing the initial value removes the key instead, from a store that implements `DeletablePersistStore` (`MemoryPersistStore` and `PreloadedPersistStore` do):
+
+```dart
+final pendingCheckId = persisted<String?>(
+  (ref) => null,
+  key: 'check.id',
+  codec: PersistCodec(encode: (v) => v!, decode: (s) => s),
+  // Back to null removes the key, from a store that can delete.
+  deleteWhenInitial: true,
+);
+```
 
 ## The codec
 
@@ -2204,7 +2399,154 @@ After any sequence of changes, undos and redos, the states have exactly the valu
 
 replay_bloc gives a `Bloc` or `Cubit` undo and redo. `history` works on any `state`, several at once, without changing how the state is defined. While debugging, the DevTools **History** tab travels through every state write of the app ([DevTools](07-devtools.md#time-travel)).
 
-Next: [Testing](06-testing.md).
+Next: [Widgets](14-widgets.md).
+
+
+---
+
+<!-- packages/orvo/doc/guide/14-widgets.md -->
+
+# Widgets
+
+Three widgets read definitions: `OrvoWidget` (stateless), `OrvoBuilder` (a function), and `OrvoStatefulWidget` with its `OrvoState`. All three give a `ref` that watches, reads, writes, runs actions and listens.
+
+## A screen with state
+
+Controllers, timers and focus nodes need a `State`. `OrvoState` has a `ref` from `initState` to `dispose`:
+
+```dart
+class SignInScreen extends OrvoStatefulWidget {
+  const SignInScreen({super.key});
+
+  @override
+  OrvoState<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends OrvoState<SignInScreen> {
+  final email = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // Stops by itself when the screen is disposed.
+    ref.listen(session, (previous, next) {
+      if (previous == null && next != null) Navigator.of(context).pop();
+    });
+  }
+
+  @override
+  void dispose() {
+    email.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = ref.watch(signIn).isLoading;
+    return Column(
+      children: [
+        TextField(controller: email, enabled: !busy),
+        ElevatedButton(
+          onPressed: busy ? null : () => ref.run(signIn, email.text),
+          child: const Text('Sign in'),
+        ),
+      ],
+    );
+  }
+}
+```
+
+`ref.watch` in `build` rebuilds the widget when the value changes, at most once per frame. `ref.listen` in `initState` (or in an event handler) keeps listening until the widget is disposed: there is nothing to cancel by hand.
+
+## Reacting to a change
+
+Navigation, a snackbar, a haptic: things to do when a value changes, not to draw. `ref.listen` in `build` works too, in any of the three widgets:
+
+```dart
+class SignInErrors extends OrvoWidget {
+  const SignInErrors({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, Ref ref) {
+    // One subscription while the widget keeps making this call; the
+    // latest callback runs.
+    ref.listen(signIn, (previous, next) {
+      if (next case AsyncError(:final error)) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
+      }
+    });
+    return child;
+  }
+}
+```
+
+While each build makes the same call, there is one subscription, and the latest callback runs (with the latest `context`). A build that stops making the call stops the listener.
+
+## Start-up work
+
+`OrvoScope(onCreate:)` runs once, with the scope's container, before anything below it builds: restore the session, check a version, bind lifecycle hooks.
+
+```dart
+void main() {
+  runApp(
+    OrvoScope(
+      name: 'app',
+      onCreate: (container) => container.trigger(restoreSession),
+      child: const App(),
+    ),
+  );
+}
+```
+
+Prefer it to creating the container yourself with `OrvoScope.withContainer`: the scope keeps owning the container, and it stays visible in DevTools.
+
+## Releasing what a value built
+
+A derived value that builds a service holding resources (a stream controller, a socket, a plugin subscription) releases them with `ref.onDispose`:
+
+```dart
+final pushService = derived((ref) {
+  final service = PushService(ref.watch(authApi));
+  // Before the next computation, and when the container goes.
+  ref.onDispose(service.dispose);
+  return service;
+}, name: 'pushService');
+```
+
+The callback runs before the value is computed again, and when its node is released or the container is disposed. In async work it runs when the next run starts; in an action, when the run ends; in a widget, when the widget is disposed. Code that holds a container outside widgets (a reconnect timer) can check `container.isDisposed`.
+
+## Writing from `initState` and `dispose`
+
+Writing a state (`ref.set`, `ref.run`) from `initState`, `dispose` or `build` is safe: under `OrvoScope`, the widgets that depend on it rebuild after the current frame, never during it ([INV-10](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+## Naming
+
+A definition is a top-level variable, so a local variable with the same name hides it, and `final booking = ref.watch(booking(id));` does not compile (`referenced_before_declaration`). Name definitions as what they hold and locals as what you have: `booking` (or `bookingById`) for the family, `value` or `current` for the local.
+
+## Definitions that refer to each other
+
+When definitions form a cycle in their initializers, for example an HTTP client whose interceptor runs an action that reads the client again, Dart cannot infer their types and reports `top_level_cycle`. Write the type of one of them:
+
+```dart
+// dio's interceptor runs an action that reads dio again: Dart cannot infer
+// a type through the cycle (top_level_cycle). Write the type.
+final DerivedDef<Dio> dio = derived(
+  (ref) => Dio(() => ref.container.trigger(expireSession)),
+  name: 'dio',
+);
+
+final expireSession = task((ref) async {
+  ref.read(dio); // for example to clear its cache
+  ref.set(session.to(null));
+}, name: 'expireSession');
+```
+
+---
+
+Back to the [README](../../README.md).
 
 
 ---
@@ -2232,7 +2574,11 @@ description: >-
   - `Concurrency.debounce(duration)`: run only after calls stop for `duration` (typing).
 - Pass `ref.cancelSignal` to I/O so a restarted or disposed run stops its request. Use `ref.cancelSignal.onCancel(...)` to abort immediately, `isCancelled` to check after an `await`.
 - `ref.watch(actionDef)` gives the latest run as an `AsyncValue`; use `.isLoading` to disable a button while saving.
-- `ref.run` never throws, so it is safe in `onPressed` without `await`. It returns the result, or `null` when the run failed (the error is in the action's state) or did not run (dropped, superseded, debounced, disposed). Use `ref.runOrThrow` when you need to know: it rethrows the error, or throws `ActionCancelled` (OV008) with a `reason`.
+- `ref.run` never throws, so it is safe in `onPressed` without `await`. It returns the result, or `null` when the run failed (the error is in the action's state) or did not run (dropped, superseded, debounced, disposed). When you need the outcome, use `ref.attempt(action, arg)` and switch on `ActionDone` / `ActionFailed` / `ActionSkipped` (a dropped double tap is skipped, not failed). `ref.runOrThrow` gives the same outcome as an exception (`ActionCancelled`, OV008, when it did not run).
+- An action without an argument: `task((ref) async {...})`, run with `ref.trigger(def)`. Do not write `action<Object?, void>((ref, _) ...)`.
+- An action's state is shared and outlives the screen: call `ref.reset(action)` when a screen that shows its outcome opens.
+- Helpers called from actions take an `ActionRef` (not `Ref`) so they can pass `ref.cancelSignal` on.
+- An action needs no `BuildContext`. A UI step in the middle (3-D Secure, a dialog) is a callback in the argument; reactions to the outcome use `ref.listen` in the widget.
 - An action may read and write any state with `ref.read`, `ref.set` and `ref.update`, and run other actions.
 - Never run an action inside a `derived` computation: it throws `ActionDuringComputeError` (OV009).
 
@@ -2295,14 +2641,15 @@ description: >-
 - Load data with `asyncDerived((ref) async => ...)`. Values it reads with `ref.watch` before the first `await` are dependencies; when one changes, the load runs again.
 - Pass `ref.cancelSignal` to your I/O. When a newer load starts, the older one is cancelled and its result is ignored, so a slow old response never overwrites a newer one.
 - Watching an `asyncDerived` gives an `AsyncValue<T>`, a sealed type. Use an exhaustive `switch` over `AsyncData`, `AsyncError`, `AsyncLoading` and `AsyncIdle`.
-- `AsyncLoading(isRefreshing: true)` still carries the previous data in `valueOrNull`; show it instead of a spinner.
-- `container.refresh(def)` reloads and keeps the previous data while loading.
+- A reload (refresh, background refetch, new dependency) is `AsyncLoading` with the previous data. Match `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, or every background refetch shows a spinner. `AsyncLoading(refetch: true)` means the same inputs are reloading (keep the old data); `refetch: false` with data means the inputs changed.
+- `ref.refresh(def)` reloads now, keeps the previous data while loading, and completes with the new value (never throws): `RefreshIndicator(onRefresh: () => ref.refresh(def))`. `ref.invalidate(def)` marks it stale (reloads when watched); use it after writes.
 - `valueOrNull` is the shortest way to use data in a `derived` value: `ref.watch(user).valueOrNull`.
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
 - To build one async value on another, await it: `final ids = await ref.watch(storyIds.future);`. The dependent reloads when the source reloads, and keeps its previous data meanwhile.
-- In a callback, `await ref.read(def.future)` waits for the load in progress (for example in `RefreshIndicator.onRefresh` after `container.refresh(def)`).
+- In a callback, `await ref.read(def.future)` waits for the load in progress.
 - For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.
 - A keyed node is released (and its request cancelled) after the current event when nothing watches it. A key that is only read is released too, so watch keys you want to keep.
+- A `query` that nothing watches is released after its `cacheTime` (5 minutes), keyed or not. Use `query(..., keepAlive: true)` for data the whole app keeps (the signed-in user).
 
 ## Examples
 
@@ -2407,6 +2754,12 @@ description: >-
 - A derived value must not depend on itself; a cycle throws `CycleError` (OV001) with the path.
 - Replace a definition in tests or for a subtree with `def.overrideWithValue(v)` or `def.overrideWith((ref) => ...)` in `OrvoScope(overrides: [...])` or `testContainer(overrides: [...])`.
 - An `OrvoScope` inside another one is a subtree scope: it takes only `overrides`. Do not add `dependencies` lists (there are none): a definition that reads an override is computed per scope automatically, everything else is shared. A per-row value: `OrvoScope(key: ValueKey(item.id), overrides: [currentItem.overrideWithValue(item)], child: const ItemTile())`.
+- A screen with controllers or timers: `OrvoStatefulWidget` + `OrvoState`, whose `ref` works from `initState`. Do not look up the container by hand in `didChangeDependencies`.
+- React to a change (navigate, snackbar) with `ref.listen(def, (previous, next) {...})` in `build` or in `initState` of an `OrvoState`; it stops when the widget is disposed. Do not keep unsubscribe functions in widget fields.
+- Start-up work goes in `OrvoScope(onCreate: (container) {...})`, not in a widget's first `didChangeDependencies`.
+- A derived value that builds something holding resources calls `ref.onDispose(resource.dispose)`. `container.isDisposed` is public.
+- A local variable must not reuse a definition's name (`final booking = ref.watch(booking(id))` does not compile); name the local `value` or similar.
+- Definitions whose initializers refer to each other in a cycle need one explicit type (`final DerivedDef<Dio> dio = derived(...)`), or Dart reports `top_level_cycle`.
 - There is no code generation, no annotations and no `BuildContext` needed to read state.
 
 ## Examples
@@ -2477,10 +2830,16 @@ description: >-
   - Notifier/Cubit methods and bloc event handlers → one `action(...)` each.
   - bloc_concurrency `droppable()` / `restartable()` / `sequential()` → `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`.
   - `ConsumerWidget`, `Consumer`, `BlocBuilder`, `context.watch` → `OrvoWidget` / `OrvoBuilder` with `ref.watch`.
+  - `ConsumerStatefulWidget` / `ConsumerState` → `OrvoStatefulWidget` / `OrvoState` (its `ref` works in `initState`).
+  - riverpod `ref.listen` in widgets, `BlocListener` → `ref.listen(def, ...)` in `build` or in `initState`; it stops with the widget.
+  - riverpod `ref.onDispose` → `ref.onDispose`; `ref.refresh(p.future)` → `ref.refresh(def)` (never throws); `autoDispose` on a `FutureProvider` → a `query` (released after `cacheTime`), `keepAlive` → `query(keepAlive: true)`.
+  - Methods without arguments → `task((ref) async {...})` and `ref.trigger(def)`.
   - `ProviderContainer` and `blocTest` → `testContainer` and `record` (see the orvo-testing skill).
 - Replace `emit.isDone` checks after `await` with `ref.cancelSignal`, and pass the signal to the I/O call.
 - Save state on `LifecycleTransition.hidden`, not on `paused` or `detached`: those never arrive on desktop.
 - Collections compare by identity: replace in-place mutation (`list.add` then `notifyListeners()`) with writing a new collection.
+- Ported `switch`es that only show data for `AsyncData` flash a spinner on every background refetch: put `AsyncValue(hasValue: true, :final requireValue)` before the loading arm.
+- An action's state outlives the screen (unlike a widget's local error flag): `ref.reset(action)` when the screen opens, or use `ref.attempt` and keep the outcome in the widget.
 - Keep behavior the same first; add policies (debounce, drop) in a separate change.
 
 ## Examples

@@ -61,7 +61,23 @@ bloc offers similar policies for events through bloc_concurrency, but not for Cu
 
 `ref.run(action, argument)` returns a `Future<T?>` and **never throws**: an error goes into the action's state, and a call that did not run (dropped, superseded, debounced, or the container is gone) completes with `null`. That makes it safe to call from `onPressed` without `await`.
 
-When the caller needs the outcome, `ref.runOrThrow` completes with the error, or with `ActionCancelled` and the reason it did not run:
+When the caller needs the outcome, `ref.attempt` tells the three cases apart and never throws: it ran and finished (`ActionDone`), it ran and failed (`ActionFailed`; the error is in the action's state too), or it did not run (`ActionSkipped`, with the reason). A dropped double tap is not a failure:
+
+```dart
+Future<void> onCancelPressed(BuildContext context, Ref ref, String id) async {
+  final messenger = ScaffoldMessenger.of(context);
+  switch (await ref.attempt(cancelBooking, id)) {
+    case ActionDone():
+      messenger.showSnackBar(const SnackBar(content: Text('Cancelled')));
+    case ActionFailed(:final error):
+      messenger.showSnackBar(SnackBar(content: Text('Failed: $error')));
+    case ActionSkipped():
+      break; // a dropped double tap: nothing to say
+  }
+}
+```
+
+`ref.runOrThrow` gives the same outcome as an exception: the error, or `ActionCancelled` with the reason it did not run:
 
 ```dart
 Future<void> checkout(BuildContext context, Ref ref) async {
@@ -78,10 +94,107 @@ Future<void> checkout(BuildContext context, Ref ref) async {
 }
 ```
 
+## Actions without an argument
+
+Sign out, clear, retry: `task` defines an action whose body takes only `ref`, and `ref.trigger` runs it.
+
+```dart
+final signOut = task((ref) async {
+  await ref.read(authApi).signOut(cancel: ref.cancelSignal);
+  ref.set(session.to(null));
+}, name: 'signOut');
+
+class SignOutButton extends OrvoWidget {
+  const SignOutButton({super.key});
+
+  @override
+  Widget build(BuildContext context, Ref ref) => TextButton(
+    onPressed: () => ref.trigger(signOut),
+    child: const Text('Sign out'),
+  );
+}
+```
+
+It is an ordinary action: watch it, override it, or run it with `ref.run(signOut, null)`.
+
+## Inside an action
+
+The body gets an `ActionRef`: a `Ref` with the run's `cancelSignal` and `isCurrent`. A helper shared by several actions should take an `ActionRef`, not a `Ref`, or it cannot pass the cancel signal on to its requests:
+
+```dart
+/// A helper used by several actions: typed ActionRef, so it can pass the
+/// run's cancel signal on.
+Future<Session> refreshSession(ActionRef ref) =>
+    ref.read(authApi).signIn('again', cancel: ref.cancelSignal);
+```
+
 ## Watching an action
 
 `ref.watch(action)` gives the latest call's `AsyncValue`: `AsyncIdle` before the first call, then loading, data or error. A button can disable itself while its action runs, as in the README's `SaveButton`.
 
+An action has one state per container, shared by everything that watches it, and it outlives the screen that ran it: cancel booking A, open booking B, and the action still shows A's success. `ref.reset(action)` puts it back to `AsyncIdle`, for example when the screen opens:
+
+```dart
+class BookingScreen extends OrvoStatefulWidget {
+  const BookingScreen({required this.id, super.key});
+
+  final String id;
+
+  @override
+  OrvoState<BookingScreen> createState() => _BookingScreenState();
+}
+
+class _BookingScreenState extends OrvoState<BookingScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // The outcome shown is this visit's, not the last booking's.
+    ref.reset(cancelBooking);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cancel = ref.watch(cancelBooking);
+    return Column(
+      children: [
+        if (cancel is AsyncData) const Text('Cancelled'),
+        ElevatedButton(
+          onPressed: cancel.isLoading
+              ? null
+              : () => ref.run(cancelBooking, widget.id),
+          child: const Text('Cancel booking'),
+        ),
+      ],
+    );
+  }
+}
+```
+
+A run in progress when you reset keeps going and its caller still gets the result, but the result no longer lands in the state. For a state per caller, keep the outcome in the widget: `await ref.attempt(...)`, then `setState`. To know whether any of several actions is busy, derive it: `derived((ref) => ref.watch(a).isLoading || ref.watch(b).isLoading)`.
+
 Actions are not allowed inside derived computations (OV009): computing a value must not cause effects.
+
+## UI in the middle of an action
+
+An action has no `BuildContext`, on purpose: it may run on after the screen is gone. When a step needs the UI (a 3-D Secure web view during a payment, a confirmation dialog), make that step part of the argument, as a callback the widget supplies:
+
+```dart
+typedef Payment = ({int cents, Future<bool> Function(Uri) confirm});
+
+final payWithCheck = action((ref, Payment p) async {
+  final api = ref.read(paymentsApi);
+  final challenge = await api.start(p.cents, cancel: ref.cancelSignal);
+  // The widget supplies the UI step; the action stays free of BuildContext.
+  if (challenge != null && !await p.confirm(challenge)) return false;
+  return api.finish(cancel: ref.cancelSignal);
+}, concurrency: Concurrency.drop);
+
+void onPayPressed(BuildContext context, Ref ref) => ref.run(payWithCheck, (
+  cents: 4990,
+  confirm: (Uri uri) => showSecureView(context, uri),
+));
+```
+
+When the UI only reacts to the outcome (navigate, show a snackbar), listen instead: `ref.listen(action, ...)` in the widget; see [Widgets](14-widgets.md).
 
 Next: [Data per key](04-keyed-data.md).

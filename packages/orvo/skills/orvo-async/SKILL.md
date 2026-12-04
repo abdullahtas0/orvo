@@ -14,14 +14,15 @@ description: >-
 - Load data with `asyncDerived((ref) async => ...)`. Values it reads with `ref.watch` before the first `await` are dependencies; when one changes, the load runs again.
 - Pass `ref.cancelSignal` to your I/O. When a newer load starts, the older one is cancelled and its result is ignored, so a slow old response never overwrites a newer one.
 - Watching an `asyncDerived` gives an `AsyncValue<T>`, a sealed type. Use an exhaustive `switch` over `AsyncData`, `AsyncError`, `AsyncLoading` and `AsyncIdle`.
-- `AsyncLoading(isRefreshing: true)` still carries the previous data in `valueOrNull`; show it instead of a spinner.
-- `container.refresh(def)` reloads and keeps the previous data while loading.
+- A reload (refresh, background refetch, new dependency) is `AsyncLoading` with the previous data. Match `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, or every background refetch shows a spinner. `AsyncLoading(refetch: true)` means the same inputs are reloading (keep the old data); `refetch: false` with data means the inputs changed.
+- `ref.refresh(def)` reloads now, keeps the previous data while loading, and completes with the new value (never throws): `RefreshIndicator(onRefresh: () => ref.refresh(def))`. `ref.invalidate(def)` marks it stale (reloads when watched); use it after writes.
 - `valueOrNull` is the shortest way to use data in a `derived` value: `ref.watch(user).valueOrNull`.
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
 - To build one async value on another, await it: `final ids = await ref.watch(storyIds.future);`. The dependent reloads when the source reloads, and keeps its previous data meanwhile.
-- In a callback, `await ref.read(def.future)` waits for the load in progress (for example in `RefreshIndicator.onRefresh` after `container.refresh(def)`).
+- In a callback, `await ref.read(def.future)` waits for the load in progress.
 - For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.
 - A keyed node is released (and its request cancelled) after the current event when nothing watches it. A key that is only read is released too, so watch keys you want to keep.
+- A `query` that nothing watches is released after its `cacheTime` (5 minutes), keyed or not. Use `query(..., keepAlive: true)` for data the whole app keeps (the signed-in user).
 
 ## Examples
 

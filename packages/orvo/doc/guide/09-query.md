@@ -33,7 +33,7 @@ The default `staleTime` is zero: data is stale at once, but it is still only rel
 
 A change in what the query watches is not a trigger, it is a different query: if `todo` watches the signed-in user and the user changes, it loads again at once, watched or not, because showing the old user's data would be wrong.
 
-## Data per key, kept for a while
+## Kept for a while, then released
 
 ```dart
 final todo = family(
@@ -60,7 +60,7 @@ class TodoTitle extends OrvoWidget {
 }
 ```
 
-A keyed query works like any `family` member, with one difference: when nothing watches a key, it is kept for `cacheTime` (default 5 minutes) instead of being released at once. Open todo 3, go back, open it again within a minute: no spinner, no request. After `cacheTime` with no watcher, it is released.
+When nothing watches a query, it is kept for `cacheTime` (default 5 minutes), then released: its data goes, and the next watcher loads it again. Open todo 3, go back, open it again within a minute: no spinner, no request. This holds for every query, in a `family` or not, so the data of a screen you left does not stay in memory for the app's life. A query that should live as long as the app (the signed-in user, the settings) says `keepAlive: true`.
 
 If the last watcher leaves while the key is loading, the load is cancelled and the next watcher starts it again, unless someone awaits its `future`. Leaving a page stops its requests.
 

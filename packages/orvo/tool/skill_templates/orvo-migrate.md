@@ -30,10 +30,16 @@ description: >-
   - Notifier/Cubit methods and bloc event handlers → one `action(...)` each.
   - bloc_concurrency `droppable()` / `restartable()` / `sequential()` → `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`.
   - `ConsumerWidget`, `Consumer`, `BlocBuilder`, `context.watch` → `OrvoWidget` / `OrvoBuilder` with `ref.watch`.
+  - `ConsumerStatefulWidget` / `ConsumerState` → `OrvoStatefulWidget` / `OrvoState` (its `ref` works in `initState`).
+  - riverpod `ref.listen` in widgets, `BlocListener` → `ref.listen(def, ...)` in `build` or in `initState`; it stops with the widget.
+  - riverpod `ref.onDispose` → `ref.onDispose`; `ref.refresh(p.future)` → `ref.refresh(def)` (never throws); `autoDispose` on a `FutureProvider` → a `query` (released after `cacheTime`), `keepAlive` → `query(keepAlive: true)`.
+  - Methods without arguments → `task((ref) async {...})` and `ref.trigger(def)`.
   - `ProviderContainer` and `blocTest` → `testContainer` and `record` (see the orvo-testing skill).
 - Replace `emit.isDone` checks after `await` with `ref.cancelSignal`, and pass the signal to the I/O call.
 - Save state on `LifecycleTransition.hidden`, not on `paused` or `detached`: those never arrive on desktop.
 - Collections compare by identity: replace in-place mutation (`list.add` then `notifyListeners()`) with writing a new collection.
+- Ported `switch`es that only show data for `AsyncData` flash a spinner on every background refetch: put `AsyncValue(hasValue: true, :final requireValue)` before the loading arm.
+- An action's state outlives the screen (unlike a widget's local error flag): `ref.reset(action)` when the screen opens, or use `ref.attempt` and keep the outcome in the widget.
 - Keep behavior the same first; add policies (debounce, drop) in a separate change.
 
 ## Examples

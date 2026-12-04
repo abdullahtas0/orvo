@@ -78,7 +78,9 @@ The value is an `AsyncValue<PagedList<T>>`:
 The list starts again from its first page when:
 
 - a value the first page watched changes (the search term, the selected feed, the API client);
-- or `refresh` is called (pull to refresh).
+- or `ref.refresh(list)` is called (pull to refresh: it completes when the first page has arrived).
+
+`ref.invalidate(list)` starts over too, but only when the list is watched, and nobody can await it: use it after a write that makes the list old, and `refresh` for pull to refresh.
 
 Until the new first page arrives, the old pages stay on screen in `AsyncLoading.previous`, so `valueOrNull` keeps the list (INV-30). A page load in progress is cancelled through `ref.cancelSignal`, and its result never enters the list ([INV-39](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
