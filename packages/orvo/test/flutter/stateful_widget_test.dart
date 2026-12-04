@@ -182,6 +182,25 @@ void main() {
     });
   });
 
+  testWidgets('ref.onDispose in a widget runs when the widget goes', (
+    tester,
+  ) async {
+    final log = <String>[];
+    await tester.pumpWidget(
+      app(
+        OrvoBuilder(
+          builder: (context, ref) {
+            if (log.isEmpty) ref.onDispose(() => log.add('gone'));
+            log.add('built');
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    await tester.pumpWidget(app(const SizedBox()));
+    expect(log, ['built', 'gone']);
+  });
+
   group('OrvoScope.onCreate', () {
     testWidgets('runs once, before the children build', (tester) async {
       var calls = 0;

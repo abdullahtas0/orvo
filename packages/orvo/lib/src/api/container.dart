@@ -781,6 +781,7 @@ final class OrvoContainer implements Ref {
     for (final d in [def, if (def is AsyncDerivedDef) def.future]) {
       final node = _nodes.remove(d);
       if (node == null) continue;
+      _runNodeDisposers(node);
       _proxies.remove(d)?.local?.dispose();
       (node.owner as _NodeInfo?)?.cacheBucket = null;
       node.owner = null;
@@ -1331,9 +1332,48 @@ final class OrvoContainer implements Ref {
 
   final List<void Function()> _disposers = [];
 
-  /// Whether [dispose] was called.
-  @internal
+  /// Whether [dispose] was called. A disposed container cannot be used:
+  /// check it in code that outlives the widgets (a reconnect timer, a
+  /// long-lived listener).
   bool get isDisposed => _disposed;
+
+  /// Callbacks registered with `ref.onDispose` in a derived computation or
+  /// a state's initial value, by node (ADR-0039). Null until one is.
+  Map<Node<Object?>, List<void Function()>>? _nodeDisposers;
+
+  /// Collects `ref.onDispose` callbacks while a state's initial value is
+  /// computed; null otherwise.
+  List<void Function()>? _initDisposers;
+
+  /// Runs and forgets [node]'s `ref.onDispose` callbacks: before it
+  /// computes again, and when it is released or disposed.
+  void _runNodeDisposers(Node<Object?> node) {
+    final map = _nodeDisposers;
+    if (map == null) return;
+    final callbacks = map.remove(node);
+    if (callbacks != null) runDisposeCallbacks(callbacks);
+  }
+
+  /// Where `ref.onDispose` goes when the ref is this container: the derived
+  /// node computing now, the state whose initial value is being computed,
+  /// or else this container.
+  void _onDispose(void Function() callback) {
+    if (_disposed) {
+      runDisposeCallbacks([callback]);
+      return;
+    }
+    final init = _initDisposers;
+    if (init != null) {
+      init.add(callback);
+      return;
+    }
+    final active = graph.activeComputation;
+    if (active is DerivedNode<Object?>) {
+      ((_nodeDisposers ??= Map.identity())[active] ??= []).add(callback);
+      return;
+    }
+    _disposers.add(callback);
+  }
 
   /// Stops every listener and releases every node. The container cannot be
   /// used afterwards.
@@ -1355,10 +1395,9 @@ final class OrvoContainer implements Ref {
       }
       _callerSignals.clear();
     }
-    for (final callback in _disposers) {
-      callback();
-    }
+    final disposers = List.of(_disposers);
     _disposers.clear();
+    runDisposeCallbacks(disposers);
     // No timer outlives the container (widget tests check for pending
     // timers when the tree is disposed).
     _releaseTimer?.cancel();
@@ -1396,6 +1435,13 @@ final class OrvoContainer implements Ref {
       proxy.local?.dispose();
     }
     _proxies.clear();
+    final nodeDisposers = _nodeDisposers;
+    _nodeDisposers = null;
+    if (nodeDisposers != null) {
+      for (final callbacks in nodeDisposers.values) {
+        runDisposeCallbacks(callbacks);
+      }
+    }
     for (final MapEntry(key: def, value: node) in _nodes.entries) {
       node.dispose();
       // Global definitions outlive containers: drop the reference.
@@ -2032,8 +2078,27 @@ final class _AsyncRunner<T> {
   /// the very first run, so this flag, not the effect, tells where we are.
   bool _inRun = false;
 
+  /// `ref.onDispose` callbacks of the current run (ADR-0039).
+  List<void Function()>? _runDisposers;
+
+  void _endRun() {
+    final callbacks = _runDisposers;
+    if (callbacks == null) return;
+    _runDisposers = null;
+    runDisposeCallbacks(callbacks);
+  }
+
+  void addRunDisposer(int generation, void Function() callback) {
+    if (_disposed || generation != _generation) {
+      runDisposeCallbacks([callback]);
+    } else {
+      (_runDisposers ??= []).add(callback);
+    }
+  }
+
   void _run() {
     _refreshToken.value; // Tracked: refresh() re-runs the work.
+    _endRun();
     final generation = ++_generation;
     _signal?.cancel();
     final signal = _signal = CancelSignal();
@@ -2257,14 +2322,19 @@ final class _AsyncRunner<T> {
     stopPolling();
     _releaseRetained();
     if (options != null) container._unregisterQuery(this);
+    _endRun();
     _settle()?.completeError(DisposedNodeError(_label));
     _effect.dispose();
     _refreshToken.dispose();
   }
 }
 
-final class _AsyncRefImpl implements AsyncRef {
+final class _AsyncRefImpl implements AsyncRef, DisposeHost {
   _AsyncRefImpl(this._runner, this._generation, this.cancelSignal);
+
+  @override
+  void addDisposeCallback(void Function() callback) =>
+      _runner.addRunDisposer(_generation, callback);
 
   final _AsyncRunner<Object?> _runner;
   final int _generation;
@@ -2332,8 +2402,12 @@ final class _Layer {
 /// depending. What the list restarts on is what its first page watched;
 /// a later page depending on item data would send the list back to its
 /// first page whenever one item reloads.
-final class _PageRef implements AsyncRef {
+final class _PageRef implements AsyncRef, DisposeHost {
   _PageRef(this._runner, this._generation, this.cancelSignal);
+
+  @override
+  void addDisposeCallback(void Function() callback) =>
+      _runner.addRunDisposer(_generation, callback);
 
   final _AsyncRunner<Object?> _runner;
   final int _generation;
@@ -2384,11 +2458,18 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
   @override
   Node<Object?> visitState<X>(StateDef<X> def) {
     final override = replacement;
-    var initial = _graph.untracked(
-      () => override != null
-          ? override.create!(container) as X
-          : def.initial(container),
-    );
+    final outerDisposers = container._initDisposers;
+    final disposers = container._initDisposers = [];
+    X initial;
+    try {
+      initial = _graph.untracked(
+        () => override != null
+            ? override.create!(container) as X
+            : def.initial(container),
+      );
+    } finally {
+      container._initDisposers = outerDisposers;
+    }
     final persist = def.persist;
     if (override == null && persist != null) {
       // After the initial value: a persisted state created while computing
@@ -2397,12 +2478,16 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
       if (restore.restored) initial = restore.value as X;
       container._restoring = (persist, restore.store, restore.pending);
     }
-    return _graph.source<X>(
+    final node = _graph.source<X>(
       initial,
       equals: def.equals,
       label: def.name,
       sensitive: def.sensitive,
     );
+    if (disposers.isNotEmpty) {
+      (container._nodeDisposers ??= Map.identity())[node] = disposers;
+    }
+    return node;
   }
 
   @override
@@ -2413,8 +2498,13 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
     final compute = override != null
         ? (Ref ref) => (container._overrides[def] ?? override).create!(ref) as X
         : def.compute;
-    return _graph.derived<X>(
-      () => compute(container),
+    late final Node<X> node;
+    return node = _graph.derived<X>(
+      () {
+        // ref.onDispose of the previous computation (ADR-0039).
+        if (container._nodeDisposers != null) container._runNodeDisposers(node);
+        return compute(container);
+      },
       equals: def.equals,
       label: def.name,
       sensitive: def.sensitive,
@@ -2621,6 +2711,7 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
           _running--;
           _active.remove(signal);
           if (scoped) caller._callerSignals.remove(signal);
+          ref.end();
         });
     return outcome.future;
   }
@@ -2649,13 +2740,33 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
   }
 }
 
-final class _ActionRefImpl implements ActionRef {
+final class _ActionRefImpl implements ActionRef, DisposeHost {
   _ActionRefImpl(
     this._runner,
     this._generation,
     this.cancelSignal,
     this.container,
   );
+
+  /// `ref.onDispose` callbacks, run when the run ends (ADR-0039).
+  List<void Function()>? _disposers;
+  bool _ended = false;
+
+  @override
+  void addDisposeCallback(void Function() callback) {
+    if (_ended) {
+      runDisposeCallbacks([callback]);
+    } else {
+      (_disposers ??= []).add(callback);
+    }
+  }
+
+  void end() {
+    _ended = true;
+    final callbacks = _disposers;
+    _disposers = null;
+    if (callbacks != null) runDisposeCallbacks(callbacks);
+  }
 
   final _ActionRunner<Object?, Object?> _runner;
   final int _generation;
@@ -2728,6 +2839,62 @@ abstract interface class ListenHost {
     void Function(T? previous, T next) listener, {
     required bool fireImmediately,
   });
+}
+
+/// Calls each of [callbacks] in order; an error goes to the zone and does
+/// not stop the others. Internal.
+@internal
+void runDisposeCallbacks(List<void Function()> callbacks) {
+  for (final callback in callbacks) {
+    try {
+      callback();
+    } on Object catch (error, stackTrace) {
+      Zone.current.handleUncaughtError(error, stackTrace);
+    }
+  }
+}
+
+/// A ref that decides itself when its `onDispose` callbacks run (a run of
+/// async work, an action run, a widget; ADR-0039). Internal.
+@internal
+abstract interface class DisposeHost {
+  /// Runs [callback] when what this ref belongs to goes away.
+  void addDisposeCallback(void Function() callback);
+}
+
+/// Releasing what a computation built (ADR-0039).
+extension RefDispose on Ref {
+  /// Runs [callback] when what this ref belongs to is done with the value
+  /// it built:
+  ///
+  /// - in a `derived` computation: before it computes again, and when its
+  ///   node is released or the container is disposed;
+  /// - in a `state`'s initial value: when the node is released or the
+  ///   container is disposed;
+  /// - in async work (`asyncDerived`, `query`): when the next run starts,
+  ///   and when the node is released or the container is disposed;
+  /// - in an action: when the run ends;
+  /// - in a widget: when the widget is disposed;
+  /// - on a container, outside any of these: when it is disposed.
+  ///
+  /// ```dart
+  /// final pushService = derived((ref) {
+  ///   final service = PushService(ref.watch(api));
+  ///   ref.onDispose(service.dispose);
+  ///   return service;
+  /// });
+  /// ```
+  ///
+  /// A callback registered after that moment runs at once. Errors go to
+  /// the zone and do not stop the other callbacks.
+  void onDispose(void Function() callback) {
+    final self = this;
+    if (self is DisposeHost) {
+      (self as DisposeHost).addDisposeCallback(callback);
+    } else {
+      container._onDispose(callback);
+    }
+  }
 }
 
 /// Listening from any ref (ADR-0038).

@@ -486,7 +486,7 @@ final class _WidgetListener {
 
 /// The [Ref] of a widget: tracks what its build watched, rebuilds it on a
 /// change (not while its subtree is hidden), and owns its listeners.
-final class _WidgetRef implements Ref, ListenHost {
+final class _WidgetRef implements Ref, ListenHost, DisposeHost {
   _WidgetRef(this._state);
 
   final State _state;
@@ -495,6 +495,18 @@ final class _WidgetRef implements Ref, ListenHost {
   ValueListenable<TickerModeData>? _tickerMode;
   bool _rebuildWhenUnmuted = false;
   bool _disposed = false;
+
+  /// `ref.onDispose` callbacks (ADR-0039).
+  List<void Function()>? _disposers;
+
+  @override
+  void addDisposeCallback(void Function() callback) {
+    if (_disposed) {
+      runDisposeCallbacks([callback]);
+    } else {
+      (_disposers ??= []).add(callback);
+    }
+  }
 
   /// Listeners made outside build: kept until dispose.
   List<_WidgetListener>? _kept;
@@ -622,6 +634,9 @@ final class _WidgetRef implements Ref, ListenHost {
     _tickerMode?.removeListener(_onTickerModeChanged);
     _stopAll();
     _watcher?.dispose();
+    final callbacks = _disposers;
+    _disposers = null;
+    if (callbacks != null) runDisposeCallbacks(callbacks);
   }
 
   @override

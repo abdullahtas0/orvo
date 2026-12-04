@@ -15,7 +15,13 @@ export 'src/api/async_value.dart'
         AsyncValue,
         CancelSignal;
 export 'src/api/container.dart'
-    show ActionControls, OrvoContainer, QueryInvalidation, Ref, RefListen;
+    show
+        ActionControls,
+        OrvoContainer,
+        QueryInvalidation,
+        Ref,
+        RefDispose,
+        RefListen;
 export 'src/api/defs.dart'
     show
         ActionDef,

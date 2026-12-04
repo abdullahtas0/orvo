@@ -65,3 +65,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0036](0036-listenable-ve-entegrasyonlar.md) | `ref.listenable` ve entegrasyon tarifleri | Kabul |
 | [0037](0037-action-ve-ref-ergonomisi.md) | Action ve ref ergonomisi: `reset`, `attempt`, `task`, `refresh`, tipli `invalidate` | Kabul |
 | [0038](0038-stateful-widget-ve-listen.md) | `OrvoStatefulWidget`, widget'ta `ref.listen`, `OrvoScope.onCreate` | Kabul |
+| [0039](0039-ondispose.md) | `ref.onDispose` ve public `isDisposed` | Kabul |
