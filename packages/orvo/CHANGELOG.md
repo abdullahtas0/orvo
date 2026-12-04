@@ -1,4 +1,4 @@
-## Unreleased
+## 1.7.0
 
 What a 25-screen app built on orvo needed (issues #32 to #47).
 
