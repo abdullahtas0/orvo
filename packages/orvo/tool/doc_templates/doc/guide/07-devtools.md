@@ -32,6 +32,14 @@ Select a widget, effect or derived value in the graph: **Why it rebuilt** follow
 
 {{guide_scope_debug}}
 
+## Why did my query reload?
+
+Extra requests do not show on screen, only in an HTTP profile. An observer tells which change ran each async value or query: its first load, the dependency that changed, or `refresh(name)`, which is a refresh, an invalidate, a refetch trigger (the app became visible, the connection came back), polling or a retry.
+
+{{guide_why_reload}}
+
+A query that reloads because of a dependency you did not expect often reads a whole object where it needs one field: `ref.watch(me.select((m) => m?.id))` reloads it only when the id changes.
+
 ## Privacy
 
 By default DevTools and observers see only the **type** of a value. `describeValue` opts in to more. A node created with `sensitive: true` is always redacted, whatever `describeValue` does, including in error messages and snapshots:

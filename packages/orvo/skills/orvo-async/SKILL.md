@@ -20,6 +20,8 @@ description: >-
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
 - To build one async value on another, await it: `final ids = await ref.watch(storyIds.future);`. The dependent reloads when the source reloads, and keeps its previous data meanwhile.
 - In a callback, `await ref.read(def.future)` waits for the load in progress.
+- Data the app refreshes itself from a push / SSE / WebSocket channel: turn off `refetchOnVisible` and `refetchOnReconnect` for it, or for all queries with `OrvoScope(queryDefaults: QueryDefaults(...))`, or each load happens twice.
+- A `Stream` source (connectivity, push messages, auth state): `stream((ref) => aStream)`. It is subscribed while watched and keeps the last value. Do not subscribe in widgets and copy events into a `state`.
 - For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.
 - A keyed node is released (and its request cancelled) after the current event when nothing watches it. A key that is only read is released too, so watch keys you want to keep.
 - A `query` that nothing watches is released after its `cacheTime` (5 minutes), keyed or not. Use `query(..., keepAlive: true)` for data the whole app keeps (the signed-in user).

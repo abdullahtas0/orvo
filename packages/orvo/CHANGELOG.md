@@ -1,3 +1,10 @@
+## Unreleased
+
+- `QueryDefaults`: `OrvoScope(queryDefaults:)` / `OrvoContainer(queryDefaults:)` set `staleTime`, `cacheTime`, `refetchOnVisible` and `refetchOnReconnect` for every query that does not set its own. `invalidate(restartLoading: false)` lets a load in flight count as the reload ([ADR-0044](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0044-query-varsayilanlari.md)).
+- Guides: data a push channel refreshes, and "Why did my query reload?" with an observer that prints the cause of every load.
+- `stream((ref) => aStream)`: an async value fed by a `Stream`, subscribed while watched, keeping the last value when nobody watches; `overrideWithStream` for tests ([ADR-0042](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0042-stream.md)).
+- `def.select((v) => v.part)`: watch one part of a value; watchers rerun only when the part changes ([ADR-0043](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0043-select.md)).
+
 ## 1.7.0
 
 What a 25-screen app built on orvo needed (issues #32 to #47).

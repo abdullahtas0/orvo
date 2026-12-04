@@ -159,6 +159,37 @@ void bindConnectivity(OrvoContainer container, Stream<bool> isOnline) {
 
 When `online` turns from false to true, stale queries that are on screen reload.
 
+## Data a push channel refreshes
+
+If the app refreshes data itself from a push, server-sent-events or WebSocket channel (for example on every reconnect, so it misses nothing while it was down), the built-in triggers load the same data a second time: the app comes back, `refetchOnVisible` starts a load, and the channel's refresh a moment later starts another. Turn the triggers off for that data, per query, or for every query that does not set its own:
+
+```dart
+// Lists are refreshed from a server-sent events line on every reconnect:
+// the built-in triggers would load them a second time.
+void runLiveApp() => runApp(
+  const OrvoScope(
+    queryDefaults: QueryDefaults(
+      refetchOnVisible: false,
+      refetchOnReconnect: false,
+    ),
+    child: App(),
+  ),
+);
+```
+
+`QueryDefaults` also sets the default `staleTime` and `cacheTime`. A query's own setting always wins.
+
+An `invalidate` while a watched query is loading restarts the load, because the load may have started before what made the data old. When you know it started after (the channel reconnects right after the app came back), the load in flight can count as the reload:
+
+```dart
+// Called when the live line (re)connects: a load already in flight started
+// after the line went down, so it is the reload.
+void onLiveLineConnected(Ref ref) =>
+    ref.invalidate(liveBookings, restartLoading: false);
+```
+
+To see what made a query load, see [Why did my query reload?](07-devtools.md#why-did-my-query-reload).
+
 ## Testing
 
 Tests usually want a failure to show at once. Turn retries off for the whole container; queries that set their own `retry` keep it:

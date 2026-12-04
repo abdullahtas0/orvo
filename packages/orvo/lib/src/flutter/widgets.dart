@@ -52,7 +52,7 @@ import 'restoration.dart';
 /// computed for the subtree. When the scope rebuilds with a new value in an
 /// `overrideWithValue`, the subtree sees it (see
 /// [OrvoContainer.updateOverrides]). [observer], [describeValue], [name],
-/// [retry] and [restorationId] belong to the root scope: a nested scope
+/// [retry], [queryDefaults] and [restorationId] belong to the root scope: a nested scope
 /// that sets one throws `NestedScopeError` (OV010).
 class OrvoScope extends StatefulWidget {
   /// Creates a scope with its own container.
@@ -63,6 +63,7 @@ class OrvoScope extends StatefulWidget {
     this.describeValue = describeTypeOnly,
     this.name,
     this.retry,
+    this.queryDefaults,
     this.restorationId,
     this.onCreate,
     super.key,
@@ -80,6 +81,7 @@ class OrvoScope extends StatefulWidget {
        describeValue = describeTypeOnly,
        name = null,
        retry = null,
+       queryDefaults = null,
        onCreate = null;
 
   /// The widget below this scope.
@@ -104,6 +106,10 @@ class OrvoScope extends StatefulWidget {
   /// The retry policy of queries that do not set their own (ADR-0023);
   /// `RetryPolicy.none` turns retries off, for example in widget tests.
   final RetryPolicy? retry;
+
+  /// Freshness, cache time and refetch triggers of queries that do not set
+  /// their own (ADR-0044). Root only, like [retry].
+  final QueryDefaults? queryDefaults;
 
   /// An externally owned container, or null to create one.
   final OrvoContainer? container;
@@ -234,6 +240,7 @@ class _OrvoScopeState extends State<OrvoScope> {
           !identical(widget.describeValue, describeTypeOnly) ||
           widget.name != null ||
           widget.retry != null ||
+          widget.queryDefaults != null ||
           widget.restorationId != null) {
         throw NestedScopeError(widget.toString());
       }
@@ -259,6 +266,7 @@ class _OrvoScopeState extends State<OrvoScope> {
           observer: devTools ?? widget.observer,
           describeValue: widget.describeValue,
           retry: widget.retry,
+          queryDefaults: widget.queryDefaults ?? const QueryDefaults(),
         );
     if (devTools != null) {
       DevToolsBridge.instance.attach(devTools, _container, name: widget.name);

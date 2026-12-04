@@ -53,6 +53,14 @@ Watch another async value's `future` and await it. Several at once? A record's `
 
 `dashboard` reloads when either source reloads, keeps its previous data while it does, and fails with a `ParallelWaitError` that carries each failure if a source fails.
 
+## 6. Values that arrive as a stream
+
+Connectivity, push messages, an auth state stream, server-sent events: `stream` turns a `Stream` into an async value. It is loading until the first event, then each event is `AsyncData`; an error event keeps the last data.
+
+{{guide_stream}}
+
+It is subscribed while something watches it. When the last watcher leaves, the subscription is cancelled and the last value stays; the next watcher subscribes again. What the function watched before returning the stream is a dependency: when it changes, the old subscription is cancelled and a new one starts. In tests, `overrideWithStream((ref) => controller.stream)` replaces it.
+
 ## Things to know
 
 - **Async values start on first read.** Defining one does nothing; reading or watching it starts the first run. A test that waits without reading first will wait for nothing.

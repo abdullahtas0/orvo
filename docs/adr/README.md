@@ -68,3 +68,6 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0039](0039-ondispose.md) | `ref.onDispose` ve public `isDisposed` | Kabul |
 | [0040](0040-persist-silme-ve-onyukleme.md) | Kalıcı değeri silmek ve depoyu önceden yüklemek | Kabul |
 | [0041](0041-query-birakma-ve-refetch.md) | Key'siz query'leri bırakmak, `AsyncLoading.refetch`, `requireValue` | Kabul |
+| [0042](0042-stream.md) | `stream`: akıştan beslenen değer | Kabul |
+| [0043](0043-select.md) | `select`: bir değerin bir parçasını izlemek | Kabul |
+| [0044](0044-query-varsayilanlari.md) | Container geneli query varsayılanları ve `invalidate(restartLoading:)` | Kabul |

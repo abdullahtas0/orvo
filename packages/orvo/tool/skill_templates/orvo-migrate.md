@@ -34,6 +34,7 @@ description: >-
   - riverpod `ref.listen` in widgets, `BlocListener` → `ref.listen(def, ...)` in `build` or in `initState`; it stops with the widget.
   - riverpod `ref.onDispose` → `ref.onDispose`; `ref.refresh(p.future)` → `ref.refresh(def)` (never throws); `autoDispose` on a `FutureProvider` → a `query` (released after `cacheTime`), `keepAlive` → `query(keepAlive: true)`.
   - Methods without arguments → `task((ref) async {...})` and `ref.trigger(def)`.
+  - riverpod `StreamProvider` → `stream((ref) => aStream)`; `select` → `def.select(...)`.
   - `ProviderContainer` and `blocTest` → `testContainer` and `record` (see the orvo-testing skill).
 - Replace `emit.isDone` checks after `await` with `ref.cancelSignal`, and pass the signal to the I/O call.
 - Save state on `LifecycleTransition.hidden`, not on `paused` or `detached`: those never arrive on desktop.

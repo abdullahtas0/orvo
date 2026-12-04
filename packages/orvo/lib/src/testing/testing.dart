@@ -37,12 +37,14 @@ OrvoContainer testContainer({
   GraphObserver? observer,
   FlushScheduler scheduler = const SyncScheduler(),
   RetryPolicy? retry,
+  QueryDefaults queryDefaults = const QueryDefaults(),
 }) => OrvoContainer(
   overrides: overrides,
   clock: clock?.now,
   observer: observer,
   scheduler: scheduler,
   retry: retry,
+  queryDefaults: queryDefaults,
 );
 
 /// Lets pending microtasks and zero-delay timers run, [rounds] times. Use it

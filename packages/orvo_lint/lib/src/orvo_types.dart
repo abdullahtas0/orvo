@@ -64,6 +64,7 @@ bool isAsyncValue(DartType? type) {
 /// orvo's functions that create a definition.
 const definitionFactories = {
   'task',
+  'stream',
   'state',
   'derived',
   'asyncDerived',
@@ -83,6 +84,7 @@ const cancellableFactories = {
   'query',
   'action',
   'task',
+  'stream',
   'paged',
 };
 

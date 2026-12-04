@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:orvo/orvo.dart';
 import 'package:orvo/persist.dart';
+import 'package:orvo/query.dart';
 
 // Stand-ins for an app's API.
 class Session {
@@ -356,3 +357,88 @@ void onPayPressed(BuildContext context, Ref ref) => ref.run(payWithCheck, (
   confirm: (Uri uri) => showSecureView(context, uri),
 ));
 // #endregion guide_action_ui
+
+enum Link { wifi, mobile, none }
+
+/// Stand-in for connectivity_plus.
+class Connectivity {
+  Stream<List<Link>> get onConnectivityChanged => const Stream.empty();
+}
+
+// #region guide_stream
+final connectivity = stream(
+  (ref) => Connectivity().onConnectivityChanged,
+  name: 'connectivity',
+);
+
+final isOffline = derived(
+  (ref) => ref.watch(connectivity).valueOrNull?.contains(Link.none) ?? false,
+  name: 'isOffline',
+);
+// #endregion guide_stream
+
+class Me {
+  const Me(this.id, this.name, this.locale);
+  final String id;
+  final String name;
+  final String locale;
+}
+
+class SessionsApi {
+  Future<List<String>> sessions(
+    String? owner, {
+    required CancelSignal cancel,
+  }) async => [];
+}
+
+final me = state<Me?>((ref) => null, name: 'me');
+final sessionsApi = state((ref) => SessionsApi(), name: 'sessionsApi');
+
+// #region guide_select
+final sessions = asyncDerived((ref) async {
+  // Reloads when the account changes, not on every profile refresh.
+  final owner = ref.watch(me.select((m) => m?.id));
+  return ref.read(sessionsApi).sessions(owner, cancel: ref.cancelSignal);
+}, name: 'sessions');
+// #endregion guide_select
+
+// #region guide_query_defaults
+// Lists are refreshed from a server-sent events line on every reconnect:
+// the built-in triggers would load them a second time.
+void runLiveApp() => runApp(
+  const OrvoScope(
+    queryDefaults: QueryDefaults(
+      refetchOnVisible: false,
+      refetchOnReconnect: false,
+    ),
+    child: App(),
+  ),
+);
+// #endregion guide_query_defaults
+
+final liveBookings = query((ref) async => <String>[], name: 'bookings');
+
+// #region guide_restart_loading
+// Called when the live line (re)connects: a load already in flight started
+// after the line went down, so it is the reload.
+void onLiveLineConnected(Ref ref) =>
+    ref.invalidate(liveBookings, restartLoading: false);
+// #endregion guide_restart_loading
+
+// #region guide_why_reload
+/// Prints why each async value or query ran: its first load, a dependency
+/// that changed, or `refresh(name)` (a refresh, an invalidate, a refetch
+/// trigger, polling or a retry).
+final class WhyReload implements GraphObserver {
+  @override
+  void onEvent(GraphEvent event) {
+    if (event case EffectRan(:final node?, :final cause)
+        when node.label.startsWith('async(')) {
+      final by = cause.changedDependency?.label ?? 'its first load';
+      debugPrint('${node.label} ran because of $by');
+    }
+  }
+}
+
+// OrvoScope(observer: WhyReload(), child: const App())
+// #endregion guide_why_reload
