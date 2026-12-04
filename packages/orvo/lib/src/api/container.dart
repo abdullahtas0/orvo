@@ -13,7 +13,7 @@ import '../core/scheduler.dart';
 import 'action_result.dart';
 import 'async_value.dart';
 import 'defs.dart';
-import 'persist.dart' show PersistStore;
+import 'persist.dart' show DeletablePersistStore, PersistStore;
 
 /// Access to other nodes from inside a computation, an action or a widget.
 ///
@@ -491,13 +491,14 @@ final class OrvoContainer implements Ref {
     final restoring = _restoring;
     _restoring = null;
     if (restoring != null && restoring.$2 != null) {
-      final (persist, store!, pending) = restoring;
+      final (persist, store!, pending, initial) = restoring;
       final persister = _Persister(
         this,
         node as SourceNode<Object?>,
         persist,
         store,
         pending,
+        initial,
       );
       _infoOf(node).persister = persister;
       _persisters.add(persister);
@@ -800,7 +801,7 @@ final class OrvoContainer implements Ref {
 
   /// Handed from the node factory to [_resolveNode]: the persisted state
   /// just created, its store, and its restore if it is still running.
-  (Persist, PersistStore?, Future<Object?>?)? _restoring;
+  (Persist, PersistStore?, Future<Object?>?, Object? initial)? _restoring;
 
   /// Reads [persist]'s stored value: at once if the store and the codec
   /// answer synchronously, else as a future. Failures are reported and
@@ -2475,8 +2476,14 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
       // After the initial value: a persisted state created while computing
       // it has picked up its own restore already.
       final restore = container._restore(persist);
+      final computed = initial;
       if (restore.restored) initial = restore.value as X;
-      container._restoring = (persist, restore.store, restore.pending);
+      container._restoring = (
+        persist,
+        restore.store,
+        restore.pending,
+        computed,
+      );
     }
     final node = _graph.source<X>(
       initial,
@@ -3110,6 +3117,7 @@ final class _Persister {
     this.persist,
     this.store,
     Future<Object?>? pending,
+    this.initial,
   ) : _latest = node.peek() {
     pending?.then(
       (value) {
@@ -3132,6 +3140,10 @@ final class _Persister {
   final SourceNode<Object?> node;
   final Persist persist;
   final PersistStore store;
+
+  /// The initial value the definition computed, before any restore: with
+  /// `deleteWhenInitial`, writing it removes the key (ADR-0040).
+  final Object? initial;
 
   /// The value to save next.
   Object? _latest;
@@ -3180,7 +3192,14 @@ final class _Persister {
   void _write() {
     _writing = true;
     final value = _latest;
+    final store = this.store;
     Future<void>.sync(() async {
+      if (persist.deleteWhenInitial &&
+          store is DeletablePersistStore &&
+          value == initial) {
+        await store.delete(persist.key);
+        return;
+      }
       final text = await persist.encode(value);
       await store.write(persist.key, text);
     }).then(

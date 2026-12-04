@@ -665,6 +665,9 @@ abstract interface class Persist {
   /// How long after a change it is saved.
   Duration get debounce;
 
+  /// Whether writing the initial value removes the key instead (ADR-0040).
+  bool get deleteWhenInitial;
+
   /// Decodes stored text: reads the version header, migrates, decodes.
   /// Throws if it cannot.
   FutureOr<Object?> decode(String stored);

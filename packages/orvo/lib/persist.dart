@@ -17,9 +17,11 @@ export 'src/api/offline.dart'
         offlineQueue;
 export 'src/api/persist.dart'
     show
+        DeletablePersistStore,
         MemoryPersistStore,
         PersistCodec,
         PersistStore,
+        PreloadedPersistStore,
         persistStore,
         persisted;
 export 'src/core/errors.dart' show MissingPersistStoreError, PersistError;
