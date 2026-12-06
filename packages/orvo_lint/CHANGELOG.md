@@ -1,4 +1,4 @@
-## Unreleased
+## 1.3.0
 
 - `orvo_inline_select`: a function literal passed to `select` in a computation or in `build`, which makes a new selection on every rerun (orvo issue #55).
 - `orvo_refresh_without_wait`: an `onRefresh` that only calls `ref.invalidate` and so completes before the reload starts, with a quick fix to `() => ref.refresh(def)` (#57).
