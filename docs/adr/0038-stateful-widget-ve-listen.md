@@ -38,3 +38,12 @@
 ## Sonuçlar
 - Yeni public API: `OrvoStatefulWidget`, `OrvoState`, `RefListen.listen`, `OrvoScope.onCreate`.
 - Widget'lar artık `ref`'i ayrı bir nesneden alıyor. `watch` yolunda bir alan erişimi fazladan. Frame benchmark'ı bunu ölçer (ADR-0013).
+
+## Ek (2026-12-06, issue #58)
+Bazı işler widget gittikten sonra yapılır: bir görüntülü odanın async kapanışı, `dispose`'dan planlanan bir post-frame callback, ekran kapandıktan sonra gelen bir bağlantı kopması. Sahadaki uygulama bunun için `initState`'te `ref.container`'ı bir alana kaydediyordu.
+
+Ölçüldü: `dispose`'dan sonra `ref.read`, `ref.set`, `ref.run` ve `ref.container` zaten çalışıyordu (`_WidgetRef` container'ı bırakmıyor). Ama `ref.listen` sessizce abone oluyor ve bu abonelik hiç kapanmıyordu; `ref.watch` hiçbir şey izlemeden okuyordu.
+
+Karar:
+- Dispose sonrası `read`, yazmalar, `run` ve `container` sözleşmenin parçası (INV-65), dartdoc ve widget rehberi bunu söylüyor.
+- Dispose sonrası `watch` ve `listen` `StateError` atar. Widget'ı aşan bir dinleme `ref.container.listen` ile yapılır ve elle iptal edilir.

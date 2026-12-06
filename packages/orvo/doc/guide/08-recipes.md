@@ -123,14 +123,22 @@ class _RouterAppState extends State<RouterApp> {
 When a query is replaced or nothing watches it any more, its `cancelSignal` fires. Hand it to your HTTP client:
 
 ```dart
+/// A Dio token that [signal] cancels. One expression, so it also fits
+/// inside a callback: `cancelToken: cancelTokenFor(ref.cancelSignal)`.
+CancelToken cancelTokenFor(CancelSignal signal) {
+  final token = CancelToken();
+  signal.onCancel(token.cancel);
+  return token;
+}
+
 final userById = family(
   (int id) => query((ref) async {
-    // One line: orvo's cancel signal cancels Dio's request.
-    final token = CancelToken();
-    ref.cancelSignal.onCancel(token.cancel);
     final response = await ref
         .watch(dio)
-        .get<Map<String, Object?>>('/users/$id', cancelToken: token);
+        .get<Map<String, Object?>>(
+          '/users/$id',
+          cancelToken: cancelTokenFor(ref.cancelSignal),
+        );
     return User(response.data!['name']! as String);
   }),
 );
@@ -154,11 +162,11 @@ final userByIdHttp = family(
 );
 ```
 
-No adapter package needed: `onCancel` and `whenCancelled` are all it takes.
+No adapter package needed: `onCancel` and `whenCancelled` are all it takes. Copy `cancelTokenFor` into your app once: it is one expression, so it also fits where a statement cannot go, such as a callback handed to an SDK (`renewToken: () => api.token(cancelToken: cancelTokenFor(ref.cancelSignal))`). orvo_lint names it when a Dio call is missing its token.
 
 ## Pull to refresh
 
-`RefreshIndicator` wants a `Future` that ends when the refresh is done: `onRefresh: () => ref.refresh(def)`, as in the async guide's `ProfileScreen` ([Async data](02-async.md#3-refreshing-and-waiting-for-it)). It never throws; a failure shows in the value. On desktop and the web, add a refresh button too: a mouse does not drag scroll views by default, so pull to refresh is touch-only.
+`RefreshIndicator` wants a `Future` that ends when the refresh is done: `onRefresh: () => ref.refresh(def)`. `() async => ref.invalidate(def)` ends at once, so the spinner stops before the reload starts (orvo_lint: `orvo_refresh_without_wait`, with a quick fix). `ref.refresh` waits, as in the async guide's `ProfileScreen` ([Async data](02-async.md#3-refreshing-and-waiting-for-it)). It never throws; a failure shows in the value. On desktop and the web, add a refresh button too: a mouse does not drag scroll views by default, so pull to refresh is touch-only.
 
 ---
 

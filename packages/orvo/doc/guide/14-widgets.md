@@ -110,6 +110,10 @@ final pushService = derived((ref) {
 
 The callback runs before the value is computed again, and when its node is released or the container is disposed. In async work it runs when the next run starts; in an action, when the run ends; in a widget, when the widget is disposed. Code that holds a container outside widgets (a reconnect timer) can check `container.isDisposed`.
 
+## Work after `dispose`
+
+Some work ends after the widget is gone: an async teardown, a post-frame callback scheduled from `dispose`, a disconnect handler that fires after the screen closed. `ref` stays usable for it: `ref.read`, `ref.set`, `ref.run` and `ref.container` keep working as long as the scope's container lives, so there is no need to keep the container in a field. `ref.watch` and `ref.listen` throw there: nothing would rebuild, and a listener would never be cancelled. To listen past the widget, use `ref.container.listen` and cancel it yourself.
+
 ## Writing from `initState` and `dispose`
 
 Writing a state (`ref.set`, `ref.run`) from `initState`, `dispose` or `build` is safe: under `OrvoScope`, the widgets that depend on it rebuild after the current frame, never during it ([INV-10](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).

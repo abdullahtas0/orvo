@@ -71,6 +71,39 @@ Future<void> onCancelPressed(BuildContext context, Ref ref, String id) async {
 }
 // #endregion guide_attempt
 
+final saveNotifications = action(
+  (ActionRef ref, bool on) async => on,
+  concurrency: Concurrency.drop,
+);
+
+// #region guide_attempt_optimistic
+class NotificationsSwitch extends OrvoStatefulWidget {
+  const NotificationsSwitch({super.key});
+
+  @override
+  OrvoState<NotificationsSwitch> createState() => _NotificationsSwitchState();
+}
+
+class _NotificationsSwitchState extends OrvoState<NotificationsSwitch> {
+  bool on = false;
+
+  Future<void> toggle(bool next) async {
+    final previous = on;
+    setState(() => on = next); // optimistic: the switch moves at once
+    switch (await ref.attempt(saveNotifications, next)) {
+      case ActionDone():
+        break;
+      // A skipped call did not save either: roll back as on a failure.
+      case ActionFailed() || ActionSkipped():
+        if (mounted) setState(() => on = previous);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Switch(value: on, onChanged: toggle);
+}
+// #endregion guide_attempt_optimistic
+
 // #region guide_reset
 class BookingScreen extends OrvoStatefulWidget {
   const BookingScreen({required this.id, super.key});
@@ -240,12 +273,16 @@ class Bookings extends OrvoWidget {
 
   @override
   Widget build(BuildContext context, Ref ref) => switch (ref.watch(bookings)) {
-    // Data, and a reload (or an error) that kept data: no spinner when the
-    // app comes back and the list refetches.
+    // First, so that a failed reload (pull to refresh, a refetch when the
+    // app comes back) shows its error too: `hasValue: true` also matches an
+    // error that kept data. Put it after the next arm to keep the old list
+    // on screen instead.
+    AsyncError(:final error) => Text('Error: $error'),
+    // Data, and a reload that kept data: no spinner while the list
+    // refetches.
     AsyncValue(hasValue: true, :final requireValue) => BookingList(
       requireValue,
     ),
-    AsyncError(:final error) => Text('Error: $error'),
     _ => const CircularProgressIndicator(),
   };
 }
@@ -395,9 +432,12 @@ final me = state<Me?>((ref) => null, name: 'me');
 final sessionsApi = state((ref) => SessionsApi(), name: 'sessionsApi');
 
 // #region guide_select
+// A top-level function: the same selection on every run.
+String? accountId(Me? m) => m?.id;
+
 final sessions = asyncDerived((ref) async {
   // Reloads when the account changes, not on every profile refresh.
-  final owner = ref.watch(me.select((m) => m?.id));
+  final owner = ref.watch(me.select(accountId));
   return ref.read(sessionsApi).sessions(owner, cancel: ref.cancelSignal);
 }, name: 'sessions');
 // #endregion guide_select

@@ -10,6 +10,8 @@ void main() {
     defineReflectiveTests(DefinitionInBuildTest);
     defineReflectiveTests(MissingCancelSignalTest);
     defineReflectiveTests(AsyncDataOnlySwitchTest);
+    defineReflectiveTests(InlineSelectTest);
+    defineReflectiveTests(RefreshWithoutWaitTest);
   });
 }
 
@@ -33,6 +35,13 @@ Def<T> asyncDerived<T>(Future<T> Function(AsyncRef ref) compute) => Def<T>();
 Def<T> action<A, T>(Future<T> Function(ActionRef ref, A argument) body) =>
     Def<T>();
 Def<T> task<T>(Future<T> Function(ActionRef ref) body) => Def<T>();
+extension AsyncControls on Ref {
+  void invalidate(NodeDef<Object?> target) {}
+  Future<Object?> refresh<T>(NodeDef<T> def) async => null;
+}
+extension NodeDefSelect<T> on NodeDef<T> {
+  Def<R> select<R>(R Function(T value) selector) => Def<R>();
+}
 sealed class AsyncValue<T> {
   const AsyncValue();
   bool get hasValue => false;
@@ -385,5 +394,115 @@ String show(Result r) => switch (r) {
   _ => 'other',
 };
 ''');
+  }
+}
+
+@reflectiveTest
+class InlineSelectTest extends _OrvoTest {
+  @override
+  void setUp() {
+    rule = InlineSelect();
+    super.setUp();
+  }
+
+  Future<void> test_inline_in_derived() async {
+    const source = r"""
+import 'package:orvo/orvo.dart';
+final source = state((ref) => 0);
+final reader = derived((ref) => ref.watch(source.select((v) => v + 1)));
+""";
+    await assertDiagnostics(source, [lint(at(source, '(v) => v + 1'), 12)]);
+  }
+
+  Future<void> test_inline_in_build() async {
+    const source = r"""
+import 'package:orvo/orvo.dart';
+final source = state((ref) => 0);
+class Screen {
+  int build(Ref ref) => ref.watch(source.select((v) => v + 1));
+}
+""";
+    await assertDiagnostics(source, [lint(at(source, '(v) => v + 1'), 12)]);
+  }
+
+  Future<void> test_tear_off_is_fine() async {
+    await assertNoDiagnostics(r"""
+import 'package:orvo/orvo.dart';
+final source = state((ref) => 0);
+int next(int v) => v + 1;
+final reader = derived((ref) => ref.watch(source.select(next)));
+""");
+  }
+
+  Future<void> test_once_at_the_top_level_is_fine() async {
+    await assertNoDiagnostics(r"""
+import 'package:orvo/orvo.dart';
+final source = state((ref) => 0);
+final next = source.select((v) => v + 1);
+""");
+  }
+
+  Future<void> test_another_select_is_not_orvo() async {
+    await assertNoDiagnostics(r"""
+import 'package:orvo/orvo.dart';
+class Picker { int select(int Function(int) f) => f(0); }
+final reader = derived((ref) => Picker().select((v) => v + 1));
+""");
+  }
+}
+
+@reflectiveTest
+class RefreshWithoutWaitTest extends _OrvoTest {
+  @override
+  void setUp() {
+    rule = RefreshWithoutWait();
+    super.setUp();
+  }
+
+  static const _setup = r"""
+import 'package:orvo/orvo.dart';
+final cases = asyncDerived((ref) async => 1);
+class RefreshIndicator {
+  RefreshIndicator({required Future<void> Function() onRefresh});
+}
+""";
+
+  Future<void> test_async_arrow() async {
+    const source =
+        '$_setup'
+        'f(Ref ref) => RefreshIndicator(onRefresh: () async => ref.invalidate(cases));\n';
+    const closure = '() async => ref.invalidate(cases)';
+    await assertDiagnostics(source, [
+      lint(at(source, closure), closure.length),
+    ]);
+  }
+
+  Future<void> test_async_block() async {
+    const source =
+        '$_setup'
+        'f(Ref ref) => RefreshIndicator(onRefresh: () async {\n'
+        '  ref.invalidate(cases);\n'
+        '});\n';
+    const closure = '() async {\n  ref.invalidate(cases);\n}';
+    await assertDiagnostics(source, [
+      lint(at(source, closure), closure.length),
+    ]);
+  }
+
+  Future<void> test_refresh_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'f(Ref ref) => RefreshIndicator(onRefresh: () => ref.refresh(cases));\n',
+    );
+  }
+
+  Future<void> test_invalidate_and_more_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'f(Ref ref) => RefreshIndicator(onRefresh: () async {\n'
+      '  ref.invalidate(cases);\n'
+      '  await ref.refresh(cases);\n'
+      '});\n',
+    );
   }
 }

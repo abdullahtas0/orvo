@@ -92,3 +92,17 @@ String apply(String source, List<Edit> edits) {
   }
   return out;
 }
+
+/// An `onRefresh` [callback] that only calls [invalidate] to
+/// `() => ref.refresh(def)`.
+List<Edit> invalidateToRefresh(
+  FunctionExpression callback,
+  MethodInvocation invalidate,
+) {
+  final target = invalidate.target;
+  final def = invalidate.argumentList.arguments.first.toSource();
+  final call = target == null ? 'refresh($def)' : '$target.refresh($def)';
+  return [
+    (offset: callback.offset, length: callback.length, text: '() => $call'),
+  ];
+}

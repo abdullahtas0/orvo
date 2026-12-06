@@ -13,7 +13,7 @@ Bir query, oturum açmış hesabın yalnızca kimliği değişince yeniden yükl
 
 Seçici her çağrıda yeni bir closure olur ve karşılaştırılmaz. Bu yüzden seçim bir `family` üyesi gibi anahtarlanır. Anahtar (kaynak, seçici fonksiyon) çiftidir:
 - **Aynı seçim, aynı node:** aynı tear-off ya da top-level fonksiyonla yapılan seçimler aynı node'u paylaşır. Kaynak aynı family anahtarıysa (`user(3)`) da paylaşılır.
-- **Satır içi closure:** her hesaplamada yeni bir seçim node'u yaratır. Eskisi kimse izlemeyince bir sonraki turda bırakılır (INV-34). Bu, riverpod'un her `watch(p.select(...))`'te kurduğu dinleyicinin karşılığıdır. Bağımlı yalnızca bir bağımlılığı değişince yeniden hesaplandığı için bu maliyet nadir ödenir.
+- **Satır içi closure:** onu çağıran kodun (derived, query, widget `build`) her çalışmasında yeni bir seçim node'u yaratır ve seçiciyi yeniden çalıştırır. Eskisi kimse izlemeyince bir sonraki turda bırakılır (INV-34). Sonuç doğrudur ama bu maliyet, seçimle ilgisiz bir bağımlılık yüzünden olanlar dahil her yeniden çalışmada ödenir (bkz. Ek).
 - **Closure'ın yakaladığı değişkenler:** bir çalışmanın seçimi o çalışmanın closure'ıdır, eski bir seçicinin sonucu yeni çalışmaya sızmaz.
 - **Scope:** kaynak override edilmişse seçim o scope'ta hesaplanır (ADR-0031). Hiçbir şey bildirilmez.
 
@@ -27,3 +27,11 @@ Seçici her çağrıda yeni bir closure olur ve karşılaştırılmaz. Bu yüzde
 ## Sonuçlar
 - Yeni public API: `NodeDefSelect.select`.
 - Alan başına `derived` yazmaya gerek kalmıyor. Kalıcı ve adlandırılmış bir parça isteyen yine `derived` yazabilir.
+
+## Ek (2026-12-06, issue #55)
+İlk metin satır içi seçiciyi önerdi ve maliyetinin nadir ödendiğini söyledi. Sahada bu yanlış çıktı: `ref.watch(me.select((m) => m?.id))` yazan dört query ve bir widget, ilgisiz her yeniden çalışmada yeni bir seçim node'u yarattı. Dart closure'ları kanonikleştirmez, hiçbir şey yakalamayanları bile.
+
+Konum anahtarı yine reddedildi (yukarıdaki gerekçe geçerli). Bunun yerine:
+- Dartdoc, rehber ve örnekler top-level ya da static bir fonksiyon, ya da tear-off öneriyor (`String? accountId(Me? m) => m?.id;`, `me.select(accountId)`).
+- `orvo_lint` 1.3'teki `orvo_inline_select` kuralı, bir hesaplama callback'inde ya da bir widget'ın `build`'inde `select`'e verilen function literal'ı bildiriyor.
+- `select_test.dart` iki durumu da sabitliyor: tear-off'ta seçici bir kez çalışır, satır içinde her yeniden çalışmada çalışır, değer her ikisinde de doğrudur (INV-63).

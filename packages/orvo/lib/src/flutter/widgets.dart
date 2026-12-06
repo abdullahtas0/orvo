@@ -444,7 +444,11 @@ class _OrvoStatefulElement extends StatefulElement {
 /// - `ref.listen` in [initState] (or an event handler) keeps listening
 ///   until the widget is disposed. In [build] it listens while the widget
 ///   keeps calling it.
-/// - [ref] is usable from [initState] on, and until [dispose].
+/// - [ref] is usable from [initState] on. After [dispose], work that
+///   outlives the widget (an async teardown, a post-frame callback, a
+///   handler that fires after the screen closed) can still use `ref.read`,
+///   writes, `ref.run` and `ref.container`, as long as the scope's container
+///   lives; `ref.watch` and `ref.listen` throw a [StateError].
 abstract class OrvoState<T extends OrvoStatefulWidget> extends State<T> {
   late final _WidgetRef _ref = _WidgetRef(this);
 
@@ -587,6 +591,7 @@ final class _WidgetRef implements Ref, ListenHost, DisposeHost {
     void Function(T? previous, T next) listener, {
     required bool fireImmediately,
   }) {
+    _checkNotDisposed('listen');
     void call(Object? previous, Object? next) =>
         listener(previous as T?, next as T);
     final building = _building;
@@ -647,8 +652,21 @@ final class _WidgetRef implements Ref, ListenHost, DisposeHost {
     if (callbacks != null) runDisposeCallbacks(callbacks);
   }
 
+  /// `watch` and `listen` belong to a live widget: after dispose nothing
+  /// would rebuild, and a listener would never be cancelled (INV-65).
+  void _checkNotDisposed(String method) {
+    if (_disposed) {
+      throw StateError(
+        'ref.$method after ${_state.widget.runtimeType} was disposed. '
+        'ref.read, writes, ref.run and ref.container still work; to listen '
+        'past the widget, use ref.container.listen and cancel it yourself.',
+      );
+    }
+  }
+
   @override
   T watch<T>(NodeDef<T> def) {
+    _checkNotDisposed('watch');
     final node = container.nodeOf(def);
     final watcher = _watcher!;
     if (!watcher.isTracking &&

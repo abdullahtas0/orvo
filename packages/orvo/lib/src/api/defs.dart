@@ -454,16 +454,22 @@ extension NodeDefSelect<T> on NodeDef<T> {
   /// by `==` (or [equals]).
   ///
   /// ```dart
+  /// String? accountId(Me? m) => m?.id;
+  ///
   /// final sessions = query((ref) async {
   ///   // Reloads when the account changes, not on every profile refresh.
-  ///   final owner = ref.watch(me.select((m) => m?.id));
+  ///   final owner = ref.watch(me.select(accountId));
   ///   return api.sessions(owner, cancel: ref.cancelSignal);
   /// });
   /// ```
   ///
-  /// Write the selector inline: it is not compared, the selected value is.
-  /// A selection is keyed like a `family` member: nothing to declare, and
-  /// released when nothing watches it.
+  /// A selection is keyed like a `family` member, by this definition and
+  /// the selector function: nothing to declare, and released when nothing
+  /// watches it. Pass a top-level or static function, or a tear-off. A
+  /// function literal is a new function each time the code around it runs,
+  /// so one written in a `derived`, a query or a widget's `build` makes a
+  /// new selection, and runs the selector again, on every rerun. The result
+  /// is still right; orvo_lint's `orvo_inline_select` points at it.
   DerivedDef<R> select<R>(
     R Function(T value) selector, {
     Equality<R>? equals,
@@ -569,8 +575,8 @@ AsyncDerivedDef<T> stream<T>(
 /// ```
 ///
 /// It is an ordinary action whose argument is `null`: watch it for its
-/// state, `ref.run(signOut, null)` and `ref.attempt(signOut, null)` work
-/// too.
+/// state; `ref.attemptTrigger(signOut)` tells how the call ended, and
+/// `ref.run(signOut, null)` works too.
 ActionDef<Null, T> task<T>(
   FutureOr<T> Function(ActionRef ref) body, {
   Concurrency concurrency = Concurrency.concurrent,

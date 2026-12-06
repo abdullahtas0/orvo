@@ -75,16 +75,22 @@ class Bookings extends OrvoWidget {
 
   @override
   Widget build(BuildContext context, Ref ref) => switch (ref.watch(bookings)) {
-    // Data, and a reload (or an error) that kept data: no spinner when the
-    // app comes back and the list refetches.
+    // First, so that a failed reload (pull to refresh, a refetch when the
+    // app comes back) shows its error too: `hasValue: true` also matches an
+    // error that kept data. Put it after the next arm to keep the old list
+    // on screen instead.
+    AsyncError(:final error) => Text('Error: $error'),
+    // Data, and a reload that kept data: no spinner while the list
+    // refetches.
     AsyncValue(hasValue: true, :final requireValue) => BookingList(
       requireValue,
     ),
-    AsyncError(:final error) => Text('Error: $error'),
     _ => const CircularProgressIndicator(),
   };
 }
 ```
+
+A failed reload is an `AsyncError` that kept the previous data, so it has a value too. Where the error arm goes decides what the user sees: before the `hasValue` arm, as above, a failed pull to refresh shows the error; after it, the old data stays on screen and the error is silent. Pick the first unless the screen shows the error some other way (a snack bar from a `ref.listen`).
 
 `requireValue` is the data whenever `hasValue` is true, also when `T` is nullable and the data was `null` (where `valueOrNull?` would not match).
 

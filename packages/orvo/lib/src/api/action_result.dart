@@ -15,6 +15,10 @@ import '../core/errors.dart' show ActionCancelReason;
 ///     break; // a dropped double tap, a superseded or debounced call
 /// }
 /// ```
+///
+/// A skipped call did not run. If the UI changed before the call (an
+/// optimistic switch), roll it back on [ActionSkipped] as on
+/// [ActionFailed]: `case ActionFailed() || ActionSkipped():`.
 sealed class ActionResult<T> {
   const ActionResult();
 }

@@ -110,14 +110,22 @@ final dio = state((ref) => Dio(), name: 'dio');
 final httpClient = state((ref) => http.Client(), name: 'httpClient');
 
 // #region cancel_dio
+/// A Dio token that [signal] cancels. One expression, so it also fits
+/// inside a callback: `cancelToken: cancelTokenFor(ref.cancelSignal)`.
+CancelToken cancelTokenFor(CancelSignal signal) {
+  final token = CancelToken();
+  signal.onCancel(token.cancel);
+  return token;
+}
+
 final userById = family(
   (int id) => query((ref) async {
-    // One line: orvo's cancel signal cancels Dio's request.
-    final token = CancelToken();
-    ref.cancelSignal.onCancel(token.cancel);
     final response = await ref
         .watch(dio)
-        .get<Map<String, Object?>>('/users/$id', cancelToken: token);
+        .get<Map<String, Object?>>(
+          '/users/$id',
+          cancelToken: cancelTokenFor(ref.cancelSignal),
+        );
     return User(response.data!['name']! as String);
   }),
 );

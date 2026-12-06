@@ -39,7 +39,7 @@ description: >-
 - Replace `emit.isDone` checks after `await` with `ref.cancelSignal`, and pass the signal to the I/O call.
 - Save state on `LifecycleTransition.hidden`, not on `paused` or `detached`: those never arrive on desktop.
 - Collections compare by identity: replace in-place mutation (`list.add` then `notifyListeners()`) with writing a new collection.
-- Ported `switch`es that only show data for `AsyncData` flash a spinner on every background refetch: put `AsyncValue(hasValue: true, :final requireValue)` before the loading arm.
+- Ported `switch`es that only show data for `AsyncData` flash a spinner on every background refetch: put `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, and keep the `AsyncError()` arm above it: `hasValue: true` also matches a failed reload that kept data, and riverpod's `when` shows that error by default (`skipError: false`).
 - An action's state outlives the screen (unlike a widget's local error flag): `ref.reset(action)` when the screen opens, or use `ref.attempt` and keep the outcome in the widget.
 - Keep behavior the same first; add policies (debounce, drop) in a separate change.
 

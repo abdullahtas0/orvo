@@ -72,6 +72,57 @@ void main() {
     c.dispose();
   });
 
+  group('selector identity (issue #55)', () {
+    ({int id, int other}) initial(Ref ref) => (id: 1, other: 0);
+
+    test('INV-63: a tear-off keeps one selection across unrelated reruns', () {
+      final source = state<({int id, int other})>(initial);
+      final bump = state((ref) => 0);
+      var calls = 0;
+      int pick(({int id, int other}) v) {
+        calls++;
+        return v.id;
+      }
+
+      final reader = derived<int>((ref) {
+        ref.watch(bump);
+        return ref.watch(source.select(pick));
+      });
+      final c = OrvoContainer();
+      c.listen(reader, (_, _) {});
+      for (var i = 1; i <= 3; i++) {
+        c.set(bump.to(i));
+        expect(c.read(reader), 1);
+      }
+      expect(calls, 1);
+      c.dispose();
+    });
+
+    test('INV-63: an inline selector is a new selection on every rerun, '
+        'and still correct', () {
+      final source = state<({int id, int other})>(initial);
+      final bump = state((ref) => 0);
+      var calls = 0;
+      final reader = derived<int>((ref) {
+        ref.watch(bump);
+        return ref.watch(
+          source.select((v) {
+            calls++;
+            return v.id;
+          }),
+        );
+      });
+      final c = OrvoContainer();
+      c.listen(reader, (_, _) {});
+      for (var i = 1; i <= 3; i++) {
+        c.set(bump.to(i));
+        expect(c.read(reader), 1);
+      }
+      expect(calls, 4);
+      c.dispose();
+    });
+  });
+
   test('a record of several fields; custom equality', () {
     final me = state((ref) => Me('1', 'Ada'));
     var runs = 0;

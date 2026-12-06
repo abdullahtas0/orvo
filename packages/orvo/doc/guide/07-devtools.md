@@ -63,7 +63,7 @@ final class WhyReload implements GraphObserver {
 // OrvoScope(observer: WhyReload(), child: const App())
 ```
 
-A query that reloads because of a dependency you did not expect often reads a whole object where it needs one field: `ref.watch(me.select((m) => m?.id))` reloads it only when the id changes.
+A query that reloads because of a dependency you did not expect often reads a whole object where it needs one field: `ref.watch(me.select(accountId))`, with `String? accountId(Me? m) => m?.id;` at the top level, reloads it only when the id changes.
 
 ## Privacy
 

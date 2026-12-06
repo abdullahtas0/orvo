@@ -188,8 +188,9 @@ class MissingCancelSignal extends AnalysisRule {
     CancelKind.signal => "'$name: ref.cancelSignal'",
     CancelKind.httpAbort => "'$name: ref.cancelSignal.whenCancelled'",
     CancelKind.dioToken =>
-      "a CancelToken that ref.cancelSignal cancels: "
-          "'final token = CancelToken(); ref.cancelSignal.onCancel(token.cancel);'",
+      "a CancelToken that ref.cancelSignal cancels, such as "
+          "'$name: cancelTokenFor(ref.cancelSignal)' with the helper from "
+          "orvo's Dio recipe",
   };
 }
 
@@ -251,7 +252,9 @@ class AsyncDataOnlySwitch extends AnalysisRule {
         'data, shows the loading case instead.',
     correctionMessage:
         "Try matching 'AsyncValue(hasValue: true, :final requireValue)' "
-        'before the loading case.',
+        "before the loading case, and 'AsyncError()' before both if a "
+        "failed reload should show its error: 'hasValue: true' also "
+        'matches an error that kept data.',
     severity: DiagnosticSeverity.INFO,
   );
 
@@ -360,5 +363,133 @@ class _AsyncSwitchVisitor extends SimpleAstVisitor<void> {
     if (AsyncDataOnlySwitch.dataOnly(node.expression, patterns, bodies)) {
       rule.reportAtToken(node.switchKeyword);
     }
+  }
+}
+
+/// A function literal passed to `select` in code that reruns (a computation
+/// or a widget's `build`): a selection is keyed by its selector function,
+/// and a literal is a new function on every run, so every rerun makes a new
+/// selection and runs the selector again.
+class InlineSelect extends AnalysisRule {
+  static const code = LintCode(
+    'orvo_inline_select',
+    'An inline selector makes a new selection on every rerun.',
+    correctionMessage:
+        "Try a top-level or static function, or a tear-off: "
+        "'def.select(pick)'.",
+    severity: DiagnosticSeverity.WARNING,
+  );
+
+  InlineSelect()
+    : super(
+        name: 'orvo_inline_select',
+        description:
+            'select is keyed by its selector function; a function literal '
+            'in a computation or in build is a new selection on every rerun.',
+      );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  /// The definitions whose callback runs again (a family's runs once per
+  /// key, so it is left out).
+  static final _rerunning = definitionFactories.difference({'family'});
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    registry.addMethodInvocation(this, _SelectVisitor(this));
+  }
+
+  /// Whether [node] runs again and again: in a `build` method or in the
+  /// callback of a definition.
+  static bool reruns(AstNode node) {
+    if (enclosingOrvoCallback(node, _rerunning) != null) return true;
+    for (AstNode? n = node.parent; n != null; n = n.parent) {
+      if (n is MethodDeclaration) return n.name.lexeme == 'build';
+    }
+    return false;
+  }
+}
+
+class _SelectVisitor extends SimpleAstVisitor<void> {
+  _SelectVisitor(this.rule);
+  final InlineSelect rule;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (node.methodName.name != 'select') return;
+    if (!isFromOrvo(node.methodName.element)) return;
+    final args = node.argumentList.arguments;
+    if (args.isEmpty) return;
+    final selector = args.first;
+    if (selector is! FunctionExpression) return;
+    if (InlineSelect.reruns(node)) rule.reportAtNode(selector);
+  }
+}
+
+/// A `RefreshIndicator.onRefresh` (or any `onRefresh`) callback that only
+/// invalidates: it completes at once, so the spinner stops before the
+/// reload has started. `ref.refresh` completes when the load settles.
+class RefreshWithoutWait extends AnalysisRule {
+  static const code = LintCode(
+    'orvo_refresh_without_wait',
+    "This 'onRefresh' completes before the reload starts.",
+    correctionMessage:
+        "Try '() => ref.refresh(def)', which completes when the load "
+        'settles.',
+    severity: DiagnosticSeverity.WARNING,
+  );
+
+  RefreshWithoutWait()
+    : super(
+        name: 'orvo_refresh_without_wait',
+        description:
+            'An onRefresh that only calls ref.invalidate ends the refresh '
+            'indicator at once; return ref.refresh(def) instead.',
+      );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    registry.addNamedArgument(this, _RefreshVisitor(this));
+  }
+
+  /// The orvo `invalidate` call that is all [callback] does, or null.
+  static MethodInvocation? onlyInvalidate(FunctionExpression callback) {
+    final expression = switch (callback.body) {
+      ExpressionFunctionBody(:final expression) => expression,
+      BlockFunctionBody(:final block)
+          when block.statements.length == 1 &&
+              block.statements.single is ExpressionStatement =>
+        (block.statements.single as ExpressionStatement).expression,
+      _ => null,
+    };
+    if (expression is! MethodInvocation) return null;
+    if (expression.methodName.name != 'invalidate') return null;
+    if (!isFromOrvo(expression.methodName.element)) return null;
+    if (expression.argumentList.arguments.isEmpty) return null;
+    return expression;
+  }
+}
+
+class _RefreshVisitor extends SimpleAstVisitor<void> {
+  _RefreshVisitor(this.rule);
+  final RefreshWithoutWait rule;
+
+  @override
+  void visitNamedArgument(NamedArgument node) {
+    if (node.name.lexeme != 'onRefresh') return;
+    final callback = node.argumentExpression;
+    if (callback is! FunctionExpression) return;
+    if (RefreshWithoutWait.onlyInvalidate(callback) == null) return;
+    rule.reportAtNode(callback);
   }
 }

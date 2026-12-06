@@ -63,3 +63,6 @@ Hepsi `Ref` üzerinde extension olarak eklenir, `Ref` arayüzüne üye eklenmez.
 - Yeni public tipler: `ActionResult`, `ActionDone`, `ActionFailed`, `ActionSkipped`, `Invalidatable`. Yeni fonksiyon: `task`.
 - `invalidate`'e `Object` tipinde bir değişken veren kod artık derlenmez. Bugün bu kod ya geçerli bir hedef veriyordu (tip yazılarak düzelir) ya da çalışma zamanında hata atıyordu.
 - `orvo_lint`, `task`'ı tanım fabrikası ve iptal edilebilir gövde olarak tanır.
+
+## Ek (2026-12-06, issue #58)
+`task` için `ref.attemptTrigger(task)` eklendi: `ref.attempt(task, null)` ile aynı sonucu (`ActionDone`, `ActionFailed`, `ActionSkipped`) döner ve asla throw etmez. `trigger`/`triggerOrThrow` ikilisinin `attempt` karşılığı eksikti. INV-56 (attempt ile runOrThrow aynı sonucu söyler) bunu da kapsar.

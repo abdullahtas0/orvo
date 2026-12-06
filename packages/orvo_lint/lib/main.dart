@@ -28,8 +28,11 @@ class OrvoLintPlugin extends Plugin {
       ..registerWarningRule(DefinitionInBuild())
       ..registerWarningRule(MissingCancelSignal())
       ..registerWarningRule(AsyncDataOnlySwitch())
+      ..registerWarningRule(InlineSelect())
+      ..registerWarningRule(RefreshWithoutWait())
       ..registerFixForRule(WatchInEventHandler.code, UseRead.new)
       ..registerFixForRule(MissingCancelSignal.code, PassCancelSignal.new)
+      ..registerFixForRule(RefreshWithoutWait.code, UseRefresh.new)
       ..registerAssist(ConvertToOrvoWidget.new);
   }
 }

@@ -77,6 +77,36 @@ Future<void> onCancelPressed(BuildContext context, Ref ref, String id) async {
 }
 ```
 
+`break` on a skip is right only when nothing changed before the call. If the UI changed first (an optimistic switch on a settings page), a skipped call did not save either: roll it back as on a failure.
+
+```dart
+class NotificationsSwitch extends OrvoStatefulWidget {
+  const NotificationsSwitch({super.key});
+
+  @override
+  OrvoState<NotificationsSwitch> createState() => _NotificationsSwitchState();
+}
+
+class _NotificationsSwitchState extends OrvoState<NotificationsSwitch> {
+  bool on = false;
+
+  Future<void> toggle(bool next) async {
+    final previous = on;
+    setState(() => on = next); // optimistic: the switch moves at once
+    switch (await ref.attempt(saveNotifications, next)) {
+      case ActionDone():
+        break;
+      // A skipped call did not save either: roll back as on a failure.
+      case ActionFailed() || ActionSkipped():
+        if (mounted) setState(() => on = previous);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Switch(value: on, onChanged: toggle);
+}
+```
+
 `ref.runOrThrow` gives the same outcome as an exception: the error, or `ActionCancelled` with the reason it did not run:
 
 ```dart
@@ -115,7 +145,7 @@ class SignOutButton extends OrvoWidget {
 }
 ```
 
-It is an ordinary action: watch it, override it, or run it with `ref.run(signOut, null)`.
+It is an ordinary action: watch it, override it, or run it with `ref.run(signOut, null)`. `ref.attemptTrigger(signOut)` is `ref.attempt` for a task: it tells `ActionDone`, `ActionFailed` and `ActionSkipped` apart, and never throws. `ref.triggerOrThrow` throws instead.
 
 ## Inside an action
 

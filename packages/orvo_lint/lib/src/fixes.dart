@@ -89,7 +89,7 @@ class PassCancelSignal extends ResolvedCorrectionProducer {
     final callback = enclosingOrvoCallback(call, cancellableFactories);
     final ref = callback == null ? null : refName(callback);
     if (missing == null || ref == null) return;
-    // Dio's CancelToken needs a statement before the call: no quick fix.
+    // Dio's CancelToken needs a helper the app declares: no quick fix.
     final value = switch (missing.kind) {
       CancelKind.signal => '$ref.cancelSignal',
       CancelKind.httpAbort => '$ref.cancelSignal.whenCancelled',
@@ -131,5 +131,32 @@ class ConvertToOrvoWidget extends ResolvedCorrectionProducer {
     final edits = toOrvoWidget(declaration);
     if (edits == null) return;
     await _applyEdits(builder, file, edits, importOrvo: true);
+  }
+}
+
+/// An `onRefresh` that only invalidates to `() => ref.refresh(def)`.
+class UseRefresh extends ResolvedCorrectionProducer {
+  static const _kind = FixKind(
+    'orvo.fix.useRefresh',
+    DartFixKindPriority.standard,
+    "Use 'ref.refresh'",
+  );
+
+  UseRefresh({required super.context});
+
+  @override
+  CorrectionApplicability get applicability =>
+      CorrectionApplicability.acrossSingleFile;
+
+  @override
+  FixKind get fixKind => _kind;
+
+  @override
+  Future<void> compute(ChangeBuilder builder) async {
+    final callback = node.thisOrAncestorOfType<FunctionExpression>();
+    if (callback == null) return;
+    final invalidate = RefreshWithoutWait.onlyInvalidate(callback);
+    if (invalidate == null) return;
+    await _applyEdits(builder, file, invalidateToRefresh(callback, invalidate));
   }
 }
