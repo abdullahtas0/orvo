@@ -1,4 +1,4 @@
-## Unreleased
+## 1.9.0
 
 Small things from moving a 25-screen app to 1.8 (issues #55 to #58).
 

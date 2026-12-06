@@ -8,7 +8,7 @@ Add it to `analysis_options.yaml` at the root of your package or workspace, then
 
 ```yaml
 plugins:
-  orvo_lint: ^1.1.0
+  orvo_lint: ^1.3.0
 ```
 
 No `dev_dependencies` entry is needed. Requires Dart 3.13 or later (analysis server plugins).

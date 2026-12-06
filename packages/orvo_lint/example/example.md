@@ -4,7 +4,7 @@
 
 ```yaml
 plugins:
-  orvo_lint: ^1.1.0
+  orvo_lint: ^1.3.0
 ```
 
 Code the rules report, with the quick fix each one offers:
