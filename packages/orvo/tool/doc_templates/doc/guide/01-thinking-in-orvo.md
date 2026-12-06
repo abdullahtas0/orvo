@@ -30,7 +30,7 @@ Writing is just as uniform: `ref.set(def.to(value))` and `ref.update(def, (old) 
 
 {{guide_select}}
 
-The selector is written inline; the selected value is what is compared, by `==` or by the `equals:` you pass. No extra definition to declare, and a selection nobody watches is released.
+The selected value is what is compared, by `==` or by the `equals:` you pass. No extra definition to declare, and a selection nobody watches is released. The selection itself is keyed by the selector function, so pass a top-level or static function, or a tear-off: a function literal written in a `derived`, a query or a `build` is a new function on every run, and makes a new selection each time (the value stays right, but the selector runs again). [orvo_lint](https://pub.dev/packages/orvo_lint) points these out.
 
 ## 3. A change travels through a graph, once
 

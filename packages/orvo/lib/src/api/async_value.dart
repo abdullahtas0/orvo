@@ -29,7 +29,8 @@ sealed class AsyncValue<T> {
   /// [StateError] otherwise. Unlike `valueOrNull!`, it is right for a
   /// nullable [T], and in a pattern after `hasValue: true` it never throws:
   /// `AsyncValue(hasValue: true, :final requireValue)` matches data, and
-  /// loading or an error that kept data.
+  /// loading or an error that kept data. Match `AsyncError()` before it
+  /// if a failed reload should show its error rather than the old data.
   T get requireValue {
     if (!hasValue) {
       throw StateError('$runtimeType has no value');
@@ -71,12 +72,14 @@ final class AsyncIdle<T> extends AsyncValue<T> {
 /// Work in progress; [previous] is the last data, if any.
 ///
 /// To keep showing data while it reloads (a background refetch when the
-/// app comes back), match "has a value" before loading:
+/// app comes back), match "has a value" before loading. An error that kept
+/// data has a value too: match `AsyncError` first if a failed reload should
+/// show its error.
 ///
 /// ```dart
 /// switch (ref.watch(bookings)) {
-///   AsyncValue(hasValue: true, :final requireValue) => BookingList(requireValue),
 ///   AsyncError(:final error) => ErrorPanel(error),
+///   AsyncValue(hasValue: true, :final requireValue) => BookingList(requireValue),
 ///   _ => const Spinner(),
 /// }
 /// ```

@@ -1,5 +1,16 @@
 ## Unreleased
 
+Small things from moving a 25-screen app to 1.8 (issues #55 to #58).
+
+- `ref.attemptTrigger(task)`: `ref.attempt` for an action without an argument ([ADR-0037](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0037-action-ve-ref-ergonomisi.md)).
+- **Behavior change:** after an `OrvoState` is disposed, `ref.watch` and `ref.listen` throw a `StateError`. Before, `listen` subscribed and was never cancelled, and `watch` only read. `ref.read`, writes, `ref.run` and `ref.container` keep working there, for an async teardown or a post-frame callback; this is now documented and tested ([ADR-0038](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0038-stateful-widget-ve-listen.md)).
+- `select`: the docs now recommend a top-level or static selector, or a tear-off. A selection is keyed by its selector function, so a function literal in a `derived`, a query or a `build` made a new selection on every rerun ([ADR-0043](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0043-select.md)).
+- Guides:
+  - An `AsyncError` that kept data has a value too: match `AsyncError()` before `AsyncValue(hasValue: true, ...)` when a failed reload should show its error.
+  - Roll back an optimistic UI change on `ActionSkipped` as on `ActionFailed`.
+  - Work after `dispose` in an `OrvoState`.
+  - The Dio recipe has a one-expression `cancelTokenFor(ref.cancelSignal)` helper; pull to refresh warns about `() async => ref.invalidate(def)`.
+
 ## 1.8.0
 
 - `QueryDefaults`: `OrvoScope(queryDefaults:)` / `OrvoContainer(queryDefaults:)` set `staleTime`, `cacheTime`, `refetchOnVisible` and `refetchOnReconnect` for every query that does not set its own. `invalidate(restartLoading: false)` lets a load in flight count as the reload ([ADR-0044](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0044-query-varsayilanlari.md)).

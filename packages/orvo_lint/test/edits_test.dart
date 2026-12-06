@@ -139,4 +139,25 @@ class Title extends OrvoWidget {
       expect(toOrvoWidget(first<ClassDeclaration>('class A {}')), isNull);
     });
   });
+
+  group('invalidate to refresh', () {
+    test('an async arrow', () {
+      const source =
+          'f() => x(onRefresh: () async => ref.invalidate(cases), child: c);';
+      final f = first<FunctionExpression>(source, (f) => f.body.isAsynchronous);
+      expect(
+        apply(source, invalidateToRefresh(f, call(source, 'invalidate'))),
+        'f() => x(onRefresh: () => ref.refresh(cases), child: c);',
+      );
+    });
+
+    test('a block', () {
+      const source = 'f() => x(onRefresh: () async { ref.invalidate(a(1)); });';
+      final f = first<FunctionExpression>(source, (f) => f.body.isAsynchronous);
+      expect(
+        apply(source, invalidateToRefresh(f, call(source, 'invalidate'))),
+        'f() => x(onRefresh: () => ref.refresh(a(1)));',
+      );
+    });
+  });
 }

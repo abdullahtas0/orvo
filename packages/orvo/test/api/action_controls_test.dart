@@ -170,6 +170,43 @@ void main() {
       expect(first!.isCancelled, isTrue);
     });
 
+    test(
+      'attemptTrigger: done, failed, dropped, disposed (issue #58)',
+      () async {
+        final restore = task((ref) async => 'premium');
+        expect(
+          await c.attemptTrigger(restore),
+          const ActionDone<String>('premium'),
+        );
+
+        final broken = task<int>((ref) async => throw StateError('offline'));
+        final failed = await c.attemptTrigger(broken);
+        expect(failed, isA<ActionFailed<int>>());
+        expect((failed as ActionFailed<int>).error, isA<StateError>());
+
+        final done = Completer<void>();
+        final once = task((ref) => done.future, concurrency: Concurrency.drop);
+        final first = c.attemptTrigger(once);
+        expect(
+          await c.attemptTrigger(once),
+          const ActionSkipped<void>(ActionCancelReason.dropped),
+        );
+        done.complete();
+        expect(await first, isA<ActionDone<void>>());
+
+        final other = OrvoContainer()..dispose();
+        expect(
+          await other.attemptTrigger(restore),
+          const ActionSkipped<String>(ActionCancelReason.disposed),
+        );
+      },
+    );
+
+    test('INV-56: attemptTrigger agrees with attempt(task, null)', () async {
+      final ping = task((ref) async => 1);
+      expect(await c.attemptTrigger(ping), await c.attempt(ping, null));
+    });
+
     test('can be overridden', () async {
       final ping = task((ref) async => 'real');
       final test = OrvoContainer(

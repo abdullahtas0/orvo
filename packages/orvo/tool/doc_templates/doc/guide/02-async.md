@@ -39,6 +39,8 @@ A reload (a refresh, a refetch when the app comes back, a new dependency) is `As
 
 {{guide_has_value}}
 
+A failed reload is an `AsyncError` that kept the previous data, so it has a value too. Where the error arm goes decides what the user sees: before the `hasValue` arm, as above, a failed pull to refresh shows the error; after it, the old data stays on screen and the error is silent. Pick the first unless the screen shows the error some other way (a snack bar from a `ref.listen`).
+
 `requireValue` is the data whenever `hasValue` is true, also when `T` is nullable and the data was `null` (where `valueOrNull?` would not match).
 
 `AsyncLoading.refetch` tells a reload of the same inputs from a load for new ones. Same filter, refreshing: keep the old grid. A new filter: the old photos belong to the previous one.

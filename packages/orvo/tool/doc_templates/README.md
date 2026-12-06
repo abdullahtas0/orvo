@@ -244,7 +244,7 @@ Coming from provider, riverpod or bloc? The [migration guide](https://github.com
 
 ## Lints and quick fixes
 
-[`orvo_lint`](https://pub.dev/packages/orvo_lint) warns while you type about the mistakes that compile but do not work: `ref.watch` in an `onPressed` (it only reads there), a definition created in `build` (a new one on every build), a request inside a query or an action that is not given the ref's cancel signal (orvo's `CancelSignal`, Dio's `CancelToken`, http's `abortTrigger`), and a `switch` that shows a spinner on every background refetch. Alt+Enter fixes the first and the cancel signal, and converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`. Add it to `analysis_options.yaml`:
+[`orvo_lint`](https://pub.dev/packages/orvo_lint) warns while you type about the mistakes that compile but do not work: `ref.watch` in an `onPressed` (it only reads there), a definition created in `build` (a new one on every build), a request inside a query or an action that is not given the ref's cancel signal (orvo's `CancelSignal`, Dio's `CancelToken`, http's `abortTrigger`), a `switch` that shows a spinner on every background refetch, a selector written inline where it makes a new selection on every rerun, and an `onRefresh` that ends before the reload starts. Alt+Enter fixes the first, the cancel signal and the `onRefresh`, and converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`. Add it to `analysis_options.yaml`:
 
 ```yaml
 plugins:

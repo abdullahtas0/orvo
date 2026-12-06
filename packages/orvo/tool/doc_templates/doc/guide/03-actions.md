@@ -43,6 +43,10 @@ When the caller needs the outcome, `ref.attempt` tells the three cases apart and
 
 {{guide_attempt}}
 
+`break` on a skip is right only when nothing changed before the call. If the UI changed first (an optimistic switch on a settings page), a skipped call did not save either: roll it back as on a failure.
+
+{{guide_attempt_optimistic}}
+
 `ref.runOrThrow` gives the same outcome as an exception: the error, or `ActionCancelled` with the reason it did not run:
 
 {{guide_run_or_throw}}
@@ -53,7 +57,7 @@ Sign out, clear, retry: `task` defines an action whose body takes only `ref`, an
 
 {{guide_task}}
 
-It is an ordinary action: watch it, override it, or run it with `ref.run(signOut, null)`.
+It is an ordinary action: watch it, override it, or run it with `ref.run(signOut, null)`. `ref.attemptTrigger(signOut)` is `ref.attempt` for a task: it tells `ActionDone`, `ActionFailed` and `ActionSkipped` apart, and never throws. `ref.triggerOrThrow` throws instead.
 
 ## Inside an action
 

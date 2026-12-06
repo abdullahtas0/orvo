@@ -38,11 +38,11 @@ When a query is replaced or nothing watches it any more, its `cancelSignal` fire
 
 {{cancel_http}}
 
-No adapter package needed: `onCancel` and `whenCancelled` are all it takes.
+No adapter package needed: `onCancel` and `whenCancelled` are all it takes. Copy `cancelTokenFor` into your app once: it is one expression, so it also fits where a statement cannot go, such as a callback handed to an SDK (`renewToken: () => api.token(cancelToken: cancelTokenFor(ref.cancelSignal))`). orvo_lint names it when a Dio call is missing its token.
 
 ## Pull to refresh
 
-`RefreshIndicator` wants a `Future` that ends when the refresh is done: `onRefresh: () => ref.refresh(def)`, as in the async guide's `ProfileScreen` ([Async data](02-async.md#3-refreshing-and-waiting-for-it)). It never throws; a failure shows in the value. On desktop and the web, add a refresh button too: a mouse does not drag scroll views by default, so pull to refresh is touch-only.
+`RefreshIndicator` wants a `Future` that ends when the refresh is done: `onRefresh: () => ref.refresh(def)`. `() async => ref.invalidate(def)` ends at once, so the spinner stops before the reload starts (orvo_lint: `orvo_refresh_without_wait`, with a quick fix). `ref.refresh` waits, as in the async guide's `ProfileScreen` ([Async data](02-async.md#3-refreshing-and-waiting-for-it)). It never throws; a failure shows in the value. On desktop and the web, add a refresh button too: a mouse does not drag scroll views by default, so pull to refresh is touch-only.
 
 ---
 

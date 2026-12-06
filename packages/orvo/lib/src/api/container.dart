@@ -3210,6 +3210,9 @@ extension ActionControls on Ref {
   ///   case ActionSkipped(): break;
   /// }
   /// ```
+  ///
+  /// When the UI changed before the call (optimistically), roll it back on
+  /// [ActionSkipped] too: the call did not run.
   Future<ActionResult<T>> attempt<A, T>(ActionDef<A, T> action, A argument) =>
       container._attempt(action, argument);
 
@@ -3220,6 +3223,15 @@ extension ActionControls on Ref {
   /// Like [trigger], but like [Ref.runOrThrow].
   Future<T> triggerOrThrow<T>(ActionDef<Null, T> action) =>
       runOrThrow(action, null);
+
+  /// Like [attempt], for an action without an argument, made with `task`:
+  /// [ActionDone], [ActionFailed] or [ActionSkipped]. Never throws.
+  ///
+  /// ```dart
+  /// switch (await ref.attemptTrigger(restorePurchases)) { ... }
+  /// ```
+  Future<ActionResult<T>> attemptTrigger<T>(ActionDef<Null, T> action) =>
+      attempt(action, null);
 }
 
 /// Loads the next page of a `paged` definition in [container] (ADR-0026).

@@ -1,3 +1,10 @@
+## Unreleased
+
+- `orvo_inline_select`: a function literal passed to `select` in a computation or in `build`, which makes a new selection on every rerun (orvo issue #55).
+- `orvo_refresh_without_wait`: an `onRefresh` that only calls `ref.invalidate` and so completes before the reload starts, with a quick fix to `() => ref.refresh(def)` (#57).
+- `orvo_missing_cancel_signal` suggests a one-expression Dio token, `cancelTokenFor(ref.cancelSignal)`, that also fits inside an expression (#57).
+- `orvo_async_data_only_switch` says where the error arm goes: `hasValue: true` also matches an error that kept data (#56).
+
 ## 1.2.0
 
 - `stream` (orvo 1.8) is recognized as a definition and as cancellable work.

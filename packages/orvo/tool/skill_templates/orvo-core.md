@@ -16,7 +16,7 @@ description: >-
 - Write with `ref.set(def.to(value))` or `ref.update(def, (old) => new)`. There is no `ref.set(def, value)`: `def.to(value)` checks the value against the state's type at compile time, so `const []` for a `List<String>` state infers correctly and a `double` for an `int` state does not compile.
 - Never write inside a `derived` computation: it throws `WriteDuringComputeError` (OV003).
 - Keep `derived` computations pure. Put side effects in actions (see the orvo-actions skill).
-- To depend on one part of a value, `ref.watch(def.select((v) => v.id))` (inline selector; the result is compared). Do not write a `derived` per field.
+- To depend on one part of a value, `ref.watch(def.select(pickId))` with a top-level or static selector (`int pickId(User u) => u.id;`) or a tear-off. The selected value is compared, and the selection is keyed by the selector function: a function literal written in a `derived`, a query or a `build` makes a new selection on every rerun (orvo_lint: `orvo_inline_select`). Do not write a `derived` per field.
 - A value changes when `==` says so. Lists, maps and sets compare by identity: write a new collection (`[...old, item]`) instead of mutating, or pass `equals:`.
 - Derived values read only when something needs them, and recompute only when a dependency really changed. Do not cache them by hand.
 - A derived value must not depend on itself; a cycle throws `CycleError` (OV001) with the path.

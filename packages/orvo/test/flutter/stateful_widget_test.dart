@@ -72,7 +72,80 @@ class BuildListener extends OrvoWidget {
   }
 }
 
+final bumpCount = action((ref, int by) => ref.update(count, (c) => c + by));
+
+/// Saves what its ref does after [State.dispose]: async teardown, a
+/// post-frame callback, a handler that fires after the screen closed.
+class Teardown extends OrvoStatefulWidget {
+  const Teardown({required this.log, super.key});
+
+  final List<String> log;
+
+  @override
+  OrvoState<Teardown> createState() => _TeardownState();
+}
+
+class _TeardownState extends OrvoState<Teardown> {
+  void _try(String what, Object? Function() body) {
+    try {
+      body();
+      widget.log.add('$what ok');
+    } on StateError {
+      widget.log.add('$what StateError');
+    }
+  }
+
+  @override
+  void dispose() {
+    super.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _try('frame set', () => ref.set(count.to(5)));
+      _try('frame container', () => ref.container.isDisposed);
+    });
+    Future(() {
+      widget.log.add('read ${ref.read(count)}');
+      _try('run', () => ref.run(bumpCount, 1));
+      _try('watch', () => ref.watch(count));
+      _try(
+        'listen',
+        () => ref.listen(count, (_, _) => widget.log.add('fired')),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+
 void main() {
+  testWidgets('INV-65: after dispose, ref reads, writes and runs actions; '
+      'watch and listen throw (issue #58)', (tester) async {
+    final c = OrvoContainer();
+    addTearDown(c.dispose);
+    final log = <String>[];
+    await tester.pumpWidget(
+      OrvoScope.withContainer(
+        container: c,
+        child: Teardown(log: log),
+      ),
+    );
+    await tester.pumpWidget(
+      OrvoScope.withContainer(container: c, child: const SizedBox()),
+    );
+    await tester.pump(const Duration(milliseconds: 10));
+    c.set(count.to(100));
+    await tester.pump();
+    expect(log, [
+      'frame set ok',
+      'frame container ok',
+      'read 5',
+      'run ok',
+      'watch StateError',
+      'listen StateError',
+    ]);
+    expect(c.read(count), 100);
+  });
+
   group('OrvoStatefulWidget', () {
     testWidgets(
       'ref works in initState; watch rebuilds; listen in initState fires',

@@ -21,8 +21,10 @@ No `dev_dependencies` entry is needed. Requires Dart 3.13 or later (analysis ser
 | `orvo_definition_in_build` | `state`, `derived`, `query` and other definitions created in a `build` method: a new definition, with a new value, on every build | |
 | `orvo_missing_cancel_signal` | a call inside `asyncDerived`, `query`, `paged`, an `action` or a `task` that can be cancelled but is not given the ref's cancel signal, so replaced or unwatched work keeps its request running: an orvo `CancelSignal`, Dio's `CancelToken` (`cancelToken:`), or package:http's `abortTrigger` | Pass `ref.cancelSignal`, or `ref.cancelSignal.whenCancelled` for http |
 | `orvo_async_data_only_switch` | a `switch` over an `AsyncValue` that shows data only for `AsyncData`: a reload (a refresh, a refetch when the app comes back) keeps its data in `AsyncLoading`, so the screen flashes its loading case | |
+| `orvo_inline_select` | a function literal passed to `select` in a computation or in `build`: a selection is keyed by its selector function, so each rerun makes a new selection and runs the selector again | Use a top-level or static function, or a tear-off |
+| `orvo_refresh_without_wait` | an `onRefresh` callback that only calls `ref.invalidate`: it completes at once, so a `RefreshIndicator` stops spinning before the reload has started | Use `() => ref.refresh(def)`, which completes when the load settles |
 
-The first three are warnings, the last one is a hint; all are on by default. Turn one off with `// ignore: orvo_definition_in_build` on a line, or in `analysis_options.yaml`:
+`orvo_async_data_only_switch` is a hint, the others are warnings; all are on by default. Turn one off with `// ignore: orvo_definition_in_build` on a line, or in `analysis_options.yaml`:
 
 ```yaml
 plugins:
