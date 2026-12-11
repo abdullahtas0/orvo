@@ -1,3 +1,7 @@
+## 1.3.1
+
+- README: the `analysis_options.yaml` example now uses `version: ^1.3.0`.
+
 ## 1.3.0
 
 - `orvo_inline_select`: a function literal passed to `select` in a computation or in `build`, which makes a new selection on every rerun (orvo issue #55).
