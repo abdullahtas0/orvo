@@ -16,6 +16,7 @@ orvo's public API only grows within 1.x: nothing is removed or changes meaning (
 | 1.7 | What a 25-screen app needed: `OrvoStatefulWidget`, `ref.listen` in widgets, `OrvoScope(onCreate:)`, `ref.onDispose`; `attempt`, `task` and `reset` for actions; `ref.refresh`; a typed `invalidate`; queries released after `cacheTime` when unwatched (`keepAlive` to opt out); `AsyncLoading.refetch`; preloaded and deletable persistence |
 | 1.8 | `stream` (an async value fed by a `Stream`, subscribed while watched) and `select` (watch one part of a value); container-wide `QueryDefaults` |
 | 1.9 | `ref.attemptTrigger`; `ref.watch` and `ref.listen` throw after an `OrvoState` is disposed; `orvo_lint` 1.3 flags a function literal passed to `select` and an `onRefresh` that does not wait for the reload |
+| 1.10 | A query that only hidden widgets watch (a tab behind another, a route under the top one) keeps its data but is not reloaded until one of them is shown |
 
 Details: [CHANGELOG](../packages/orvo/CHANGELOG.md).
 
