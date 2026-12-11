@@ -29,7 +29,7 @@ No `dev_dependencies` entry is needed. Requires Dart 3.13 or later (analysis ser
 ```yaml
 plugins:
   orvo_lint:
-    version: ^1.1.0
+    version: ^1.3.0
     diagnostics:
       orvo_definition_in_build: false
 ```

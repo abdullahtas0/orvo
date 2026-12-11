@@ -1,5 +1,8 @@
 ## Unreleased
 
+- **Behavior change:** a widget in a hidden subtree (`TickerMode` off: a route under the top one, a go_router `StatefulShellRoute.indexedStack` branch that is not shown) no longer makes its query go to the network. A query that only hidden widgets watch keeps its data and is not released, but `invalidate`, `refetchOnVisible`, `refetchOnReconnect` and polling skip it; an `invalidate` while hidden loads it once when one of its widgets is shown again. `ref.listen` is not paused. Issue #63 ([ADR-0045](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0045-gizli-widget-tetiklemez.md)).
+- Guide: hidden tabs and routes, in the query guide.
+
 ## 1.9.0
 
 Small things from moving a 25-screen app to 1.8 (issues #55 to #58).

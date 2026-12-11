@@ -87,7 +87,8 @@ final class OrvoContainer implements Ref {
     _root = this;
     graph
       ..onUnobserved = _onUnobserved
-      ..onObserved = _onObserved;
+      ..onObserved = _onObserved
+      ..onResumed = _onResumed;
   }
 
   /// A subtree scope of [parent] (ADR-0031).
@@ -668,6 +669,18 @@ final class OrvoContainer implements Ref {
     info.query?.onWatched();
   }
 
+  /// A paused watcher (a widget in a hidden subtree) reads [node] and is
+  /// shown again (ADR-0045).
+  void _onResumed(Node<Object?> node) {
+    final info = node.owner as _NodeInfo?;
+    if (info == null) return;
+    if (info is _ScopedInfo && !identical(info.container, this)) {
+      info.container._onResumed(node);
+      return;
+    }
+    info.query?.onResumed();
+  }
+
   void _registerQuery(_AsyncRunner<Object?> query) {
     _queries.add(query);
     _infoOf(query.state).query = query;
@@ -676,7 +689,9 @@ final class OrvoContainer implements Ref {
       LifecycleTransition.visible,
       () => batch(() {
         for (final q in List.of(_queries)) {
-          if (q.options!.refetchOnVisible && q.watched && q.shouldRefetch) {
+          if (q.options!.refetchOnVisible &&
+              q.activelyWatched &&
+              q.shouldRefetch) {
             q.refresh();
           } else {
             q.schedulePoll();
@@ -2030,6 +2045,14 @@ final class _AsyncRunner<T> {
   /// Whether anything watches this value or its future.
   bool get watched => state.observerCount > 0 || future.observerCount > 0;
 
+  /// Whether something that is not paused watches it (ADR-0045). A widget
+  /// in a hidden subtree keeps the query [watched] (it is not released),
+  /// but a trigger does not load it for that widget alone.
+  bool get activelyWatched {
+    final graph = container.graph;
+    return graph.isActivelyObserved(state) || graph.isActivelyObserved(future);
+  }
+
   /// Whether a trigger should reload it: not loading, and invalidated,
   /// failed, or older than its stale time.
   bool get shouldRefetch {
@@ -2059,12 +2082,23 @@ final class _AsyncRunner<T> {
 
   /// A trigger (visible, online): reload if watched and stale.
   void refetchIfStale() {
-    if (watched && shouldRefetch) refresh();
+    if (activelyWatched && shouldRefetch) refresh();
+  }
+
+  /// A paused watcher of this is shown again (ADR-0045): load what the
+  /// triggers skipped while only paused watchers watched it.
+  void onResumed() {
+    if (_disposed || !activelyWatched) return;
+    if (_invalidated && _server is! AsyncLoading<T>) {
+      refresh();
+    } else if (_pollTimer == null && _server is! AsyncLoading<T>) {
+      schedulePoll();
+    }
   }
 
   void invalidate({bool restart = true}) {
     _invalidated = true;
-    if (!watched) return;
+    if (!activelyWatched) return;
     // The load in flight counts as the reload (ADR-0044): its data clears
     // the mark when it lands.
     if (!restart && _server is AsyncLoading<T> && _period != null) return;
@@ -2133,11 +2167,14 @@ final class _AsyncRunner<T> {
   void schedulePoll() {
     stopPolling();
     final interval = options?.refetchInterval;
-    if (interval == null || _disposed || !watched) return;
+    if (interval == null || _disposed || !activelyWatched) return;
     if (!container.lifecycle.state.peek().visible) return;
     _pollTimer = Timer(interval, () {
       _pollTimer = null;
-      if (watched && container.lifecycle.state.peek().visible) refresh();
+      // Only paused watchers now: the poll starts again when one is shown.
+      if (activelyWatched && container.lifecycle.state.peek().visible) {
+        refresh();
+      }
     });
   }
 

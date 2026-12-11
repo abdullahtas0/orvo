@@ -195,6 +195,66 @@ final class Graph {
   /// observed.
   void Function(Node<Object?> node)? onUnobserved;
 
+  /// Called for each node a [WatcherNode] reads, directly or through
+  /// derived nodes, when the watcher stops being paused (ADR-0045): a
+  /// query invalidated while only paused watchers watched it loads now.
+  void Function(Node<Object?> node)? onResumed;
+
+  /// How many live watchers are paused. While none is, [isActivelyObserved]
+  /// is the observer count and costs nothing more.
+  int _pausedWatchers = 0;
+
+  /// Whether a live computation that is not paused observes [node]: an
+  /// effect, a watcher that is not [WatcherNode.paused], or a live derived
+  /// node actively observed itself (ADR-0045). Paused watchers keep a node
+  /// live ([Node.observerCount]), so it is not released, but they do not
+  /// make a trigger load it.
+  bool isActivelyObserved(Node<Object?> node) {
+    if (node._liveObservers == 0) return false;
+    if (_pausedWatchers == 0) return true;
+    return _activelyObserved(node, Set.identity());
+  }
+
+  bool _activelyObserved(Node<Object?> node, Set<Node<Object?>> seen) {
+    for (var link = node._subs; link != null; link = link.nextSub) {
+      final sub = link.sub;
+      switch (sub) {
+        case WatcherNode():
+          if (!sub._disposed && !sub._paused) return true;
+        case EffectNode():
+          if (!sub._disposed) return true;
+        case DerivedNode<Object?>():
+          if (sub._liveObservers > 0 &&
+              seen.add(sub) &&
+              _activelyObserved(sub, seen)) {
+            return true;
+          }
+      }
+    }
+    return false;
+  }
+
+  /// Reports [watcher]'s dependencies, and through derived nodes theirs,
+  /// to [onResumed], each once.
+  void _resumed(WatcherNode watcher) {
+    final callback = onResumed;
+    if (callback == null) return;
+    final seen = Set<Node<Object?>>.identity();
+    void visit(Node<Object?> node) {
+      if (!seen.add(node)) return;
+      if (node is DerivedNode<Object?>) {
+        for (var link = node._deps; link != null; link = link.nextDep) {
+          visit(link.dep);
+        }
+      }
+      callback(node);
+    }
+
+    for (var link = watcher._deps; link != null; link = link.nextDep) {
+      visit(link.dep);
+    }
+  }
+
   /// Called before a derived node computes again (not before its first
   /// computation), so its owner can release what the previous computation
   /// built (`ref.onDispose`, ADR-0039). Null until someone needs it: a
@@ -1662,9 +1722,33 @@ final class WatcherNode with _Computation {
     _onInvalidate();
   }
 
+  bool _paused = false;
+
+  /// Whether this watcher is paused (ADR-0045): a widget in a hidden
+  /// subtree. A paused watcher still keeps what it reads live and is still
+  /// told of changes, but it does not count for
+  /// [Graph.isActivelyObserved]: a trigger does not load a query only
+  /// paused watchers watch. Setting it back to false reports what it reads
+  /// to [Graph.onResumed].
+  bool get paused => _paused;
+  set paused(bool value) {
+    if (_disposed || value == _paused) return;
+    _paused = value;
+    if (value) {
+      _graph._pausedWatchers++;
+    } else {
+      _graph._pausedWatchers--;
+      _graph._resumed(this);
+    }
+  }
+
   /// Unsubscribes from everything. It never reports again.
   void dispose() {
     if (_disposed) return;
+    if (_paused) {
+      _paused = false;
+      _graph._pausedWatchers--;
+    }
     _dropAllLinks();
     _disposed = true;
     _graph.observer?.onEvent(NodeDisposed(ref));
