@@ -45,4 +45,4 @@ Duraklatma hemen, duraklatmadan çıkış bir microtask sonra uygulanır. Böyle
 ## Sonuçlar
 - Davranış değişikliği: yalnızca gizli widget'ların izlediği sorgu `invalidate`'te, görünür olmada, yeniden bağlanmada ve polling'de ağa çıkmaz; yeniden görününce yüklenir.
 - Yeni public API yok. Çekirdekte `WatcherNode.paused`, `Graph.isActivelyObserved`, `Graph.onResumed`.
-- Sıcak yolda maliyet yok: duraklatılmış izleyici yokken `isActivelyObserved` bir sayaç kontrolüdür. Yürüyüş yalnızca tetikleyicide ve yalnızca duraklatılmış izleyici varken yapılır.
+- Okuma, yazma ve izleme yolları değişmedi. Duraklatılmış izleyici yokken `isActivelyObserved` yalnızca bir sayaca bakar; abone yürüyüşü yalnızca tetikleyicide ve yalnızca duraklatılmış izleyici varken yapılır. Ölçülmedi, performans iddiası yok (ADR-0013).
