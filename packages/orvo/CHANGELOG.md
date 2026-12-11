@@ -1,3 +1,5 @@
+## Unreleased
+
 ## 1.10.0
 
 A query watched only by hidden tabs or routes no longer goes to the network (issue #63).
