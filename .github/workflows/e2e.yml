@@ -333,6 +333,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # The windows-latest image no longer has unzip, which flutter-action
+      # uses to unpack the SDK (subosito/flutter-action#408). Remove once
+      # its fix (#409) is released.
+      - name: Install unzip
+        run: choco install unzip --no-progress -y
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
