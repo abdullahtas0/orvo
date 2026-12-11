@@ -118,4 +118,78 @@ void main() {
     });
     expect(invalidations, 1);
   });
+
+  group('paused (ADR-0045, INV-66)', () {
+    test('a paused watcher keeps a node live but not actively observed', () {
+      final graph = Graph();
+      final a = graph.source(0);
+      final d = graph.derived(() => a.value + 1);
+      var invalidations = 0;
+      final watcher = graph.watcher(() => invalidations++);
+      watcher.track(() => d.value);
+      expect(graph.isActivelyObserved(a), isTrue);
+
+      watcher.paused = true;
+      expect(a.observerCount, 1, reason: 'still live: not released');
+      expect(graph.isActivelyObserved(a), isFalse);
+      expect(graph.isActivelyObserved(d), isFalse);
+
+      a.value = 1;
+      expect(invalidations, 1, reason: 'still told of changes');
+    });
+
+    test('one watcher that is not paused is enough', () {
+      final graph = Graph();
+      final a = graph.source(0);
+      final hidden = graph.watcher(() {})..track(() => a.value);
+      final shown = graph.watcher(() {})..track(() => a.value);
+      hidden.paused = true;
+      expect(graph.isActivelyObserved(a), isTrue);
+      shown.paused = true;
+      expect(graph.isActivelyObserved(a), isFalse);
+      shown.dispose();
+      expect(graph.isActivelyObserved(a), isFalse);
+      hidden.dispose();
+      expect(a.observerCount, 0);
+    });
+
+    test('an effect is never paused', () {
+      final graph = Graph();
+      final a = graph.source(0);
+      graph.watcher(() {})
+        ..track(() => a.value)
+        ..paused = true;
+      expect(graph.isActivelyObserved(a), isFalse);
+      graph.effect(() => a.value);
+      expect(graph.isActivelyObserved(a), isTrue);
+    });
+
+    test('resuming reports what it reads, through derived nodes, once', () {
+      final graph = Graph();
+      final a = graph.source(0);
+      final b = graph.source(0);
+      final d = graph.derived(() => a.value + b.value);
+      final resumed = <Node<Object?>>[];
+      graph.onResumed = resumed.add;
+      final watcher = graph.watcher(() {})
+        ..track(() => d.value + a.value)
+        ..paused = true;
+      expect(resumed, isEmpty);
+      watcher.paused = false;
+      expect(resumed, unorderedEquals(<Node<Object?>>[a, b, d]));
+      expect(graph.isActivelyObserved(a), isTrue);
+    });
+
+    test('a disposed paused watcher no longer counts as paused', () {
+      final graph = Graph();
+      final a = graph.source(0);
+      graph.watcher(() {})
+        ..track(() => a.value)
+        ..paused = true
+        ..dispose();
+      final other = graph.watcher(() {})..track(() => a.value);
+      expect(graph.isActivelyObserved(a), isTrue);
+      other.dispose();
+    });
+  });
 }

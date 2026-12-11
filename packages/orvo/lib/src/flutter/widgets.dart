@@ -2,6 +2,8 @@
 /// rebuild when what they watched changes (Phase 0.x P2).
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show RendererBinding;
 import 'package:flutter/scheduler.dart';
@@ -540,6 +542,7 @@ final class _WidgetRef implements Ref, ListenHost, DisposeHost {
         _onInvalidate,
         label: _state.widget.runtimeType.toString(),
       );
+      _updatePaused();
     }
     listenToTickerMode();
   }
@@ -549,6 +552,26 @@ final class _WidgetRef implements Ref, ListenHost, DisposeHost {
     if (identical(notifier, _tickerMode)) return;
     _tickerMode?.removeListener(_onTickerModeChanged);
     _tickerMode = notifier..addListener(_onTickerModeChanged);
+    _updatePaused();
+  }
+
+  /// A widget in a hidden subtree does not make a trigger load what it
+  /// watches (ADR-0045, INV-66). Pausing is immediate; resuming waits for
+  /// a microtask, so the loads it starts do not write during a build.
+  void _updatePaused() {
+    final watcher = _watcher;
+    if (watcher == null || _disposed) return;
+    if (_tickerMode?.value.enabled == false) {
+      watcher.paused = true;
+    } else if (watcher.paused) {
+      scheduleMicrotask(() {
+        if (!_disposed &&
+            identical(watcher, _watcher) &&
+            _tickerMode?.value.enabled != false) {
+          watcher.paused = false;
+        }
+      });
+    }
   }
 
   void _rebuild() => (_state.context as Element).markNeedsBuild();
@@ -565,6 +588,7 @@ final class _WidgetRef implements Ref, ListenHost, DisposeHost {
   }
 
   void _onTickerModeChanged() {
+    _updatePaused();
     if (_rebuildWhenUnmuted && _tickerMode!.value.enabled && _state.mounted) {
       _rebuildWhenUnmuted = false;
       _rebuild();

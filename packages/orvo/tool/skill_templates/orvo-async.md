@@ -20,6 +20,7 @@ description: >-
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
 - To build one async value on another, await it: `final ids = await ref.watch(storyIds.future);`. The dependent reloads when the source reloads, and keeps its previous data meanwhile.
 - In a callback, `await ref.read(def.future)` waits for the load in progress.
+- A query that only hidden widgets watch (`TickerMode` off: a route under the top one, a go_router `StatefulShellRoute.indexedStack` branch not shown) is kept but not reloaded by `invalidate`, visible, reconnect or polling; an `invalidate` while hidden loads once when a widget is shown again. Do not hand-cache values to stop watching on hidden tabs. A plain `IndexedStack` needs `TickerMode(enabled: i == index, ...)` around each child. To keep a hidden widget's data fresh, use `ref.listen`.
 - Data the app refreshes itself from a push / SSE / WebSocket channel: turn off `refetchOnVisible` and `refetchOnReconnect` for it, or for all queries with `OrvoScope(queryDefaults: QueryDefaults(...))`, or each load happens twice.
 - A `Stream` source (connectivity, push messages, auth state): `stream((ref) => aStream)`. It is subscribed while watched and keeps the last value. Do not subscribe in widgets and copy events into a `state`.
 - For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.

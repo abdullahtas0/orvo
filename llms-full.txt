@@ -1840,6 +1840,12 @@ final completeTodo = action((ref, int id) async {
 
 `ref.invalidate(query)` marks a query stale. If it is on screen it reloads now; otherwise on its next watch. `ref.invalidate(todo)`, with the family itself, does that for every key, and keys reloaded together recompute what depends on all of them once.
 
+## Hidden tabs and routes
+
+A widget whose subtree is hidden still watches its query, so the query keeps its data and is not released. What changes is the triggers: a query that only hidden widgets watch does not go to the network on `invalidate`, when the app becomes visible, when the device comes back online, or on a poll. An `invalidate` while it was hidden loads it once when one of its widgets is shown again; showing a tab that nothing invalidated loads nothing ([ADR-0045](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0045-gizli-widget-tetiklemez.md), [INV-66](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+"Hidden" means `TickerMode` is off: a route under the top one, or a branch of go_router's `StatefulShellRoute.indexedStack` that is not shown. A plain `IndexedStack` keeps `TickerMode` on for every child; wrap each child in `TickerMode(enabled: i == index, child: ...)` to get the same behavior. A widget that needs fresh data while hidden uses `ref.listen`, which is never paused.
+
 ## Showing a write before the server confirms it: `optimistic`
 
 ```dart
@@ -2791,6 +2797,7 @@ description: >-
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
 - To build one async value on another, await it: `final ids = await ref.watch(storyIds.future);`. The dependent reloads when the source reloads, and keeps its previous data meanwhile.
 - In a callback, `await ref.read(def.future)` waits for the load in progress.
+- A query that only hidden widgets watch (`TickerMode` off: a route under the top one, a go_router `StatefulShellRoute.indexedStack` branch not shown) is kept but not reloaded by `invalidate`, visible, reconnect or polling; an `invalidate` while hidden loads once when a widget is shown again. Do not hand-cache values to stop watching on hidden tabs. A plain `IndexedStack` needs `TickerMode(enabled: i == index, ...)` around each child. To keep a hidden widget's data fresh, use `ref.listen`.
 - Data the app refreshes itself from a push / SSE / WebSocket channel: turn off `refetchOnVisible` and `refetchOnReconnect` for it, or for all queries with `OrvoScope(queryDefaults: QueryDefaults(...))`, or each load happens twice.
 - A `Stream` source (connectivity, push messages, auth state): `stream((ref) => aStream)`. It is subscribed while watched and keeps the last value. Do not subscribe in widgets and copy events into a `state`.
 - For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.

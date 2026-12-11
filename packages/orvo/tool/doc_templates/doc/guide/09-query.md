@@ -49,6 +49,12 @@ Programming errors (subclasses of `Error`, such as a `TypeError` in your parsing
 
 `ref.invalidate(query)` marks a query stale. If it is on screen it reloads now; otherwise on its next watch. `ref.invalidate(todo)`, with the family itself, does that for every key, and keys reloaded together recompute what depends on all of them once.
 
+## Hidden tabs and routes
+
+A widget whose subtree is hidden still watches its query, so the query keeps its data and is not released. What changes is the triggers: a query that only hidden widgets watch does not go to the network on `invalidate`, when the app becomes visible, when the device comes back online, or on a poll. An `invalidate` while it was hidden loads it once when one of its widgets is shown again; showing a tab that nothing invalidated loads nothing ([ADR-0045](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0045-gizli-widget-tetiklemez.md), [INV-66](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
+"Hidden" means `TickerMode` is off: a route under the top one, or a branch of go_router's `StatefulShellRoute.indexedStack` that is not shown. A plain `IndexedStack` keeps `TickerMode` on for every child; wrap each child in `TickerMode(enabled: i == index, child: ...)` to get the same behavior. A widget that needs fresh data while hidden uses `ref.listen`, which is never paused.
+
 ## Showing a write before the server confirms it: `optimistic`
 
 {{query_optimistic}}

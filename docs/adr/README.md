@@ -71,3 +71,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0042](0042-stream.md) | `stream`: akıştan beslenen değer | Kabul |
 | [0043](0043-select.md) | `select`: bir değerin bir parçasını izlemek | Kabul |
 | [0044](0044-query-varsayilanlari.md) | Container geneli query varsayılanları ve `invalidate(restartLoading:)` | Kabul |
+| [0045](0045-gizli-widget-tetiklemez.md) | Gizli bir widget sorguyu tetiklemez | Kabul |
