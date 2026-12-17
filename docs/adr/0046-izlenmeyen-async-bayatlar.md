@@ -54,6 +54,9 @@ Böylece eski girdilerin bir sayfası listeye eklenemez. Yalnızca gizli bir wid
   - Future okuması yeni yüklemeyi future'ı döndürmeden başlatır (`catchUp`). Böylece kuyruktaki eski sonuç bu future'ı tamamlayamaz.
   - Kimse izlemezken ilk olayından önce invalidate edilen bir `stream`'in o olayı bayat sayılır; sonraki okuma yeniden abone olur.
   - Bayat bir paged listede `loadMore`'un future'ı ilk sayfa yüklenince tamamlanır.
+  - Kimse izlemezken invalidate edilen yükleme hatayla biterse invalidate bekler: sonraki okuma ya da izleme yeniden yükler.
+  - `container.listen` da `wakeBeforeWatch` çağırır: gizli bir widget değeri canlı tutuyorsa dinleyici ilk gözlem sayılmaz.
+  - Ertelenen çalışma, await'ten sonra izlenen bağımlılıkların kaydını (`_lateDeps`) da bırakır; yoksa serbest bırakılmış bir anahtarlı node yeniden kullanılmaya çalışılırdı.
   - `onWatched` ve `onResumed` bağımlılığı değişmiş değeri yeniden çalıştırır. Invalidate edilmiş düz async değeri `refresh` eder. İzlemeye bir türetilmiş hesaplamanın içinde başlanırsa (yazamaz) yükleme ondan sonra başlar. Bu query'nin `onWatched` yeniden yüklemesi için de geçerlidir. Önceden OV003 (`WriteDuringComputeError`) fırlatabiliyordu.
   - Bunun için her runner `info.query` olarak kaydedilir.
 - **Kendi build'inde değişen widget.** `_WidgetRef._onInvalidate` widget kendi build'indeyken çağrılırsa yeniden çizimi bir microtask'a bırakır. Bu, query'deki eski hatayı da kapatır.

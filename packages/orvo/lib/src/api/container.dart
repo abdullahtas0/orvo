@@ -1429,6 +1429,9 @@ final class OrvoContainer implements Ref {
     void Function(T? previous, T next) listener, {
     bool fireImmediately = false,
   }) {
+    // A paused widget may keep a stale value live: this listener is then no
+    // first observation, so wake it here (ADR-0046).
+    wakeBeforeWatch(def);
     final node = _node(def);
     var first = true;
     T? previous;
@@ -2092,6 +2095,14 @@ final class _AsyncRunner<T> {
     _lateDeps = Set.identity();
   }
 
+  /// A load invalidated while nothing watched it ended in an error: the
+  /// invalidate still waits, so the next read or watch loads (ADR-0046).
+  void _keepPendingInvalidate() {
+    if (!_staleLoad) return;
+    _staleLoad = false;
+    _setStale(true);
+  }
+
   void _releaseRetained() {
     final retainer = _retainer;
     if (retainer == null) return;
@@ -2426,6 +2437,7 @@ final class _AsyncRunner<T> {
       _signal = null;
       _cancelMore();
       _endRun();
+      _lateDeps = Set.identity();
       _releaseRetained();
       return;
     }
@@ -2540,6 +2552,7 @@ final class _AsyncRunner<T> {
           });
           return;
         }
+        _keepPendingInvalidate();
         _write(context, AsyncError<T>(error, stackTrace, previous: previous));
         _settle()?.completeError(error, stackTrace);
         _releaseRetained();
@@ -2590,6 +2603,7 @@ final class _AsyncRunner<T> {
       onError: (Object error, StackTrace stackTrace) {
         if (!ref.isCurrent) return;
         gotEvent = true;
+        _keepPendingInvalidate();
         _write(context, AsyncError<T>(error, stackTrace, previous: latest));
         _settle()?.completeError(error, stackTrace);
         _releaseRetained();
@@ -2597,6 +2611,7 @@ final class _AsyncRunner<T> {
       onDone: () {
         if (!ref.isCurrent || gotEvent) return;
         final error = StateError('stream "$_label" ended without an event');
+        _keepPendingInvalidate();
         _write(
           context,
           AsyncError<T>(error, StackTrace.current, previous: latest),

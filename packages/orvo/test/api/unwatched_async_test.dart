@@ -359,6 +359,49 @@ void main() {
     });
   });
 
+  group('edges (third review of #70)', () {
+    test('invalidate during an unwatched load that then fails: the next '
+        'read of the future loads again', () async {
+      final c = make();
+      final gate = Completer<void>();
+      var runs = 0;
+      final slow = asyncDerived<int>((ref) async {
+        runs++;
+        if (runs == 1) {
+          await gate.future;
+          throw StateError('old');
+        }
+        return stored;
+      });
+      c.read(slow);
+      stored = 1;
+      c.invalidate(slow);
+      gate.complete();
+      await settle();
+      expect(await c.read(slow.future), 1);
+      expect(runs, 2);
+    });
+
+    test('a deferred run drops what its last run watched after an await, so '
+        'a released keyed value is not reused', () async {
+      final c = make();
+      final cell = family((int id) => derived((ref) => id * 10));
+      final first = asyncDerived<int>((ref) async {
+        final a = ref.watch(source);
+        await Future<void>.delayed(Duration.zero);
+        return a + ref.watch(cell(1));
+      });
+      final stop = c.listen(first, (_, _) {});
+      await settle();
+      expect(c.read(first).valueOrNull, 10);
+      stop();
+      await settle();
+      c.set(source.to(1));
+      await settle();
+      expect(await c.read(first.future), 11);
+    });
+  });
+
   group('edges (second review of #70)', () {
     test('invalidate during an unwatched load whose result is already on '
         'its way: a read of the future still gets the new load', () async {

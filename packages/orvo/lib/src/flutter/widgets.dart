@@ -708,8 +708,11 @@ final class _WidgetRef implements Ref, ListenHost, DisposeHost {
     if (container.hasStaleAsync) {
       // A paused widget may keep this value live, so this watch is no
       // first observation: wake it after the build.
+      final scope = container;
       scheduleMicrotask(() {
-        if (!_disposed && !watcher.paused) container.wakeBeforeWatch(def);
+        if (!_disposed && identical(watcher, _watcher) && !watcher.paused) {
+          scope.wakeBeforeWatch(def);
+        }
       });
     }
     if (!watcher.isTracking &&

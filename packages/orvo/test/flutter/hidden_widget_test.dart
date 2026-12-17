@@ -232,6 +232,34 @@ void main() {
     },
   );
 
+  testWidgets(
+    'INV-67: container.listen on a value only a hidden widget kept runs '
+    'the change that value waits for',
+    (tester) async {
+      final source = state<int>((ref) => 0, name: 'source');
+      def = asyncDerived<int>((ref) async {
+        loads++;
+        return ref.watch(source);
+      }, name: 'fromSource');
+      await tester.pumpWidget(tab(visible: false));
+      await tester.pumpAndSettle();
+      container.set(source.to(1));
+      await tester.pumpAndSettle();
+      expect(loads, 1, reason: 'only hidden: does not run');
+
+      final seen = <int?>[];
+      final stop = container.listen(
+        def,
+        (_, next) => seen.add(next.valueOrNull),
+      );
+      await tester.pumpAndSettle();
+      expect(loads, 2);
+      expect(seen.last, 1);
+      stop();
+      await unmount(tester);
+    },
+  );
+
   testWidgets('shown again without an invalidate: no request', (tester) async {
     await tester.pumpWidget(tab(visible: true));
     await tester.pumpAndSettle();
