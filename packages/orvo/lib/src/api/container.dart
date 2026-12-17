@@ -605,7 +605,9 @@ final class OrvoContainer implements Ref {
       return;
     }
     final query = info.query;
-    if (query != null && !query.watched) _scheduleUnwatched(query);
+    if (query != null && query.hasUnwatchedWork && !query.watched) {
+      _scheduleUnwatched(query);
+    }
     final key = info.member;
     if (key != null) {
       _scheduleRelease(key);
@@ -1957,6 +1959,11 @@ final class _AsyncRunner<T> {
   final Object? Function(Ref ref)? _subscribe;
 
   bool get isStream => _subscribe != null;
+
+  /// Whether [onUnwatched] has anything to do: cancel a query's load, a
+  /// page load or a stream subscription. A plain async value has not.
+  bool get hasUnwatchedWork =>
+      options != null || paging != null || _subscribe != null;
 
   /// The paging behavior (ADR-0026), or null.
   final Paging? paging;

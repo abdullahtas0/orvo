@@ -1,9 +1,9 @@
 // An async value nothing watches is marked stale, not run, when a
 // dependency changes or it is invalidated; the next read or watch runs it
 // once (ADR-0046, INV-67; issues #68, #69).
-import 'package:flutter_test/flutter_test.dart';
 import 'package:orvo/query.dart';
 import 'package:orvo/testing.dart';
+import 'package:test/test.dart';
 
 int stored = 0;
 int storedRuns = 0;
