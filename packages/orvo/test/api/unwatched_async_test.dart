@@ -1,9 +1,14 @@
 // An async value nothing watches is marked stale, not run, when a
 // dependency changes or it is invalidated; the next read or watch runs it
 // once (ADR-0046, INV-67; issues #68, #69).
+import 'dart:async';
+
+import 'package:orvo/collection.dart';
 import 'package:orvo/query.dart';
 import 'package:orvo/testing.dart';
 import 'package:test/test.dart';
+
+import '../support/property.dart';
 
 int stored = 0;
 int storedRuns = 0;
@@ -47,6 +52,9 @@ final chained = asyncDerived<int>((ref) async {
   chainRuns++;
   return await ref.watch(loaded.future) + 1;
 }, name: 'chained');
+
+/// One event turn: enough for a run of `echo` and the checks after it.
+Future<void> pump() => Future<void>.delayed(Duration.zero);
 
 Future<void> settle() async {
   for (var i = 0; i < 3; i++) {
@@ -228,4 +236,197 @@ void main() {
       expect((asyncRuns, chainRuns), (3, 2));
     });
   });
+
+  group('edges (review of #70)', () {
+    test('watched for the first time inside a derived computation: no '
+        'write during compute, and the load starts after it', () async {
+      final c = OrvoContainer(scheduler: const MicrotaskScheduler());
+      addTearDown(c.dispose);
+      final flag = state((ref) => false);
+      final d = derived(
+        (ref) => ref.watch(flag) ? ref.watch(value).valueOrNull : -1,
+      );
+      expect(await c.read(value.future), 0);
+      c.listen(d, (_, _) {});
+      stored = 1;
+      c.invalidate(value);
+      c.set(flag.to(true));
+      final e = derived((ref) => ref.watch(d));
+      expect(() => c.read(e), returnsNormally);
+      await settle();
+      expect(c.read(d), 1);
+    });
+
+    test('a select of an unwatched value: the read after a change starts '
+        'the load, the next read sees it', () async {
+      final c = make();
+      final p = loaded.select(_valueOf);
+      final stop = c.listen(loaded, (_, _) {});
+      await settle();
+      expect(c.read(p), 0);
+      stop();
+      await settle();
+      c.set(source.to(5));
+      await settle();
+      c.read(p);
+      await settle();
+      expect(c.read(p), 5);
+    });
+
+    test('a failed reload after invalidate stays visible to reads', () async {
+      final c = make();
+      var fail = false;
+      var runs = 0;
+      final failing = asyncDerived<int>((ref) async {
+        runs++;
+        if (fail) throw StateError('x');
+        return 1;
+      });
+      await c.read(failing.future);
+      fail = true;
+      c.invalidate(failing);
+      await c.read(failing.future).catchError((_) => 0);
+      expect(c.read(failing), isA<AsyncError<int>>());
+      expect(c.read(failing), isA<AsyncError<int>>());
+      expect(runs, 2, reason: 'a read does not retry a failure');
+    });
+
+    test('invalidate during an unwatched load: a read of the future gets a '
+        'load started after it', () async {
+      final c = make();
+      final gates = <Completer<void>>[];
+      final slow = asyncDerived<int>((ref) async {
+        final v = stored;
+        final gate = Completer<void>();
+        gates.add(gate);
+        await gate.future;
+        return v;
+      });
+      final first = c.read(slow.future);
+      stored = 1;
+      c.invalidate(slow);
+      final second = c.read(slow.future);
+      for (final gate in gates) {
+        gate.complete();
+      }
+      await settle();
+      for (final gate in gates) {
+        if (!gate.isCompleted) gate.complete();
+      }
+      expect(await second, 1);
+      expect(await first, 1, reason: 'the same loading period');
+    });
+
+    test('invalidate during an unwatched load nobody reads: its result is '
+        'stale, the next read loads', () async {
+      final c = make();
+      final gate = Completer<void>();
+      var runs = 0;
+      final slow = asyncDerived<int>((ref) async {
+        runs++;
+        final v = stored;
+        if (runs == 1) await gate.future;
+        return v;
+      });
+      c.read(slow);
+      stored = 1;
+      c.invalidate(slow);
+      gate.complete();
+      await settle();
+      expect(runs, 1);
+      expect(c.read(slow), isA<AsyncLoading<int>>());
+      expect(await c.read(slow.future), 1);
+    });
+
+    test('loadMore on a paged list whose input changed unwatched loads its '
+        'first page, not a page of the old list', () async {
+      final c = make();
+      final term = state((ref) => 'a');
+      final list = paged<int, String>((ref, offset) async {
+        final t = ref.watch(term);
+        return PageResult(['$t$offset'], next: offset + 1);
+      }, first: 0);
+      final stop = c.listen(list, (_, _) {});
+      await settle();
+      stop();
+      await settle();
+      c.set(term.to('b'));
+      await settle();
+      await c.loadMore(list);
+      await settle();
+      expect(c.read(list).valueOrNull?.items, ['b0']);
+    });
+  });
+
+  propertyAsync(
+    'INV-67: an unwatched async value runs only on a read or watch, '
+    'once, and a read sees its current input',
+    (random, describe) async {
+      final input = state((ref) => 0);
+      var runs = 0;
+      final echo = asyncDerived<int>((ref) async {
+        runs++;
+        return ref.watch(input);
+      });
+      final c = OrvoContainer();
+      expect(await c.read(echo.future), 0);
+      final watchers = <void Function()>[];
+      var current = 0;
+      var stale = false; // the model: changed or invalidated, unwatched
+      final steps = <String>[];
+      for (var i = 0; i < 30; i++) {
+        final before = runs;
+        final watched = watchers.isNotEmpty;
+        switch (random.nextInt(7)) {
+          case 0:
+            steps.add('watch');
+            watchers.add(c.listen(echo, (_, _) {}));
+            await pump();
+            expect(runs, before + (!watched && stale ? 1 : 0), reason: 'watch');
+            stale = false;
+          case 1 when watchers.isNotEmpty:
+            steps.add('unwatch');
+            watchers.removeAt(random.nextInt(watchers.length))();
+            await pump();
+            expect(runs, before, reason: 'unwatch');
+          case 2:
+            current++;
+            steps.add('set $current');
+            c.set(input.to(current));
+            await pump();
+            expect(runs, before + (watched ? 1 : 0), reason: 'change');
+            if (!watched) stale = true;
+          case 3:
+            steps.add('invalidate');
+            c.invalidate(echo);
+            await pump();
+            expect(runs, before + (watched ? 1 : 0), reason: 'invalidate');
+            if (!watched) stale = true;
+          case 4:
+            steps.add('read future');
+            expect(await c.read(echo.future), current, reason: 'read future');
+            expect(runs, before + (stale ? 1 : 0), reason: 'one run');
+            stale = false;
+          case 5:
+            steps.add('read');
+            final read = c.read(echo);
+            expect(read is AsyncLoading<int>, stale, reason: 'read');
+            await pump();
+            expect(runs, before + (stale ? 1 : 0), reason: 'one run');
+            stale = false;
+          default:
+            steps.add('wait');
+            await pump();
+            expect(runs, before, reason: 'wait');
+        }
+        describe(steps.join(', '));
+        if (watchers.isNotEmpty) {
+          expect(c.read(echo).valueOrNull, current, reason: 'watched value');
+        }
+      }
+      c.dispose();
+    },
+  );
 }
+
+int? _valueOf(AsyncValue<int> value) => value.valueOrNull;

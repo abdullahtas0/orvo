@@ -5,6 +5,7 @@ An async value nothing watches is stale until it is read or watched again, not r
 - **Behavior change:** an async value that nothing on screen watches no longer runs when something it watches changes; like a `derived`, it is marked stale, and its next read or watch runs it once. In a chain, the upstream value may still run once on the first change. Issue #69 ([ADR-0046](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0046-izlenmeyen-async-bayatlar.md)).
 - **Fix:** a read after `invalidate` of a value nothing watches sees the new load. `read(def.future)` completes with the new result, for an `asyncDerived` too, not only a `query`; `read(def)` is `AsyncLoading` with the previous data. An action that reads a value another action invalidated no longer gets the data from before the write. Issue #68.
 - **Fix:** an `asyncDerived` invalidated while nothing watched it now reloads when it is watched again, as documented.
+- **Fix:** a query (or another stale async value) that a derived value starts watching during its computation no longer throws OV003 (`WriteDuringComputeError`); its reload starts right after the computation.
 - **Fix:** a widget that starts watching a query invalidated while nothing watched it now shows the new load. The load started during the widget's own build, and the rebuild for its result was dropped.
 - Code that reads an unwatched value, changes one of its inputs and waits for the result to arrive by itself now gets it on the next read; to see changes as a screen does (for example in a test), use `container.listen`.
 

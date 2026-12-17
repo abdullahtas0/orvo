@@ -180,7 +180,11 @@ final class OrvoContainer implements Ref {
         : null;
     if (source == null) return;
     final runner = _runnerFor(source);
-    if (runner != null && runner._stale) runner.reloadOnRead(future: false);
+    if (runner == null || !runner._stale) return;
+    // In a derived computation (a `select` of the value, read and not
+    // watched): it may not write, so the load starts right after it; the
+    // next read of the derived value sees it.
+    runner._outsideDerived(() => runner.reloadOnRead(future: false));
   }
 
   /// Shows [tool] in DevTools while this container lives. Internal.
@@ -1990,6 +1994,12 @@ final class _AsyncRunner<T> {
     if (paging == null || _disposed || _moreSignal != null) {
       return Future.value();
     }
+    if (_stale) {
+      // The list is from old inputs or invalidated: load it from its first
+      // page instead of extending it (ADR-0046).
+      reloadOnRead(future: false);
+      return Future.value();
+    }
     final value = _server;
     if (value is! AsyncData<T> || !paging.hasMore(value.value)) {
       return Future.value();
@@ -2108,24 +2118,37 @@ final class _AsyncRunner<T> {
   void onWatched() {
     if (_disposed) return;
     if (_depsStale) {
-      _rerun();
+      _outsideDerived(_rerun);
       return;
     }
     if (isStream) {
       // Unsubscribed when the last watcher left: subscribe again.
-      if (_interrupted) refresh();
+      if (_interrupted) _outsideDerived(refresh);
       return;
     }
     if (options == null) {
       // A plain async value invalidated while nothing watched it.
-      if (_invalidated && _server is! AsyncLoading<T>) refresh();
+      if (_stale) _outsideDerived(refresh);
       return;
     }
     if (shouldRefetch) {
-      refresh();
+      _outsideDerived(refresh);
     } else {
       schedulePoll();
     }
+  }
+
+  /// Runs [wake] now, or after the derived computation in progress: a
+  /// derived node that starts watching this value may not write, and the
+  /// watch event would be gone by the time it finishes.
+  void _outsideDerived(void Function() wake) {
+    if (container.graph.computingDerivedLabel == null) {
+      wake();
+      return;
+    }
+    scheduleMicrotask(() {
+      if (!_disposed) wake();
+    });
   }
 
   /// A trigger (visible, online): reload if watched and stale.
@@ -2138,9 +2161,9 @@ final class _AsyncRunner<T> {
   void onResumed() {
     if (_disposed || !activelyWatched) return;
     if (_depsStale) {
-      _rerun();
+      _outsideDerived(_rerun);
     } else if (_invalidated && _server is! AsyncLoading<T>) {
-      refresh();
+      _outsideDerived(refresh);
     } else if (_pollTimer == null && _server is! AsyncLoading<T>) {
       schedulePoll();
     }
@@ -2149,7 +2172,13 @@ final class _AsyncRunner<T> {
   void invalidate({bool restart = true}) {
     _invalidated = true;
     if (!activelyWatched) {
-      if (_server is! AsyncLoading<T>) _setStale(true);
+      if (_server is! AsyncLoading<T>) {
+        _setStale(true);
+      } else if (restart && _period != null) {
+        // The load in flight may have read the data before the write: its
+        // result is stale too, and a read restarts it (ADR-0046).
+        _staleLoad = true;
+      }
       return;
     }
     // The load in flight counts as the reload (ADR-0044): its data clears
@@ -2358,9 +2387,18 @@ final class _AsyncRunner<T> {
       // (ADR-0046, INV-67). Like a derived, it does no work for nobody.
       _depsStale = true;
       _setStale(true);
+      // The previous run is over: its page loads, stream events and
+      // onDispose resources belong to the old inputs.
+      _generation++;
+      _signal?.cancel();
+      _signal = null;
+      _cancelMore();
+      _endRun();
+      _releaseRetained();
       return;
     }
     _depsStale = false;
+    _staleLoad = false;
     _setStale(false);
     _endRun();
     final generation = ++_generation;
@@ -2422,7 +2460,14 @@ final class _AsyncRunner<T> {
     result.then(
       (value) {
         if (!ref.isCurrent) return;
-        _invalidated = false;
+        if (_staleLoad) {
+          // Invalidated while this load ran and nothing watched it: the
+          // data may be from before the write. The next read loads again.
+          _staleLoad = false;
+          _setStale(true);
+        } else {
+          _invalidated = false;
+        }
         // Confirmed changes are in this data now (ADR-0027).
         _layers.removeWhere(
           (layer) => layer.settledAt != null && layer.settledAt! < generation,
@@ -2632,7 +2677,12 @@ final class _AsyncRunner<T> {
 
   /// Waiting for a read or watch to run: [_depsStale], or invalidated while
   /// nothing that is shown watched it. Counted in the root's `_staleAsync`.
+  /// Cleared when a run starts, so a failed reload stays visible.
   bool _stale = false;
+
+  /// Invalidated while a load nothing watched was in flight: a read
+  /// restarts it, and its result is stale (ADR-0046).
+  bool _staleLoad = false;
 
   void _setStale(bool stale) {
     if (_stale == stale) return;
@@ -2676,13 +2726,20 @@ final class _AsyncRunner<T> {
   /// Returns whether a load started.
   bool reloadOnRead({required bool future}) {
     if (_disposed) return false;
-    final value = _server;
-    if (value is AsyncLoading<T>) return false;
     if (container.graph.computingDerivedLabel != null) return false;
+    final value = _server;
+    if (value is AsyncLoading<T>) {
+      if (!_staleLoad) return false;
+      _staleLoad = false;
+      refresh();
+      return true;
+    }
     if (_depsStale) {
       _rerun();
-    } else if (_invalidated ||
-        (future && options != null && value is AsyncError<T>)) {
+    } else if (_stale ||
+        (future &&
+            options != null &&
+            (value is AsyncError<T> || _invalidated))) {
       refresh();
     } else {
       return false;

@@ -4,6 +4,8 @@
 @Tags(['flutter'])
 library;
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orvo/orvo.dart';
@@ -164,6 +166,44 @@ void main() {
       expect(loads, 2);
       expect(find.text('2'), findsOneWidget);
       await unmount(tester);
+    },
+  );
+
+  testWidgets(
+    'INV-67: a stream that only a hidden widget watches drops its old '
+    'subscription when its input changes',
+    (tester) async {
+      final source = state<int>((ref) => 0, name: 'source');
+      final controllers = <int, StreamController<int>>{};
+      def = stream<int>((ref) {
+        final input = ref.watch(source);
+        final controller = controllers[input] = StreamController<int>();
+        ref.onDispose(controller.close);
+        return controller.stream;
+      }, name: 'events');
+      await tester.pumpWidget(tab(visible: true));
+      await tester.pump();
+      controllers[0]!.add(10);
+      await tester.pumpAndSettle();
+      expect(find.text('10'), findsOneWidget);
+
+      await tester.pumpWidget(tab(visible: false));
+      await tester.pump();
+      container.set(source.to(1));
+      await tester.pump();
+      expect(controllers[0]!.hasListener, isFalse, reason: 'old input');
+      expect(controllers.containsKey(1), isFalse, reason: 'hidden: waits');
+
+      await tester.pumpWidget(tab(visible: true));
+      await tester.pump();
+      await tester.pump();
+      controllers[1]!.add(11);
+      await tester.pumpAndSettle();
+      expect(find.text('11'), findsOneWidget);
+      await unmount(tester);
+      for (final controller in controllers.values) {
+        unawaited(controller.close());
+      }
     },
   );
 
