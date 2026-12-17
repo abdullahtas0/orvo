@@ -353,8 +353,70 @@ void main() {
       c.set(term.to('b'));
       await settle();
       await c.loadMore(list);
+      expect(c.read(list).valueOrNull?.items, [
+        'b0',
+      ], reason: 'loadMore completes when that first page is in');
+    });
+  });
+
+  group('edges (second review of #70)', () {
+    test('invalidate during an unwatched load whose result is already on '
+        'its way: a read of the future still gets the new load', () async {
+      final c = make();
+      final gate = Completer<void>();
+      var runs = 0;
+      final slow = asyncDerived<int>((ref) async {
+        runs++;
+        final v = stored;
+        if (runs == 1) await gate.future;
+        return v;
+      });
+      c.read(slow);
+      stored = 1;
+      c.invalidate(slow);
+      gate.complete();
+      expect(await c.read(slow.future), 1);
+      expect(runs, 2);
+    });
+
+    test('invalidate during an unwatched load, then a watch: the load '
+        'starts again', () async {
+      final c = make();
+      final gate = Completer<void>();
+      var runs = 0;
+      final slow = asyncDerived<int>((ref) async {
+        runs++;
+        final v = stored;
+        if (runs == 1) await gate.future;
+        return v;
+      });
+      c.read(slow);
+      stored = 1;
+      c.invalidate(slow);
+      final stop = c.listen(slow, (_, _) {});
+      addTearDown(stop);
+      gate.complete();
       await settle();
-      expect(c.read(list).valueOrNull?.items, ['b0']);
+      expect(runs, 2);
+      expect(c.read(slow).valueOrNull, 1);
+    });
+
+    test('a stream invalidated before its first event, unwatched: that '
+        'event is stale, the next read subscribes again', () async {
+      final c = make();
+      final controllers = <StreamController<int>>[];
+      final live = stream<int>((ref) {
+        final controller = StreamController<int>();
+        ref.onDispose(controller.close);
+        controllers.add(controller);
+        return controller.stream;
+      });
+      unawaited(c.read(live.future));
+      c.invalidate(live);
+      controllers.single.add(0);
+      await settle();
+      unawaited(c.read(live.future));
+      expect(controllers, hasLength(2));
     });
   });
 

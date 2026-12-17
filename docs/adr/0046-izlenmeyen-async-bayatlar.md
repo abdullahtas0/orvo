@@ -48,7 +48,12 @@ Böylece eski girdilerin bir sayfası listeye eklenemez. Yalnızca gizli bir wid
   - Senkron okuma, yeni çalışmayı `catchUp` ile hemen başlatır ve `AsyncLoading(previous: eski)` görür.
   - Türetilmiş hesaplamanın içindeki okuma yazamaz, bu yüzden yüklemeyi başlatmaz.
 - **İzleme.** Container'ın ve async ref'in `watch`'u okumadan önce `wakeBeforeWatch` çağırır. Türetilmiş bir hesaplamanın içinden çağrılırsa yükleme hesaplamadan hemen sonra (microtask) başlar. Örneğin izlenmeyen bir `select` projeksiyonu okunduğunda; sonraki okuma yeni çalışmayı görür. Böylece bağımlı değer önce eski sonucu, ardından yenisini görmez. Kök container'daki `_staleAsync` sayacı sıfırken bu çağrı hiçbir şeye bakmaz; olağan yol bundan etkilenmez.
-  - Widget'ın `watch`'u uyandırmaz: yükleme o widget'ın kendi build'inde yazardı. Widget `onWatched` ya da `onResumed` ile uyandırır.
+  - Widget'ın `watch`'u build içinde uyandırmaz: yükleme o widget'ın kendi build'inde yazardı. Widget `onWatched` ya da `onResumed` ile uyandırır. Gizli bir widget değeri canlı tutuyorsa yeni görünür widget'ın izlemesi ilk gözlem sayılmaz; bu yüzden bayat değer varken görünür widget'ın `watch`'u uyandırmayı build'den sonraya (microtask) bırakır.
+  - Uçuştaki yüklemesi invalidate edilmiş değer izlenince ya da gizli izleyicisi gösterilince yükleme baştan başlar.
+  - Ertelenen bir uyandırma çalışırken koşulu yeniden bakar: bir başkası yüklemeyi başlattıysa ikinci kez başlatmaz.
+  - Future okuması yeni yüklemeyi future'ı döndürmeden başlatır (`catchUp`). Böylece kuyruktaki eski sonuç bu future'ı tamamlayamaz.
+  - Kimse izlemezken ilk olayından önce invalidate edilen bir `stream`'in o olayı bayat sayılır; sonraki okuma yeniden abone olur.
+  - Bayat bir paged listede `loadMore`'un future'ı ilk sayfa yüklenince tamamlanır.
   - `onWatched` ve `onResumed` bağımlılığı değişmiş değeri yeniden çalıştırır. Invalidate edilmiş düz async değeri `refresh` eder. İzlemeye bir türetilmiş hesaplamanın içinde başlanırsa (yazamaz) yükleme ondan sonra başlar. Bu query'nin `onWatched` yeniden yüklemesi için de geçerlidir. Önceden OV003 (`WriteDuringComputeError`) fırlatabiliyordu.
   - Bunun için her runner `info.query` olarak kaydedilir.
 - **Kendi build'inde değişen widget.** `_WidgetRef._onInvalidate` widget kendi build'indeyken çağrılırsa yeniden çizimi bir microtask'a bırakır. Bu, query'deki eski hatayı da kapatır.

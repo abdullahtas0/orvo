@@ -24,7 +24,7 @@ Fresh data never goes to the network on any trigger ([INV-36](https://github.com
 
 The default `staleTime` is zero: data is stale at once, but it is still only reloaded on a trigger. Set it to how long your data stays true.
 
-A change in what the query watches is not a trigger, it is a different query: if `todo` watches the signed-in user and the user changes, it loads again at once, watched or not, because showing the old user's data would be wrong.
+A change in what the query watches is not a trigger, it is a different query: if `todo` watches the signed-in user and the user changes, it loads again at once if it is watched, or on its next read or watch if it is not ([INV-67](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)), because showing the old user's data would be wrong.
 
 ## Kept for a while, then released
 

@@ -705,6 +705,13 @@ final class _WidgetRef implements Ref, ListenHost, DisposeHost {
     // value starts its load from onWatched or onResumed instead (ADR-0046).
     final node = container.nodeOf(def);
     final watcher = _watcher!;
+    if (container.hasStaleAsync) {
+      // A paused widget may keep this value live, so this watch is no
+      // first observation: wake it after the build.
+      scheduleMicrotask(() {
+        if (!_disposed && !watcher.paused) container.wakeBeforeWatch(def);
+      });
+    }
     if (!watcher.isTracking &&
         SchedulerBinding.instance.schedulerPhase ==
             SchedulerPhase.persistentCallbacks) {

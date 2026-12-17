@@ -207,6 +207,31 @@ void main() {
     },
   );
 
+  testWidgets(
+    'INV-67: a visible widget mounted on a value only a hidden widget kept '
+    'runs the change that value waits for',
+    (tester) async {
+      final source = state<int>((ref) => 0, name: 'source');
+      def = asyncDerived<int>((ref) async {
+        loads++;
+        return ref.watch(source);
+      }, name: 'fromSource');
+      final hidden = TickerMode(enabled: false, child: _Tab(def));
+      await tester.pumpWidget(app(Column(children: [hidden])));
+      await tester.pumpAndSettle();
+      container.set(source.to(1));
+      await tester.pumpAndSettle();
+      expect(loads, 1, reason: 'only hidden: does not run');
+
+      await tester.pumpWidget(app(Column(children: [hidden, _Tab(def)])));
+      await tester.pumpAndSettle();
+      expect(loads, 2);
+      // The hidden one rebuilds when it is shown (INV-66).
+      expect(find.text('1'), findsOneWidget);
+      await unmount(tester);
+    },
+  );
+
   testWidgets('shown again without an invalidate: no request', (tester) async {
     await tester.pumpWidget(tab(visible: true));
     await tester.pumpAndSettle();
