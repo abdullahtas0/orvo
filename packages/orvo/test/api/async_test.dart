@@ -91,7 +91,8 @@ void main() {
         if (current == 2) throw StateError('not found');
         return 'user $current';
       });
-      container.read(user);
+      // Watched: an unwatched value waits for the next read (INV-67).
+      container.listen(user, (_, _) {});
       await settle();
       container.set(id.to(2));
       await settle();
@@ -123,7 +124,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       return first + ref.watch(b); // read after the await
     });
-    container.read(sum);
+    container.listen(sum, (_, _) {});
     await settle();
     await settle();
     expect(container.read(sum).valueOrNull, 11);
@@ -229,7 +230,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       return 'user $current';
     }, name: 'user');
-    c.read(user);
+    c.listen(user, (_, _) {});
     await settle();
     await settle();
     events.clear();

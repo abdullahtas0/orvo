@@ -15,11 +15,12 @@ Data is **fresh** for `staleTime` after it loaded (the container's clock, so tes
 | Trigger | Option | Default |
 |---|---|---|
 | it is watched again after nothing watched it | always | |
+| it is read after `invalidate` while nothing watched it | always | |
 | the app becomes visible | `refetchOnVisible` | on |
 | the device comes back online | `refetchOnReconnect` | on |
 | a timer, while the app is visible | `refetchInterval` | off |
 
-Fresh data never goes to the network on any trigger ([INV-36](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A query that nothing watches never goes to the network on any trigger, and polling stops while the app is hidden ([INV-37](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+Fresh data never goes to the network on any trigger ([INV-36](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A query that nothing watches never goes to the network on any trigger, or when something it watches changes, until it is read or watched again ([INV-67](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)), and polling stops while the app is hidden ([INV-37](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
 The default `staleTime` is zero: data is stale at once, but it is still only reloaded on a trigger. Set it to how long your data stays true.
 

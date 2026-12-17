@@ -584,6 +584,15 @@ final class _WidgetRef implements Ref, ListenHost, DisposeHost {
       _rebuildWhenUnmuted = true;
       return;
     }
+    if (_building != null) {
+      // Changed during this widget's own build (watching a stale value
+      // starts its load, ADR-0046): the element is dirty now, so
+      // markNeedsBuild would be dropped. Rebuild once this build is over.
+      scheduleMicrotask(() {
+        if (!_disposed && _state.mounted) _rebuild();
+      });
+      return;
+    }
     _rebuild();
   }
 
@@ -691,6 +700,9 @@ final class _WidgetRef implements Ref, ListenHost, DisposeHost {
   @override
   T watch<T>(NodeDef<T> def) {
     _checkNotDisposed('watch');
+    // No wakeBeforeWatch here: running the load inside build would write a
+    // node this widget may already watch, during its own build. A stale
+    // value starts its load from onWatched or onResumed instead (ADR-0046).
     final node = container.nodeOf(def);
     final watcher = _watcher!;
     if (!watcher.isTracking &&

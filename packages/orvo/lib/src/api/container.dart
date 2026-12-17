@@ -163,6 +163,26 @@ final class OrvoContainer implements Ref {
   /// container.
   final List<DebugInspectable> _inspectables = [];
 
+  /// Async values of this container tree waiting for a read or watch to
+  /// run (ADR-0046). Zero on the usual path: then a watch checks nothing.
+  int _staleAsync = 0;
+
+  /// Before [def] is watched: an async value marked stale while nothing
+  /// watched it starts its load now, so the watcher reads the new run, not
+  /// the old result and then the new one (ADR-0046). Internal.
+  @internal
+  void wakeBeforeWatch(NodeDef<Object?> def) {
+    if (_root._staleAsync == 0) return;
+    final source = def is AsyncFutureDef
+        ? (def as AsyncFutureDef<Object?>).source
+        : def is AsyncDerivedDef
+        ? def as AsyncDerivedDef<Object?>
+        : null;
+    if (source == null) return;
+    final runner = _runnerFor(source);
+    if (runner != null && runner._stale) runner.reloadOnRead(future: false);
+  }
+
   /// Shows [tool] in DevTools while this container lives. Internal.
   @internal
   void addInspectable(DebugInspectable tool) {
@@ -1205,7 +1225,10 @@ final class OrvoContainer implements Ref {
   }
 
   @override
-  T watch<T>(NodeDef<T> def) => _node(def).value as T;
+  T watch<T>(NodeDef<T> def) {
+    wakeBeforeWatch(def);
+    return _node(def).value as T;
+  }
 
   @override
   T read<T>(NodeDef<T> def) {
@@ -1216,8 +1239,16 @@ final class OrvoContainer implements Ref {
     // ADR-0023). A watcher is followed instead.
     if (def is AsyncFutureDef) {
       _runnerFor((def as AsyncFutureDef<Object?>).source)
-        ?..reloadIfFailed()
+        ?..reloadOnRead(future: true)
         ..markFutureRead();
+    } else if (def is AsyncDerivedDef) {
+      // A stale value starts its load, and the read shows it (ADR-0046).
+      final runner = _runnerFor(def as AsyncDerivedDef<Object?>);
+      if (runner != null &&
+          runner.reloadOnRead(future: false) &&
+          graph.hasStaleMaintainers) {
+        graph.catchUp();
+      }
     }
     return node.peek() as T;
   }
@@ -1912,9 +1943,10 @@ final class _AsyncRunner<T> {
       ..maintain(future, _effect);
     if (options != null) {
       container._registerQuery(this);
-    } else if (paging != null || _subscribe != null) {
-      // Only to hear when nothing watches it (a page load is cancelled, a
-      // stream unsubscribed).
+    } else {
+      // To hear when it is watched again (a stale value runs, ADR-0046) and
+      // when nothing watches it (a page load is cancelled, a stream
+      // unsubscribed).
       container._infoOf(state).query = this;
       container._infoOf(future).query = this;
     }
@@ -2067,12 +2099,21 @@ final class _AsyncRunner<T> {
 
   /// Watched again after nothing watched it.
   void onWatched() {
+    if (_disposed) return;
+    if (_depsStale) {
+      _rerun();
+      return;
+    }
     if (isStream) {
       // Unsubscribed when the last watcher left: subscribe again.
       if (_interrupted) refresh();
       return;
     }
-    if (options == null) return; // paged without query options
+    if (options == null) {
+      // A plain async value invalidated while nothing watched it.
+      if (_invalidated && _server is! AsyncLoading<T>) refresh();
+      return;
+    }
     if (shouldRefetch) {
       refresh();
     } else {
@@ -2089,7 +2130,9 @@ final class _AsyncRunner<T> {
   /// triggers skipped while only paused watchers watched it.
   void onResumed() {
     if (_disposed || !activelyWatched) return;
-    if (_invalidated && _server is! AsyncLoading<T>) {
+    if (_depsStale) {
+      _rerun();
+    } else if (_invalidated && _server is! AsyncLoading<T>) {
       refresh();
     } else if (_pollTimer == null && _server is! AsyncLoading<T>) {
       schedulePoll();
@@ -2098,7 +2141,10 @@ final class _AsyncRunner<T> {
 
   void invalidate({bool restart = true}) {
     _invalidated = true;
-    if (!activelyWatched) return;
+    if (!activelyWatched) {
+      if (_server is! AsyncLoading<T>) _setStale(true);
+      return;
+    }
     // The load in flight counts as the reload (ADR-0044): its data clears
     // the mark when it lands.
     if (!restart && _server is AsyncLoading<T> && _period != null) return;
@@ -2297,6 +2343,18 @@ final class _AsyncRunner<T> {
 
   void _run() {
     _refreshToken.value; // Tracked: refresh() re-runs the work.
+    final requested = _runRequested;
+    _runRequested = false;
+    if (!requested && _generation > 0 && _deferChange()) {
+      // A dependency changed and nothing that is shown watches it: mark it
+      // stale and drop its dependencies; the next read or watch runs it
+      // (ADR-0046, INV-67). Like a derived, it does no work for nobody.
+      _depsStale = true;
+      _setStale(true);
+      return;
+    }
+    _depsStale = false;
+    _setStale(false);
     _endRun();
     final generation = ++_generation;
     _signal?.cancel();
@@ -2558,9 +2616,41 @@ final class _AsyncRunner<T> {
   void refresh() {
     if (_disposed) return;
     _refetchRequested = true;
+    _rerun();
+  }
+
+  /// A dependency changed while nothing that is shown watched it, so the
+  /// work did not run (ADR-0046).
+  bool _depsStale = false;
+
+  /// Waiting for a read or watch to run: [_depsStale], or invalidated while
+  /// nothing that is shown watched it. Counted in the root's `_staleAsync`.
+  bool _stale = false;
+
+  void _setStale(bool stale) {
+    if (_stale == stale) return;
+    _stale = stale;
+    container._root._staleAsync += stale ? 1 : -1;
+  }
+
+  /// Set by [refresh] and [_rerun]: the next run is wanted even if nothing
+  /// watches it.
+  bool _runRequested = false;
+
+  /// Whether a run that a dependency change scheduled waits for the next
+  /// read or watch instead (ADR-0046): nothing shown watches the value,
+  /// nobody awaits its future, and no load is in flight (that one restarts
+  /// as before).
+  bool _deferChange() =>
+      !activelyWatched && !awaited && _server is! AsyncLoading<T>;
+
+  /// Runs the work again, as a change of its inputs (not a refetch).
+  void _rerun() {
+    if (_disposed) return;
+    _runRequested = true;
     // The new loading period starts now, not when the work runs (the
     // scheduler may run it later): a `.future` read right after (for
-    // example by [reloadIfFailed]) gets the new result, not the previous
+    // example by [reloadOnRead]) gets the new result, not the previous
     // one.
     if (_period == null) {
       final period = _period = _newPeriod();
@@ -2569,21 +2659,33 @@ final class _AsyncRunner<T> {
     _refreshToken.value = _refreshToken.peek() + 1;
   }
 
-  /// Reading the future of a query that failed or was invalidated starts a
-  /// new load: whoever awaits it gets an answer, not a known failure. Fresh
-  /// and merely stale data is returned as it is (INV-36). Not inside a
-  /// derived computation, which may not write.
-  void reloadIfFailed() {
-    if (options == null || _disposed) return;
+  /// A read of the value ([future] false) or its future: a value marked
+  /// stale while nothing watched it (a dependency changed, or
+  /// `invalidate`) starts its load now, so the read sees the new run, not
+  /// the old result (ADR-0046, INV-67). Reading the future of a query that
+  /// failed starts a new load too: whoever awaits it gets an answer, not a
+  /// known failure. Fresh and merely stale data is returned as it is
+  /// (INV-36). Not inside a derived computation, which may not write.
+  /// Returns whether a load started.
+  bool reloadOnRead({required bool future}) {
+    if (_disposed) return false;
     final value = _server;
-    if (value is AsyncLoading<T>) return;
-    if (value is! AsyncError<T> && !_invalidated) return;
-    if (container.graph.computingDerivedLabel != null) return;
-    refresh();
+    if (value is AsyncLoading<T>) return false;
+    if (container.graph.computingDerivedLabel != null) return false;
+    if (_depsStale) {
+      _rerun();
+    } else if (_invalidated ||
+        (future && options != null && value is AsyncError<T>)) {
+      refresh();
+    } else {
+      return false;
+    }
+    return true;
   }
 
   void dispose() {
     if (_disposed) return;
+    _setStale(false);
     _disposed = true;
     _generation++;
     _signal?.cancel();
@@ -2624,6 +2726,7 @@ final class _AsyncRefImpl implements AsyncRef, DisposeHost {
 
   @override
   T watch<T>(NodeDef<T> def) {
+    container.wakeBeforeWatch(def);
     // Before the first await: the effect is running and tracks this read.
     if (_runner._inRun) return container.nodeOf(def).value;
     final root = container._root;
@@ -3082,7 +3185,8 @@ final class _ActionRefImpl implements ActionRef, DisposeHost {
 extension QueryInvalidation on Ref {
   /// Makes [target] stale: an async definition (usually a `query`), one key
   /// of a family (`item(42)`), or a whole family (`item`). A watched query
-  /// reloads at once; an unwatched one reloads when it is watched again.
+  /// reloads at once; an unwatched one on its next read or watch, so an
+  /// action that reads it after this gets the new load (ADR-0046).
   ///
   /// Use it after a write that makes the data old (at the end of an
   /// action). To reload now and wait for it (pull to refresh), use

@@ -81,11 +81,87 @@ void main() {
         ..invalidate(def);
       await tester.pumpAndSettle();
       expect(loads, 1, reason: 'hidden: no request');
-      expect(container.read(def).valueOrNull, 1, reason: 'keeps the value');
+      // A read would load it (INV-67): look at the widget instead.
+      expect(find.text('1'), findsOneWidget, reason: 'keeps the value');
 
       await tester.pumpWidget(tab(visible: true));
       await tester.pumpAndSettle();
       expect(loads, 2, reason: 'shown: the skipped load, once');
+      expect(find.text('2'), findsOneWidget);
+      await unmount(tester);
+    },
+  );
+
+  testWidgets(
+    'INV-67: a dependency change while hidden runs it when shown, once',
+    (tester) async {
+      final source = state<int>((ref) => 0, name: 'source');
+      def = asyncDerived<int>((ref) async {
+        loads++;
+        return ref.watch(source);
+      }, name: 'fromSource');
+      await tester.pumpWidget(tab(visible: true));
+      await tester.pumpAndSettle();
+      expect(loads, 1);
+
+      await tester.pumpWidget(tab(visible: false));
+      await tester.pumpAndSettle();
+      container.set(source.to(1));
+      await tester.pumpAndSettle();
+      container.set(source.to(2));
+      await tester.pumpAndSettle();
+      expect(loads, 1, reason: 'hidden: does not run');
+      expect(find.text('0'), findsOneWidget);
+
+      await tester.pumpWidget(tab(visible: true));
+      await tester.pumpAndSettle();
+      expect(loads, 2, reason: 'shown: the last input, once');
+      expect(find.text('2'), findsOneWidget);
+      await unmount(tester);
+    },
+  );
+
+  testWidgets(
+    'INV-67: a widget mounted on a value that went stale unwatched shows '
+    'the new run',
+    (tester) async {
+      final source = state<int>((ref) => 0, name: 'source');
+      def = asyncDerived<int>((ref) async {
+        loads++;
+        return ref.watch(source);
+      }, name: 'fromSource');
+      await tester.pumpWidget(tab(visible: true));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(const SizedBox()));
+      await tester.pumpAndSettle();
+      container.set(source.to(7));
+      await tester.pumpAndSettle();
+      expect(loads, 1, reason: 'unwatched: does not run');
+
+      await tester.pumpWidget(tab(visible: true));
+      await tester.pumpAndSettle();
+      expect(loads, 2);
+      expect(find.text('7'), findsOneWidget);
+      await unmount(tester);
+    },
+  );
+
+  testWidgets(
+    'a widget mounted on a query invalidated while unwatched shows the new '
+    'load (it starts in that build)',
+    (tester) async {
+      def = query<int>(
+        (ref) async => ++loads,
+        staleTime: const Duration(hours: 1),
+      );
+      await tester.pumpWidget(tab(visible: true));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(const SizedBox()));
+      await tester.pumpAndSettle();
+      container.invalidate(def);
+      await tester.pumpWidget(tab(visible: true));
+      await tester.pumpAndSettle();
+      expect(loads, 2);
       expect(find.text('2'), findsOneWidget);
       await unmount(tester);
     },
