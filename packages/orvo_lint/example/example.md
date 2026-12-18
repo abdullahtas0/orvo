@@ -7,7 +7,7 @@ plugins:
   orvo_lint: ^1.4.0
 ```
 
-Code the rules report, with the quick fix each one offers:
+Code the rules report. Where a rule has a quick fix, the comment says what it makes; the others say what to change by hand:
 
 ```dart
 class Api {

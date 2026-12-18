@@ -513,7 +513,8 @@ class SideEffectInDerived extends AnalysisRule {
         name: 'orvo_side_effect_in_derived',
         description:
             'ref.set, ref.update, ref.run (and trigger, attempt) and '
-            'ref.listen throw inside a derived computation (OV003, OV009).',
+            'ref.listen throw inside a derived computation (OV003, OV009, '
+            'StateError).',
       );
 
   @override
@@ -635,7 +636,7 @@ class _WatchFieldVisitor extends SimpleAstVisitor<void> {
     if (node.propertyName.element is! GetterElement) return;
     final type = watch.staticType;
     if (!WatchFieldInLoad.identityOnly(type)) return;
-    if (enclosingOrvoCallback(node, WatchFieldInLoad.loads) == null) return;
+    if (!WatchFieldInLoad.loads.contains(nearestOrvoDefinition(node))) return;
     rule.reportAtNode(
       node,
       arguments: [

@@ -599,6 +599,18 @@ void later(void Function() f) {}
     );
   }
 
+  Future<void> test_prefixed_import() async {
+    const source = r'''
+import 'package:orvo/orvo.dart' as orvo;
+final count = orvo.state((ref) => 0);
+final d = orvo.derived((ref) {
+  ref.set(count.to(1));
+  return 0;
+});
+''';
+    await assertDiagnostics(source, [lint(at(source, 'set(count'), 3)]);
+  }
+
   Future<void> test_in_async_derived_is_fine() async {
     await assertNoDiagnostics(
       '$_setup'
@@ -746,6 +758,36 @@ final loaded = state<AsyncValue<int>>((ref) => const AsyncIdle());
       '$_setup'
       'final a = action((ActionRef ref, int n) async => ref.watch(me).id);\n',
     );
+  }
+
+  Future<void> test_action_inside_a_load_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((outer) async =>\n'
+      '    action((ActionRef ref, int n) async => ref.watch(me).id));\n',
+    );
+  }
+
+  Future<void> test_plain_closure_inside_a_load() async {
+    const source =
+        '$_setup'
+        'final q = query((ref) async => [1].map((_) => ref.watch(me).id));\n';
+    const access = 'ref.watch(me).id';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_prefixed_import() async {
+    const source = r'''
+import 'package:orvo/orvo.dart' as orvo;
+class Me {
+  Me(this.id);
+  final String id;
+}
+final me = orvo.state((ref) => Me('a'));
+final q = orvo.query((ref) async => ref.watch(me).id);
+''';
+    const access = 'ref.watch(me).id';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
   }
 
   Future<void> test_core_and_enum_types_are_fine() async {
