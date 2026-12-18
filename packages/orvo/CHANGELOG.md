@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Docs: the skills list orvo_lint 1.4's rules.
+
 ## 1.11.0
 
 An async value nothing watches is stale until it is read or watched again, not run at once and not read old (issues #68, #69).

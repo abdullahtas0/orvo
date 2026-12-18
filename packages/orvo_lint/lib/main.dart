@@ -3,7 +3,7 @@
 ///
 /// ```yaml
 /// plugins:
-///   orvo_lint: ^1.1.0
+///   orvo_lint: ^1.4.0
 /// ```
 library;
 
@@ -30,6 +30,8 @@ class OrvoLintPlugin extends Plugin {
       ..registerWarningRule(AsyncDataOnlySwitch())
       ..registerWarningRule(InlineSelect())
       ..registerWarningRule(RefreshWithoutWait())
+      ..registerWarningRule(SideEffectInDerived())
+      ..registerWarningRule(WatchFieldInLoad())
       ..registerFixForRule(WatchInEventHandler.code, UseRead.new)
       ..registerFixForRule(MissingCancelSignal.code, PassCancelSignal.new)
       ..registerFixForRule(RefreshWithoutWait.code, UseRefresh.new)

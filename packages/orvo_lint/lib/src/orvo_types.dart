@@ -88,11 +88,34 @@ const cancellableFactories = {
   'paged',
 };
 
-/// Whether [node] calls one of orvo's top-level functions named in [names].
-bool callsOrvoFunction(MethodInvocation node, Set<String> names) =>
-    node.target == null &&
-    names.contains(node.methodName.name) &&
-    isFromOrvo(node.methodName.element);
+/// Whether [node] calls one of orvo's top-level functions named in [names],
+/// directly or through an import prefix (`orvo.derived(...)`).
+bool callsOrvoFunction(MethodInvocation node, Set<String> names) {
+  final target = node.target;
+  return (target == null ||
+          target is SimpleIdentifier && target.element is PrefixElement) &&
+      names.contains(node.methodName.name) &&
+      isFromOrvo(node.methodName.element);
+}
+
+/// The name of the orvo definition whose callback is the nearest one
+/// enclosing [node] (`'query'`, `'action'`, ...), or null. Closures that
+/// are not an orvo definition's callback (a `map`, a `then`) are passed
+/// through; a `family`'s callback, which only makes the definition, is too.
+String? nearestOrvoDefinition(AstNode node) {
+  for (AstNode? n = node.parent; n != null; n = n.parent) {
+    if (n is FunctionExpression) {
+      final call = n.parent?.parent;
+      if (call is MethodInvocation &&
+          n.parent is ArgumentList &&
+          call.methodName.name != 'family' &&
+          callsOrvoFunction(call, definitionFactories)) {
+        return call.methodName.name;
+      }
+    }
+  }
+  return null;
+}
 
 /// The closure passed to an orvo function in [names] that encloses [node],
 /// or null.

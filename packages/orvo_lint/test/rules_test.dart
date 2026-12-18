@@ -12,16 +12,25 @@ void main() {
     defineReflectiveTests(AsyncDataOnlySwitchTest);
     defineReflectiveTests(InlineSelectTest);
     defineReflectiveTests(RefreshWithoutWaitTest);
+    defineReflectiveTests(SideEffectInDerivedTest);
+    defineReflectiveTests(WatchFieldInLoadTest);
   });
 }
 
 const _orvo = r'''
 abstract class NodeDef<T> {}
-class Def<T> extends NodeDef<T> {}
+class Def<T> extends NodeDef<T> {
+  StateWrite<T> to(T value) => StateWrite<T>();
+}
+class StateWrite<T> {}
 class CancelSignal {}
 abstract interface class Ref {
   T watch<T>(NodeDef<T> def);
   T read<T>(NodeDef<T> def);
+  void set(StateWrite<Object?> write);
+  void update<T>(NodeDef<T> def, T Function(T current) update);
+  Future<T?> run<A, T>(NodeDef<T> action, A argument);
+  Future<T> runOrThrow<A, T>(NodeDef<T> action, A argument);
 }
 abstract interface class AsyncRef implements Ref {
   CancelSignal get cancelSignal;
@@ -35,6 +44,19 @@ Def<T> asyncDerived<T>(Future<T> Function(AsyncRef ref) compute) => Def<T>();
 Def<T> action<A, T>(Future<T> Function(ActionRef ref, A argument) body) =>
     Def<T>();
 Def<T> task<T>(Future<T> Function(ActionRef ref) body) => Def<T>();
+Def<T> query<T>(Future<T> Function(AsyncRef ref) load) => Def<T>();
+extension ActionControls on Ref {
+  Future<T?> trigger<T>(NodeDef<T> action) async => null;
+  Future<T> triggerOrThrow<T>(NodeDef<T> action) => throw StateError('');
+  Future<Object?> attempt<A, T>(NodeDef<T> action, A argument) async => null;
+  Future<Object?> attemptTrigger<T>(NodeDef<T> action) async => null;
+}
+extension RefListen on Ref {
+  void Function() listen<T>(
+    NodeDef<T> def,
+    void Function(T? previous, T next) listener,
+  ) => () {};
+}
 extension AsyncControls on Ref {
   void invalidate(NodeDef<Object?> target) {}
   Future<Object?> refresh<T>(NodeDef<T> def) async => null;
@@ -503,6 +525,283 @@ class RefreshIndicator {
       '  ref.invalidate(cases);\n'
       '  await ref.refresh(cases);\n'
       '});\n',
+    );
+  }
+}
+
+@reflectiveTest
+class SideEffectInDerivedTest extends _OrvoTest {
+  @override
+  void setUp() {
+    rule = SideEffectInDerived();
+    super.setUp();
+  }
+
+  static const _setup = r"""
+import 'package:orvo/orvo.dart';
+final count = state((ref) => 0);
+final save = action((ActionRef ref, int n) async => n);
+final sync = task((ref) async => 0);
+void later(void Function() f) {}
+""";
+
+  Future<void> test_set() async {
+    const source =
+        '$_setup'
+        'final d = derived((ref) {\n'
+        '  ref.set(count.to(1));\n'
+        '  return 0;\n'
+        '});\n';
+    await assertDiagnostics(source, [lint(at(source, 'set(count'), 3)]);
+  }
+
+  Future<void> test_update_in_arrow() async {
+    const source =
+        '$_setup'
+        'final d = derived((ref) => ref.update(count, (c) => c + 1));\n';
+    await assertDiagnostics(source, [lint(at(source, 'update('), 6)]);
+  }
+
+  Future<void> test_run() async {
+    const source =
+        '$_setup'
+        'final d = derived((ref) {\n'
+        '  ref.run(save, 1);\n'
+        '  return 0;\n'
+        '});\n';
+    await assertDiagnostics(source, [lint(at(source, 'run(save'), 3)]);
+  }
+
+  Future<void> test_trigger() async {
+    const source =
+        '$_setup'
+        'final d = derived((ref) {\n'
+        '  ref.trigger(sync);\n'
+        '  return 0;\n'
+        '});\n';
+    await assertDiagnostics(source, [lint(at(source, 'trigger(sync'), 7)]);
+  }
+
+  Future<void> test_listen() async {
+    const source =
+        '$_setup'
+        'final d = derived((ref) {\n'
+        '  ref.listen(count, (a, b) {});\n'
+        '  return 0;\n'
+        '});\n';
+    await assertDiagnostics(source, [lint(at(source, 'listen(count'), 6)]);
+  }
+
+  Future<void> test_in_action_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final a = action((ActionRef ref, int n) async => ref.set(count.to(n)));\n',
+    );
+  }
+
+  Future<void> test_prefixed_import() async {
+    const source = r'''
+import 'package:orvo/orvo.dart' as orvo;
+final count = orvo.state((ref) => 0);
+final d = orvo.derived((ref) {
+  ref.set(count.to(1));
+  return 0;
+});
+''';
+    await assertDiagnostics(source, [lint(at(source, 'set(count'), 3)]);
+  }
+
+  Future<void> test_in_async_derived_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final a = asyncDerived((ref) async {\n'
+      '  ref.set(count.to(1));\n'
+      '  return 0;\n'
+      '});\n',
+    );
+  }
+
+  Future<void> test_in_nested_closure_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final d = derived((ref) {\n'
+      '  later(() => ref.set(count.to(1)));\n'
+      '  return 0;\n'
+      '});\n',
+    );
+  }
+
+  Future<void> test_invalidate_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final d = derived((ref) {\n'
+      '  ref.invalidate(count);\n'
+      '  return 0;\n'
+      '});\n',
+    );
+  }
+
+  Future<void> test_another_set_is_not_orvo() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'class My { void set(Object o) {} }\n'
+      'final d = derived((ref) {\n'
+      '  My().set(1);\n'
+      '  return 0;\n'
+      '});\n',
+    );
+  }
+}
+
+@reflectiveTest
+class WatchFieldInLoadTest extends _OrvoTest {
+  @override
+  void setUp() {
+    rule = WatchFieldInLoad();
+    super.setUp();
+  }
+
+  static const _setup = r"""
+import 'package:orvo/orvo.dart';
+class Me {
+  Me(this.id);
+  final String id;
+}
+class Equal {
+  Equal(this.id);
+  final String id;
+  @override
+  bool operator ==(Object other) => other is Equal && other.id == id;
+  @override
+  int get hashCode => id.hashCode;
+}
+class Api {
+  Future<String> fetch() async => '';
+}
+enum Mode { a, b }
+String pickId(Me m) => m.id;
+final me = state((ref) => Me('a'));
+final maybe = state<Me?>((ref) => null);
+final equal = state((ref) => Equal('a'));
+final api = state((ref) => Api());
+final name = state((ref) => 'a');
+final mode = state((ref) => Mode.a);
+final loaded = state<AsyncValue<int>>((ref) => const AsyncIdle());
+""";
+
+  Future<void> test_field_in_query() async {
+    const source =
+        '$_setup'
+        'final q = query((ref) async => ref.watch(me).id);\n';
+    const access = 'ref.watch(me).id';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_null_aware_field() async {
+    const source =
+        '$_setup'
+        'final q = query((ref) async => ref.watch(maybe)?.id);\n';
+    const access = 'ref.watch(maybe)?.id';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_field_in_async_derived() async {
+    const source =
+        '$_setup'
+        'final q = asyncDerived((ref) async {\n'
+        '  final id = ref.watch(me).id;\n'
+        '  return id;\n'
+        '});\n';
+    const access = 'ref.watch(me).id';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_type_with_equals_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) async => ref.watch(equal).id);\n',
+    );
+  }
+
+  Future<void> test_method_call_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) => ref.watch(api).fetch());\n',
+    );
+  }
+
+  Future<void> test_select_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) async => ref.watch(me.select(pickId)));\n',
+    );
+  }
+
+  Future<void> test_in_derived_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final d = derived((ref) => ref.watch(me).id);\n',
+    );
+  }
+
+  Future<void> test_in_build_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'class Screen {\n'
+      '  String build(Ref ref) => ref.watch(me).id;\n'
+      '}\n',
+    );
+  }
+
+  Future<void> test_in_action_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final a = action((ActionRef ref, int n) async => ref.watch(me).id);\n',
+    );
+  }
+
+  Future<void> test_action_inside_a_load_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((outer) async =>\n'
+      '    action((ActionRef ref, int n) async => ref.watch(me).id));\n',
+    );
+  }
+
+  Future<void> test_plain_closure_inside_a_load() async {
+    const source =
+        '$_setup'
+        'final q = query((ref) async => [1].map((_) => ref.watch(me).id));\n';
+    const access = 'ref.watch(me).id';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_prefixed_import() async {
+    const source = r'''
+import 'package:orvo/orvo.dart' as orvo;
+class Me {
+  Me(this.id);
+  final String id;
+}
+final me = orvo.state((ref) => Me('a'));
+final q = orvo.query((ref) async => ref.watch(me).id);
+''';
+    const access = 'ref.watch(me).id';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_core_and_enum_types_are_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) async => ref.watch(name).length);\n'
+      'final r = query((ref) async => ref.watch(mode).index);\n',
+    );
+  }
+
+  Future<void> test_async_value_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) async => ref.watch(loaded).hasValue);\n',
     );
   }
 }

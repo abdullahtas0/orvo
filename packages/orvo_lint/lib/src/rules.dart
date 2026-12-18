@@ -5,6 +5,7 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 
 import 'orvo_types.dart';
@@ -491,5 +492,157 @@ class _RefreshVisitor extends SimpleAstVisitor<void> {
     if (callback is! FunctionExpression) return;
     if (RefreshWithoutWait.onlyInvalidate(callback) == null) return;
     rule.reportAtNode(callback);
+  }
+}
+
+/// A write, an action run or a `ref.listen` in a `derived` computation:
+/// derived values must be pure, so orvo throws at runtime (OV003 for a
+/// write, OV009 for an action, a `StateError` for `listen`).
+class SideEffectInDerived extends AnalysisRule {
+  static const code = LintCode(
+    'orvo_side_effect_in_derived',
+    "'ref.{0}' in a derived computation throws at runtime.",
+    correctionMessage:
+        'Derived values must be pure; try moving it into an action, an '
+        'event handler or ref.listen.',
+    severity: DiagnosticSeverity.WARNING,
+  );
+
+  SideEffectInDerived()
+    : super(
+        name: 'orvo_side_effect_in_derived',
+        description:
+            'ref.set, ref.update, ref.run (and trigger, attempt) and '
+            'ref.listen throw inside a derived computation (OV003, OV009, '
+            'StateError).',
+      );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  /// The ref methods that throw while a derived value computes.
+  static const sideEffects = {
+    'set',
+    'update',
+    'run',
+    'runOrThrow',
+    'trigger',
+    'triggerOrThrow',
+    'attempt',
+    'attemptTrigger',
+    'listen',
+  };
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    registry.addMethodInvocation(this, _SideEffectVisitor(this));
+  }
+
+  /// Whether [node] runs while a `derived` computes: its nearest enclosing
+  /// closure is the one passed to `derived`, not one that may run later.
+  static bool inDerivedBody(AstNode node) {
+    final callback = enclosingOrvoCallback(node, const {'derived'});
+    if (callback == null) return false;
+    for (AstNode? n = node.parent; n != null; n = n.parent) {
+      if (n is FunctionExpression) return identical(n, callback);
+    }
+    return false;
+  }
+}
+
+class _SideEffectVisitor extends SimpleAstVisitor<void> {
+  _SideEffectVisitor(this.rule);
+  final SideEffectInDerived rule;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final name = node.methodName.name;
+    if (!SideEffectInDerived.sideEffects.contains(name)) return;
+    if (!isFromOrvo(node.methodName.element)) return;
+    if (!isOrvoRef(node.realTarget?.staticType)) return;
+    if (SideEffectInDerived.inDerivedBody(node)) {
+      rule.reportAtNode(node.methodName, arguments: [name]);
+    }
+  }
+}
+
+/// A load (`query`, `asyncDerived`, `stream`, `paged`) that watches a whole
+/// value only to read one field of it, when the value's type has no `==`:
+/// every new value, even with the same field, is a change, so the load runs
+/// again and sends its request again (orvo issue #48).
+class WatchFieldInLoad extends AnalysisRule {
+  static const code = LintCode(
+    'orvo_watch_field_in_load',
+    "'{0}' has no '==', so every new value reruns this load, even when "
+        "'{1}' is the same.",
+    correctionMessage:
+        "Try 'ref.watch(def.select(pick))' with a top-level selector, so "
+        "only a change of '{1}' reruns it.",
+    severity: DiagnosticSeverity.INFO,
+  );
+
+  WatchFieldInLoad()
+    : super(
+        name: 'orvo_watch_field_in_load',
+        description:
+            'A load that watches a value without == to read one field runs '
+            'again on every new value; select the field instead.',
+      );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  /// The definitions whose callback loads again when a watched value
+  /// changes.
+  static const loads = {'query', 'asyncDerived', 'stream', 'paged'};
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    registry.addPropertyAccess(this, _WatchFieldVisitor(this));
+  }
+
+  /// Whether two values of [type] are equal only when identical: a class
+  /// whose `==`, declared or inherited, is `Object`'s. dart:core's types,
+  /// enums, `AsyncValue` and non-class types (records, functions) are left
+  /// out.
+  static bool identityOnly(DartType? type) {
+    if (type is! InterfaceType) return false;
+    final element = type.element;
+    if (element is EnumElement || isAsyncValue(type)) return false;
+    // dart:core's types (String, num, bool, ...) declare their own ==.
+    final library = element.library;
+    if (library.isDartCore) return false;
+    final equals = type.lookUpMethod('==', library);
+    final owner = equals?.enclosingElement;
+    return owner is ClassElement && owner.isDartCoreObject;
+  }
+}
+
+class _WatchFieldVisitor extends SimpleAstVisitor<void> {
+  _WatchFieldVisitor(this.rule);
+  final WatchFieldInLoad rule;
+
+  @override
+  void visitPropertyAccess(PropertyAccess node) {
+    final watch = node.target;
+    if (watch is! MethodInvocation || watch.methodName.name != 'watch') return;
+    if (!isOrvoRef(watch.realTarget?.staticType)) return;
+    if (node.propertyName.element is! GetterElement) return;
+    final type = watch.staticType;
+    if (!WatchFieldInLoad.identityOnly(type)) return;
+    if (!WatchFieldInLoad.loads.contains(nearestOrvoDefinition(node))) return;
+    rule.reportAtNode(
+      node,
+      arguments: [
+        (type as InterfaceType).element.name ?? '$type',
+        node.propertyName.name,
+      ],
+    );
   }
 }
