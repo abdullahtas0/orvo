@@ -139,8 +139,12 @@ void main() {
     stop();
     await settle();
     await container.optimistic(list, (l) => [...l, 4], () async {});
-    expect(container.read(list).valueOrNull, [1, 2, 3]);
     expect(server.reads, hasLength(1), reason: 'unwatched: no reload');
+    // The next read loads it (INV-67), over the data without the change.
+    final value = container.read(list);
+    expect(value, isA<AsyncLoading<List<int>>>());
+    expect(value.valueOrNull, [1, 2, 3]);
+    expect(server.reads, hasLength(2));
   });
 
   test('in an action, a failure lands in the action state', () async {

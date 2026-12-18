@@ -860,7 +860,7 @@ class ProfileScreen extends OrvoWidget {
 }
 ```
 
-`refresh` or `invalidate`? `refresh` reloads now, watched or not, and can be awaited: pull to refresh, a retry button. `invalidate` marks the data stale: a watched value reloads at once, an unwatched one when it is watched again. Use it after a write that makes the data old, for example at the end of an action.
+`refresh` or `invalidate`? `refresh` reloads now, watched or not, and can be awaited: pull to refresh, a retry button. `invalidate` marks the data stale: a watched value reloads at once, an unwatched one on its next read or watch. Use it after a write that makes the data old, for example at the end of an action: a later `await ref.read(def.future)` gets the new load, not the data from before the write.
 
 To wait for a load you did not start, read `def.future`. `def.future` is the result of the current **loading period**: it completes with the first data or error after loading started, even if runs in between were superseded, so nobody awaiting it is ever left hanging ([INV-32](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
@@ -947,6 +947,7 @@ It is subscribed while something watches it. When the last watcher leaves, the s
 
 - **Async values start on first read.** Defining one does nothing; reading or watching it starts the first run. A test that waits without reading first will wait for nothing.
 - **Reads are never stale.** Read an async value right after a change and you see the new run, not the previous result, even in Flutter, where effects are scheduled with the frame ([ADR-0007](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0007-phase-aware-scheduler.md)).
+- **Nothing watching, nothing runs.** Like a `derived`, an async value that nothing on screen watches does not run when something it watches changes, or when it is invalidated. It is marked stale, and its next read or watch runs it once: `read(def)` is then `AsyncLoading` with the previous data, and `read(def.future)` completes with the new result ([INV-67](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A load in progress, or one someone awaits, still starts over on a change; one invalidated while it runs is started over by the next read. When an unwatched async value awaits another one, the other may still run once on the first change, since the dependent was still subscribed to it; after that, neither runs until read.
 - **Do not start loads from `build`.** That is what `asyncDerived` is for: it starts when watched and stops being relevant when nothing watches it.
 
 Next: [Actions](03-actions.md).
@@ -1770,15 +1771,16 @@ Data is **fresh** for `staleTime` after it loaded (the container's clock, so tes
 | Trigger | Option | Default |
 |---|---|---|
 | it is watched again after nothing watched it | always | |
+| it is read after `invalidate` while nothing watched it | always | |
 | the app becomes visible | `refetchOnVisible` | on |
 | the device comes back online | `refetchOnReconnect` | on |
 | a timer, while the app is visible | `refetchInterval` | off |
 
-Fresh data never goes to the network on any trigger ([INV-36](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A query that nothing watches never goes to the network on any trigger, and polling stops while the app is hidden ([INV-37](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+Fresh data never goes to the network on any trigger ([INV-36](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A query that nothing watches never goes to the network on any trigger, or when something it watches changes, until it is read or watched again ([INV-67](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)), and polling stops while the app is hidden ([INV-37](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
 The default `staleTime` is zero: data is stale at once, but it is still only reloaded on a trigger. Set it to how long your data stays true.
 
-A change in what the query watches is not a trigger, it is a different query: if `todo` watches the signed-in user and the user changes, it loads again at once, watched or not, because showing the old user's data would be wrong.
+A change in what the query watches is not a trigger, it is a different query: if `todo` watches the signed-in user and the user changes, it loads again at once if it is watched, or on its next read or watch if it is not ([INV-67](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)), because showing the old user's data would be wrong.
 
 ## Kept for a while, then released
 
@@ -2792,11 +2794,12 @@ description: >-
 - Pass `ref.cancelSignal` to your I/O. When a newer load starts, the older one is cancelled and its result is ignored, so a slow old response never overwrites a newer one.
 - Watching an `asyncDerived` gives an `AsyncValue<T>`, a sealed type. Use an exhaustive `switch` over `AsyncData`, `AsyncError`, `AsyncLoading` and `AsyncIdle`.
 - A reload (refresh, background refetch, new dependency) is `AsyncLoading` with the previous data. Match `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, or every background refetch shows a spinner. A failed reload is an `AsyncError` that kept data and matches `hasValue: true` too: put `AsyncError()` first when a failed refresh should show its error. `AsyncLoading(refetch: true)` means the same inputs are reloading (keep the old data); `refetch: false` with data means the inputs changed.
-- `ref.refresh(def)` reloads now, keeps the previous data while loading, and completes with the new value (never throws): `RefreshIndicator(onRefresh: () => ref.refresh(def))`. `ref.invalidate(def)` marks it stale (reloads when watched); use it after writes.
+- `ref.refresh(def)` reloads now, keeps the previous data while loading, and completes with the new value (never throws): `RefreshIndicator(onRefresh: () => ref.refresh(def))`. `ref.invalidate(def)` marks it stale (a watched value reloads at once, an unwatched one on its next read or watch); use it after writes. An action that reads the value after another action invalidated it gets the new load.
 - `valueOrNull` is the shortest way to use data in a `derived` value: `ref.watch(user).valueOrNull`.
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
 - To build one async value on another, await it: `final ids = await ref.watch(storyIds.future);`. The dependent reloads when the source reloads, and keeps its previous data meanwhile.
 - In a callback, `await ref.read(def.future)` waits for the load in progress.
+- An async value nothing watches does not start a new load when what it watches changes, like a `derived`: its next read or watch runs it once (`read(def)` is then `AsyncLoading` with the previous data). A load already in flight or awaited still restarts on a change. In tests, `container.listen(def, ...)` to see it react to changes as a screen would.
 - A query that only hidden widgets watch (`TickerMode` off: a route under the top one, a go_router `StatefulShellRoute.indexedStack` branch not shown) is kept but not reloaded by `invalidate`, visible, reconnect or polling; an `invalidate` while hidden loads once when a widget is shown again. Do not hand-cache values to stop watching on hidden tabs. A plain `IndexedStack` needs `TickerMode(enabled: i == index, ...)` around each child. To keep a hidden widget's data fresh, use `ref.listen`.
 - Data the app refreshes itself from a push / SSE / WebSocket channel: turn off `refetchOnVisible` and `refetchOnReconnect` for it, or for all queries with `OrvoScope(queryDefaults: QueryDefaults(...))`, or each load happens twice.
 - A `Stream` source (connectivity, push messages, auth state): `stream((ref) => aStream)`. It is subscribed while watched and keeps the last value. Do not subscribe in widgets and copy events into a `state`.

@@ -52,6 +52,7 @@ Web'de üç derleyici var. Hiçbir tek komut üçünü birden kapsamıyor:
 | INV-23, 24 | `test/core/invariant_property_test.dart` | Rastgele ham yaşam döngüsü dizileri (atlamalı, sırasız) |
 | INV-33, 34 | `test/api/async_property_test.dart` | Rastgele anahtarlarla izleme, bırakma, okuma |
 | INV-50, 51 | `test/core/invariant_property_test.dart` | Rastgele hassas node'lar; olaylarda ve snapshot'ta sızıntı yok |
+| INV-67 | `test/api/unwatched_async_test.dart` | Rastgele izleme, bırakma, girdi değişikliği, `invalidate` ve okuma; model çalışma sayısını ve okunan değeri tutar |
 
 - **Property'si olmayanlar:** INV-40, 41 ve 42 yapısal kurallar. `test/architecture_test.dart` her dosyayı eksiksiz tarıyor, rastgele girdiye gerek yok. INV-43 bir süreç kuralı: aynı test seti CI'da VM, dart2js ve dart2wasm'da koşuyor.
 - **Mutasyonlar:** her yeni property testi, ilgili kural bozulunca başarısız oluyor. Denenen mutasyonlar:

@@ -389,9 +389,13 @@ void main() {
         c.set(id.to(2));
         async.elapse(const Duration(seconds: 1));
         final before = List.of(backend.calls);
+        expect(before, ['item1'], reason: 'unwatched: no request (INV-67)');
         c.listen(item, (_, _) {});
         async.elapse(const Duration(seconds: 1));
-        expect(backend.calls, before, reason: 'no stale retry on watch');
+        expect(backend.calls, [
+          ...before,
+          'item2',
+        ], reason: 'no stale retry on watch, the new input once');
         expect(c.read(item).valueOrNull, startsWith('item2'));
       });
     });

@@ -23,9 +23,10 @@ List<Item> stories(OrvoContainer container) => [
     container.read(item(id)).valueOrNull!,
 ];
 
-/// Reads [def] (async nodes start on first read), then waits.
+/// Watches [def] as the screen showing it does, then waits. An unwatched
+/// async value would wait for the next read after a change (INV-67).
 Future<void> load(OrvoContainer container, NodeDef<Object?> def) {
-  container.read(def);
+  container.listen(def, (_, _) {});
   return settle();
 }
 

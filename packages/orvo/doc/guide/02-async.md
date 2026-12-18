@@ -61,7 +61,7 @@ class ProfileScreen extends OrvoWidget {
 }
 ```
 
-`refresh` or `invalidate`? `refresh` reloads now, watched or not, and can be awaited: pull to refresh, a retry button. `invalidate` marks the data stale: a watched value reloads at once, an unwatched one when it is watched again. Use it after a write that makes the data old, for example at the end of an action.
+`refresh` or `invalidate`? `refresh` reloads now, watched or not, and can be awaited: pull to refresh, a retry button. `invalidate` marks the data stale: a watched value reloads at once, an unwatched one on its next read or watch. Use it after a write that makes the data old, for example at the end of an action: a later `await ref.read(def.future)` gets the new load, not the data from before the write.
 
 To wait for a load you did not start, read `def.future`. `def.future` is the result of the current **loading period**: it completes with the first data or error after loading started, even if runs in between were superseded, so nobody awaiting it is ever left hanging ([INV-32](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
@@ -148,6 +148,7 @@ It is subscribed while something watches it. When the last watcher leaves, the s
 
 - **Async values start on first read.** Defining one does nothing; reading or watching it starts the first run. A test that waits without reading first will wait for nothing.
 - **Reads are never stale.** Read an async value right after a change and you see the new run, not the previous result, even in Flutter, where effects are scheduled with the frame ([ADR-0007](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0007-phase-aware-scheduler.md)).
+- **Nothing watching, nothing runs.** Like a `derived`, an async value that nothing on screen watches does not run when something it watches changes, or when it is invalidated. It is marked stale, and its next read or watch runs it once: `read(def)` is then `AsyncLoading` with the previous data, and `read(def.future)` completes with the new result ([INV-67](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A load in progress, or one someone awaits, still starts over on a change; one invalidated while it runs is started over by the next read. When an unwatched async value awaits another one, the other may still run once on the first change, since the dependent was still subscribed to it; after that, neither runs until read.
 - **Do not start loads from `build`.** That is what `asyncDerived` is for: it starts when watched and stops being relevant when nothing watches it.
 
 Next: [Actions](03-actions.md).
