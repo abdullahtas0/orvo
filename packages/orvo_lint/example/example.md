@@ -4,7 +4,7 @@
 
 ```yaml
 plugins:
-  orvo_lint: ^1.3.0
+  orvo_lint: ^1.4.0
 ```
 
 Code the rules report, with the quick fix each one offers:
@@ -20,6 +20,24 @@ final count = state((ref) => 0);
 // orvo_missing_cancel_signal; the fix makes it
 // api.load(cancel: ref.cancelSignal)
 final loaded = asyncDerived((ref) => api.load());
+
+// orvo_side_effect_in_derived: this write throws at runtime (OV003).
+final doubled = derived((ref) {
+  ref.set(count.to(2));
+  return ref.watch(count) * 2;
+});
+
+class Me {
+  Me(this.id);
+  final String id;
+}
+
+final me = state((ref) => Me('a'));
+
+// orvo_watch_field_in_load: Me has no ==, so every new Me reloads this,
+// even with the same id. Watch me.select(meId) with a top-level
+// String meId(Me m) => m.id instead.
+final bookings = query((ref) async => ref.watch(me).id);
 
 class Counter extends OrvoWidget {
   const Counter({super.key});

@@ -1,3 +1,8 @@
+## Unreleased
+
+- `orvo_side_effect_in_derived`: `ref.set`, `ref.update`, `ref.run` (and `trigger`, `attempt`, `runOrThrow`, `triggerOrThrow`, `attemptTrigger`) or `ref.listen` in a `derived` computation. These throw at runtime (OV003, OV009); the rule reports them while you type.
+- `orvo_watch_field_in_load`: a `query`, `asyncDerived`, `stream` or `paged` load that reads one field of a watched value whose type has no `==`, such as `ref.watch(me)?.id`. Every new value reruns the load and its request, even when the field is the same (orvo issue #48). Watch `def.select(pick)` instead.
+
 ## 1.3.1
 
 - README: the `analysis_options.yaml` example now uses `version: ^1.3.0`.

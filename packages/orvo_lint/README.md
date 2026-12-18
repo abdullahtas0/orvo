@@ -8,7 +8,7 @@ Add it to `analysis_options.yaml` at the root of your package or workspace, then
 
 ```yaml
 plugins:
-  orvo_lint: ^1.3.0
+  orvo_lint: ^1.4.0
 ```
 
 No `dev_dependencies` entry is needed. Requires Dart 3.13 or later (analysis server plugins).
@@ -23,13 +23,15 @@ No `dev_dependencies` entry is needed. Requires Dart 3.13 or later (analysis ser
 | `orvo_async_data_only_switch` | a `switch` over an `AsyncValue` that shows data only for `AsyncData`: a reload (a refresh, a refetch when the app comes back) keeps its data in `AsyncLoading`, so the screen flashes its loading case | |
 | `orvo_inline_select` | a function literal passed to `select` in a computation or in `build`: a selection is keyed by its selector function, so each rerun makes a new selection and runs the selector again | Use a top-level or static function, or a tear-off |
 | `orvo_refresh_without_wait` | an `onRefresh` callback that only calls `ref.invalidate`: it completes at once, so a `RefreshIndicator` stops spinning before the reload has started | Use `() => ref.refresh(def)`, which completes when the load settles |
+| `orvo_side_effect_in_derived` | `ref.set`, `ref.update`, `ref.run` (and `trigger`, `attempt`, `runOrThrow`) or `ref.listen` in a `derived` computation: derived values must be pure, so these throw at runtime (OV003, OV009) | Move it into an action, an event handler or `ref.listen` from a widget |
+| `orvo_watch_field_in_load` | a `query`, `asyncDerived`, `stream` or `paged` load that reads one field of a watched value whose type has no `==` (`ref.watch(me)?.id`): every new value is a change, even with the same field, so the load runs again and sends its request again | Watch `def.select(pick)` with a top-level selector |
 
-`orvo_async_data_only_switch` is a hint, the others are warnings; all are on by default. Turn one off with `// ignore: orvo_definition_in_build` on a line, or in `analysis_options.yaml`:
+`orvo_async_data_only_switch` and `orvo_watch_field_in_load` are hints, the others are warnings; all are on by default. Turn one off with `// ignore: orvo_definition_in_build` on a line, or in `analysis_options.yaml`:
 
 ```yaml
 plugins:
   orvo_lint:
-    version: ^1.3.0
+    version: ^1.4.0
     diagnostics:
       orvo_definition_in_build: false
 ```
