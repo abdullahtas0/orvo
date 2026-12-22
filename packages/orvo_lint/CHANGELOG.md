@@ -1,3 +1,7 @@
+## Unreleased
+
+- `orvo_side_effect_in_derived` also reports `ref.setData` (orvo 1.12) in a `derived` computation: like any write, it throws there (OV003).
+
 ## 1.4.0
 
 - `orvo_side_effect_in_derived`: `ref.set`, `ref.update`, `ref.run` (and `trigger`, `attempt`, `runOrThrow`, `triggerOrThrow`, `attemptTrigger`) or `ref.listen` in a `derived` computation. These throw at runtime (OV003 for a write, OV009 for an action, a `StateError` for `listen`); the rule reports them while you type.

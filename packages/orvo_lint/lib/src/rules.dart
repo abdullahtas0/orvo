@@ -512,9 +512,9 @@ class SideEffectInDerived extends AnalysisRule {
     : super(
         name: 'orvo_side_effect_in_derived',
         description:
-            'ref.set, ref.update, ref.run (and trigger, attempt) and '
-            'ref.listen throw inside a derived computation (OV003, OV009, '
-            'StateError).',
+            'ref.set, ref.update, ref.setData, ref.run (and trigger, '
+            'attempt) and ref.listen throw inside a derived computation '
+            '(OV003, OV009, StateError).',
       );
 
   @override
@@ -531,6 +531,7 @@ class SideEffectInDerived extends AnalysisRule {
     'attempt',
     'attemptTrigger',
     'listen',
+    'setData',
   };
 
   @override

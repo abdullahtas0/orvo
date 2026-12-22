@@ -73,6 +73,7 @@ export 'src/core/observer.dart'
         Cause,
         ComputationFailed,
         EffectRan,
+        FailureSource,
         FlushFinished,
         FlushStarted,
         GraphEvent,

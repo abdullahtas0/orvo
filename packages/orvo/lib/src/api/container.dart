@@ -552,7 +552,7 @@ final class OrvoContainer implements Ref {
     } else if (def is AsyncDerivedDef<Object?>) {
       // A query only read, never watched, is released too (ADR-0041).
       final runner = _asyncRunners[def];
-      if (runner != null && runner.options != null) {
+      if (runner != null && runner.release != null) {
         _scheduleGlobalRelease(runner);
       }
     }
@@ -625,10 +625,10 @@ final class OrvoContainer implements Ref {
     }
   }
 
-  /// A query that is not in a family, unwatched now: released after its
-  /// cache time unless watched again (ADR-0041).
+  /// A query or paged list that is not in a family, unwatched now: released
+  /// after its cache time unless watched again (ADR-0041, ADR-0050).
   void _scheduleGlobalRelease(_AsyncRunner<Object?> runner) {
-    final options = runner.options;
+    final options = runner.release;
     if (_disposed || options == null || options.keepAlive || runner.watched) {
       return;
     }
@@ -753,6 +753,37 @@ final class OrvoContainer implements Ref {
     (query.future.owner as _NodeInfo?)?.query = null;
   }
 
+  /// The runner of [def] in this scope's view if one exists; never creates
+  /// it (ADR-0048).
+  _AsyncRunner<Object?>? _existingRunner(AsyncDerivedDef<Object?> def) {
+    var resolved = def;
+    final member = memberOf(def);
+    if (member != null) {
+      // Looked up, not registered: a key nobody read stays unknown.
+      final existing = _members[member];
+      if (existing == null) {
+        if (_familyOverrides.containsKey(member.family)) return null;
+        return _sharedRunner(def);
+      }
+      resolved = existing as AsyncDerivedDef<Object?>;
+    }
+    final runner = _asyncRunners[resolved];
+    if (runner != null) return runner;
+    if (_isLocal(resolved) || (_proxies[resolved]?.switched ?? false)) {
+      return null;
+    }
+    return _sharedRunner(resolved);
+  }
+
+  /// The parent's runner of [def], if this scope would share it: not when
+  /// it depends on something this scope overrides, where this scope would
+  /// compute its own value (ADR-0031).
+  _AsyncRunner<Object?>? _sharedRunner(AsyncDerivedDef<Object?> def) {
+    final runner = _parent?._existingRunner(def);
+    if (runner == null || _dependsOnShadowed(runner.state)) return null;
+    return runner;
+  }
+
   /// Makes [target] stale: a query (async definition), a key of a family,
   /// or a whole family (ADR-0023).
   void _invalidate(Invalidatable target, [bool restart = true]) {
@@ -857,10 +888,10 @@ final class OrvoContainer implements Ref {
         if (_disposed) return;
         final def = _members[key];
         if (def == null || _isWatched(def)) continue;
-        // A keyed query is kept for its cache time first (ADR-0023).
-        // A scope's stand-in for a shared query goes at once: the
-        // parent's query keeps the cache.
-        final options = _asyncRunners[def]?.options;
+        // A keyed query or paged list is kept for its cache time first
+        // (ADR-0023, ADR-0050). A scope's stand-in for a shared query goes
+        // at once: the parent's query keeps the cache.
+        final options = _asyncRunners[def]?.release;
         if (options != null && options.keepAlive) continue;
         if (options != null && options.cacheTime > Duration.zero) {
           final info = _infoOf(_nodes[def]!);
@@ -2042,6 +2073,7 @@ final class _AsyncRunner<T> {
       onError: (Object error, StackTrace stackTrace) {
         if (!applies()) return;
         _moreSignal = null;
+        _reportFailure(error, stackTrace, FailureSource.page);
         _write(
           context,
           AsyncData<T>(
@@ -2050,6 +2082,26 @@ final class _AsyncRunner<T> {
           ),
         );
       },
+    );
+  }
+
+  /// Tells the observer that a load or page load failed (ADR-0047).
+  void _reportFailure(
+    Object error,
+    StackTrace stackTrace,
+    FailureSource source, {
+    bool willRetry = false,
+  }) {
+    container.graph.observer?.onEvent(
+      ComputationFailed(
+        state.ref,
+        error,
+        stackTrace,
+        source: source,
+        willRetry: willRetry,
+        // The first page's retries; a next page is never retried.
+        retryCount: source == FailureSource.page ? 0 : _retryCount,
+      ),
     );
   }
 
@@ -2063,8 +2115,42 @@ final class _AsyncRunner<T> {
 
   /// The query behavior (ADR-0023), or null for a plain async definition.
   final QueryOptions? options;
+
+  /// How long it is kept when nothing watches it: a query's settings
+  /// (ADR-0041) or a paged list's (ADR-0050); null for other async values,
+  /// which are kept (or, keyed, released at once).
+  late final ({Duration cacheTime, bool keepAlive})? release = switch ((
+    options,
+    def.pagedRequest,
+  )) {
+    (final QueryOptions o, _) => (
+      cacheTime: o.cacheTime,
+      keepAlive: o.keepAlive,
+    ),
+    (null, final PagedRequest p) => (
+      cacheTime: p.cacheTime ?? container._root._queryDefaults.cacheTime,
+      keepAlive: p.keepAlive,
+    ),
+    _ => null,
+  };
+
+  /// How a failed load is retried: a query's (ADR-0023) or a paged list's
+  /// first page (ADR-0050). Null: not retried.
+  RetryPolicy? get _retryPolicy {
+    final RetryPolicy? own;
+    if (options != null) {
+      own = options!.retry;
+    } else if (def.pagedRequest != null) {
+      own = def.pagedRequest!.retry;
+    } else {
+      return null;
+    }
+    return own ?? container._retry ?? const RetryPolicy.exponential();
+  }
+
   int _retryCount = 0;
   Object? _lastError;
+  StackTrace? _lastStackTrace;
   bool _isRetry = false;
 
   /// In the container's unwatched queue.
@@ -2346,7 +2432,10 @@ final class _AsyncRunner<T> {
       }
       return;
     }
-    if (options == null) return;
+    if (options == null) {
+      if (_retryTimer != null && !awaited) _parkRetry();
+      return;
+    }
     stopPolling();
     final value = _server;
     if (value is! AsyncLoading<T> || awaited) return;
@@ -2358,6 +2447,30 @@ final class _AsyncRunner<T> {
     _interrupted = true;
     _releaseRetained();
     _show(value.previous ?? AsyncIdle<T>());
+  }
+
+  /// A paged list waiting to retry its first page lost its last watcher:
+  /// the retry waits for the next read or watch, which loads it again
+  /// (INV-37, ADR-0050). Until then it shows the last error.
+  void _parkRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    final error = _lastError!;
+    final stackTrace = _lastStackTrace ?? StackTrace.empty;
+    final (previous, refetch) = switch (_server) {
+      AsyncLoading<T>(:final previous, :final refetch) => (previous, refetch),
+      _ => (null, false),
+    };
+    _generation++;
+    _signal?.cancel();
+    _signal = null;
+    _isRetry = false;
+    _setStale(true);
+    _show(
+      AsyncError<T>(error, stackTrace, previous: previous, refetch: refetch),
+    );
+    _settle()?.completeError(error, stackTrace);
+    _releaseRetained();
   }
 
   void stopPolling() {
@@ -2441,6 +2554,9 @@ final class _AsyncRunner<T> {
       _releaseRetained();
       return;
     }
+    // What it watched changed while nothing watched it (ADR-0046): a
+    // refresh now is not a reload of the same inputs (ADR-0049).
+    final inputsChanged = _depsStale;
     _depsStale = false;
     _staleLoad = false;
     _setStale(false);
@@ -2449,19 +2565,24 @@ final class _AsyncRunner<T> {
     _signal?.cancel();
     final signal = _signal = CancelSignal();
     _cancelMore();
-    final previous = switch (_server) {
-      AsyncData<T>(:final value, :final updatedAt) when paging != null =>
-        AsyncData<T>(paging!.idle(value) as T, updatedAt: updatedAt),
-      AsyncData<T>() && final data => data,
-      AsyncLoading<T>(:final previous) => previous,
-      AsyncError<T>(:final previous) => previous,
-      AsyncIdle<T>() => null,
-    };
+    final refetchRun = _refetchRequested && !inputsChanged;
+    _refetchRequested = false;
+    // With keepPrevious: false, a change of what it watched drops the old
+    // data (ADR-0049); a reload of the same inputs keeps it.
+    final previous = !refetchRun && !def.keepPrevious
+        ? null
+        : switch (_server) {
+            AsyncData<T>(:final value, :final updatedAt) when paging != null =>
+              AsyncData<T>(paging!.idle(value) as T, updatedAt: updatedAt),
+            AsyncData<T>() && final data => data,
+            AsyncLoading<T>(:final previous) => previous,
+            AsyncError<T>(:final previous) => previous,
+            AsyncIdle<T>() => null,
+          };
     final isRetry = _isRetry;
     _isRetry = false;
     // A refresh, not a change of what it watched (ADR-0041).
-    final refetch = _refetchRequested && previous != null;
-    _refetchRequested = false;
+    final refetch = refetchRun && previous != null;
     _interrupted = false;
     if (!isRetry) {
       _retryCount = 0;
@@ -2488,7 +2609,7 @@ final class _AsyncRunner<T> {
     final context = container.graph.currentWriteContext;
     final ref = _AsyncRefImpl(this, generation, signal);
     if (isStream) {
-      _listen(ref, signal, context, previous);
+      _listen(ref, signal, context);
       return;
     }
     final Future<T> result;
@@ -2523,16 +2644,18 @@ final class _AsyncRunner<T> {
       },
       onError: (Object error, StackTrace stackTrace) {
         if (!ref.isCurrent) return;
-        final delay = options == null
-            ? null
-            : (options!.retry ??
-                      container._retry ??
-                      const RetryPolicy.exponential())
-                  .delayFor(_retryCount, error);
+        final delay = _retryPolicy?.delayFor(_retryCount, error);
+        _reportFailure(
+          error,
+          stackTrace,
+          FailureSource.load,
+          willRetry: delay != null,
+        );
         if (delay != null) {
           // Retry (ADR-0023): stay loading, keep the period's future open.
           final next = _retryCount + 1;
           _lastError = error;
+          _lastStackTrace = stackTrace;
           _write(
             context,
             AsyncLoading<T>(
@@ -2546,6 +2669,10 @@ final class _AsyncRunner<T> {
           _retryTimer = Timer(delay, () {
             _retryTimer = null;
             if (_disposed) return;
+            if (options == null && !watched && !awaited) {
+              _parkRetry();
+              return;
+            }
             _retryCount = next;
             _isRetry = true;
             refresh();
@@ -2553,7 +2680,15 @@ final class _AsyncRunner<T> {
           return;
         }
         _keepPendingInvalidate();
-        _write(context, AsyncError<T>(error, stackTrace, previous: previous));
+        _write(
+          context,
+          AsyncError<T>(
+            error,
+            stackTrace,
+            previous: previous,
+            refetch: refetch,
+          ),
+        );
         _settle()?.completeError(error, stackTrace);
         _releaseRetained();
         if (options != null) schedulePoll();
@@ -2563,12 +2698,7 @@ final class _AsyncRunner<T> {
 
   /// Subscribes the stream of a `stream` definition for this run
   /// (ADR-0042); [signal] cancels the subscription.
-  void _listen(
-    _AsyncRefImpl ref,
-    CancelSignal signal,
-    WriteContext? context,
-    AsyncData<T>? previous,
-  ) {
+  void _listen(_AsyncRefImpl ref, CancelSignal signal, WriteContext? context) {
     Object? produced;
     _inRun = true;
     try {
@@ -2581,7 +2711,6 @@ final class _AsyncRunner<T> {
     final Stream<T> source = produced is Stream<T>
         ? produced
         : Stream<T>.fromFuture(Future<T>.sync(() => produced as FutureOr<T>));
-    var latest = previous;
     var gotEvent = false;
     final subscription = source.listen(
       (value) {
@@ -2595,7 +2724,7 @@ final class _AsyncRunner<T> {
         } else {
           _invalidated = false;
         }
-        final data = latest = AsyncData<T>(value, updatedAt: container.clock());
+        final data = AsyncData<T>(value, updatedAt: container.clock());
         _write(context, data);
         _settle()?.complete(value);
         _releaseRetained();
@@ -2603,18 +2732,24 @@ final class _AsyncRunner<T> {
       onError: (Object error, StackTrace stackTrace) {
         if (!ref.isCurrent) return;
         gotEvent = true;
+        _reportFailure(error, stackTrace, FailureSource.load);
         _keepPendingInvalidate();
-        _write(context, AsyncError<T>(error, stackTrace, previous: latest));
+        _write(
+          context,
+          AsyncError<T>(error, stackTrace, previous: _serverData),
+        );
         _settle()?.completeError(error, stackTrace);
         _releaseRetained();
       },
       onDone: () {
         if (!ref.isCurrent || gotEvent) return;
         final error = StateError('stream "$_label" ended without an event');
+        final stackTrace = StackTrace.current;
+        _reportFailure(error, stackTrace, FailureSource.load);
         _keepPendingInvalidate();
         _write(
           context,
-          AsyncError<T>(error, StackTrace.current, previous: latest),
+          AsyncError<T>(error, stackTrace, previous: _serverData),
         );
         _settle()?.completeError(error);
         _releaseRetained();
@@ -2686,8 +2821,18 @@ final class _AsyncRunner<T> {
           retryCount: retryCount,
           refetch: refetch,
         ),
-      AsyncError<T>(:final error, :final stackTrace, :final previous?) =>
-        AsyncError<T>(error, stackTrace, previous: apply(previous)),
+      AsyncError<T>(
+        :final error,
+        :final stackTrace,
+        :final previous?,
+        :final refetch,
+      ) =>
+        AsyncError<T>(
+          error,
+          stackTrace,
+          previous: apply(previous),
+          refetch: refetch,
+        ),
       _ => value,
     };
   }
@@ -2709,11 +2854,111 @@ final class _AsyncRunner<T> {
   /// The request of [layer] succeeded: the target reloads, and the layer
   /// goes when data from a load started after now arrives; at once if
   /// nothing watches the target (no reload).
-  void settleLayer(_Layer layer) {
+  ///
+  /// With [reload] false (ADR-0048) the change becomes part of the data
+  /// instead, without a reload. While a load or page load is in flight,
+  /// or when older changes are still waiting, it stays a layer until data
+  /// from a load started after now arrives.
+  void settleLayer(_Layer layer, {bool reload = true}) {
     if (_disposed || !_layers.contains(layer)) return;
+    if (!reload) {
+      if (identical(_layers.first, layer) && _canWriteData) {
+        _layers.remove(layer);
+        _writeData(layer.update);
+      } else {
+        layer.settledAt = _generation;
+      }
+      return;
+    }
     layer.settledAt = _generation;
     invalidate();
     if (!watched) removeLayer(layer);
+  }
+
+  /// The data in [_server]: its data, or the data a loading or error state
+  /// kept. A direct write (ADR-0048) is in it too.
+  AsyncData<T>? get _serverData => switch (_server) {
+    AsyncData<T>() && final data => data,
+    AsyncLoading<T>(:final previous) => previous,
+    AsyncError<T>(:final previous) => previous,
+    AsyncIdle<T>() => null,
+  };
+
+  /// Whether [_writeData] can change the data in place: there is data, and
+  /// no load or page load that would replace it is in flight.
+  bool get _canWriteData =>
+      _moreSignal == null &&
+      switch (_server) {
+        AsyncData<T>() => true,
+        AsyncError<T>(previous: _?) => true,
+        _ => false,
+      };
+
+  /// Changes the data in place, now (ADR-0048). The caller checked
+  /// [_canWriteData].
+  void _writeData(Object? Function(Object? current) update) {
+    final now = container.clock();
+    switch (_server) {
+      case AsyncData<T>(:final value):
+        _show(AsyncData<T>(update(value) as T, updatedAt: now));
+      case AsyncError<T>(
+        :final error,
+        :final stackTrace,
+        :final previous?,
+        :final refetch,
+      ):
+        _show(
+          AsyncError<T>(
+            error,
+            stackTrace,
+            previous: AsyncData<T>(update(previous.value) as T, updatedAt: now),
+            refetch: refetch,
+          ),
+        );
+      default:
+        break;
+    }
+  }
+
+  /// `ref.setData` (ADR-0048, INV-69): changes the data without loading.
+  /// While a load or page load is in flight the change is a settled layer,
+  /// so the result of that load shows it too. False when there is no data.
+  bool setData(Object? Function(Object? current) update) {
+    if (_disposed) return false;
+    // Rejected before anything changes, like any write (OV003).
+    final active = container.graph.activeComputation;
+    if (active is DerivedNode<Object?>) {
+      throw WriteDuringComputeError(_label, active.label);
+    }
+    if (_layers.isEmpty && _canWriteData) {
+      _writeData(update);
+      return true;
+    }
+    final now = container.clock();
+    switch (_server) {
+      // Under older layers: the data counts as just loaded (staleTime).
+      case AsyncData<T>(:final value):
+        _server = AsyncData<T>(value, updatedAt: now);
+      case AsyncError<T>(
+        :final error,
+        :final stackTrace,
+        :final previous?,
+        :final refetch,
+      ):
+        _server = AsyncError<T>(
+          error,
+          stackTrace,
+          previous: AsyncData<T>(previous.value, updatedAt: now),
+          refetch: refetch,
+        );
+      case AsyncLoading<T>(previous: _?):
+        // The load in flight brings its own time.
+        break;
+      default:
+        return false;
+    }
+    addLayer(update).settledAt = _generation;
+    return true;
   }
 
   /// Set by [refresh]: the next run reloads the same inputs.
@@ -3192,6 +3437,15 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
           },
           onError: (Object error, StackTrace stackTrace) {
             if (outcome.isCompleted) return;
+            // Its caller gets the error: a real failure (ADR-0047).
+            graph.observer?.onEvent(
+              ComputationFailed(
+                state.ref,
+                error,
+                stackTrace,
+                source: FailureSource.action,
+              ),
+            );
             if (ref.isCurrent) {
               state.value = AsyncError<T>(
                 error,
@@ -3494,6 +3748,19 @@ extension ActionControls on Ref {
 }
 
 /// Loads the next page of a `paged` definition in [container] (ADR-0026).
+/// `ref.setData` (ADR-0048): the runner behind [def] if it exists, without
+/// creating it.
+@internal
+bool setDataOf<T>(
+  OrvoContainer container,
+  AsyncDerivedDef<T> def,
+  T Function(T current) update,
+) {
+  final runner = container._existingRunner(def);
+  if (runner == null) return false;
+  return runner.setData((current) => update(current as T));
+}
+
 @internal
 Future<void> loadMoreOf<T>(OrvoContainer container, AsyncDerivedDef<T> def) {
   final resolved = container._canonical(def) as AsyncDerivedDef<T>;
@@ -3508,15 +3775,16 @@ Future<R> optimisticOf<T, R>(
   OrvoContainer container,
   AsyncDerivedDef<T> target,
   T Function(T current) update,
-  Future<R> Function() request,
-) {
+  Future<R> Function() request, {
+  bool reload = true,
+}) {
   final resolved = container._canonical(target) as AsyncDerivedDef<T>;
   container.nodeOf(resolved);
   final runner = container._asyncRunners[resolved]!;
   final layer = runner.addLayer((current) => update(current as T));
   return Future<R>.sync(request).then(
     (result) {
-      runner.settleLayer(layer);
+      runner.settleLayer(layer, reload: reload);
       return result;
     },
     onError: (Object error, StackTrace stackTrace) {
@@ -3533,8 +3801,9 @@ Future<R> optimisticOf<T, R>(
 Future<R> optimisticAllOf<R>(
   OrvoContainer container,
   List<OptimisticChange<Object?>> changes,
-  Future<R> Function() request,
-) {
+  Future<R> Function() request, {
+  bool reload = true,
+}) {
   final layers = <(_AsyncRunner<Object?>, _Layer)>[];
   container.batch(() {
     for (final change in changes) {
@@ -3547,7 +3816,7 @@ Future<R> optimisticAllOf<R>(
     (result) {
       container.batch(() {
         for (final (runner, layer) in layers) {
-          runner.settleLayer(layer);
+          runner.settleLayer(layer, reload: reload);
         }
       });
       return result;

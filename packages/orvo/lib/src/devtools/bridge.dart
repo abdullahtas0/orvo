@@ -428,12 +428,21 @@ Map<String, Object?> encodeEvent(
         'cause': _cause(cause),
         'us': elapsed.inMicroseconds,
       },
-      ComputationFailed(:final error) => {
-        't': 'failed',
-        'error': redactError || (node?.sensitive ?? false)
-            ? redactedValue
-            : '${error.runtimeType}: $error',
-      },
+      ComputationFailed(
+        :final error,
+        :final source,
+        :final willRetry,
+        :final retryCount,
+      ) =>
+        {
+          't': 'failed',
+          'error': redactError || (node?.sensitive ?? false)
+              ? redactedValue
+              : '${error.runtimeType}: $error',
+          if (source != FailureSource.computation) 'source': source.name,
+          if (willRetry) 'willRetry': true,
+          if (retryCount > 0) 'retryCount': retryCount,
+        },
       NodeDisposed() => {'t': 'disposed'},
       FlushStarted(:final pendingEffects) => {
         't': 'flushStarted',

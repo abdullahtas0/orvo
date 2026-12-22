@@ -51,6 +51,9 @@ extension ActionControls on Ref {
   Future<Object?> attempt<A, T>(NodeDef<T> action, A argument) async => null;
   Future<Object?> attemptTrigger<T>(NodeDef<T> action) async => null;
 }
+extension QueryData on Ref {
+  bool setData<T>(NodeDef<Object?> def, T Function(T current) update) => false;
+}
 extension RefListen on Ref {
   void Function() listen<T>(
     NodeDef<T> def,
@@ -596,6 +599,27 @@ void later(void Function() f) {}
     await assertNoDiagnostics(
       '$_setup'
       'final a = action((ActionRef ref, int n) async => ref.set(count.to(n)));\n',
+    );
+  }
+
+  Future<void> test_set_data() async {
+    const source =
+        '$_setup'
+        'final q = asyncDerived((ref) async => 0);\n'
+        'final d = derived((ref) {\n'
+        '  ref.setData(q, (int c) => c + 1);\n'
+        '  return 0;\n'
+        '});\n';
+    await assertDiagnostics(source, [lint(at(source, 'setData(q'), 7)]);
+  }
+
+  Future<void> test_set_data_in_action_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = asyncDerived((ref) async => 0);\n'
+      'final a = action((ActionRef ref, int n) async {\n'
+      '  ref.setData(q, (int c) => c + n);\n'
+      '});\n',
     );
   }
 

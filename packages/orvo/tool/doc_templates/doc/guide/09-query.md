@@ -69,6 +69,20 @@ A widget whose subtree is hidden still watches its query, so the query keeps its
 
 It takes async definitions only. A plain `state` has no server copy to reconcile with; the [recipe](08-recipes.md#optimistic-updates) covers it.
 
+When the change is exactly what the server does, a reload after success is a request for data the app already has, and on a `paged` list it starts again from the first page. `reload: false` makes the change part of the data instead ([ADR-0048](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0048-setdata-ve-reload-false.md)):
+
+{{query_optimistic_no_reload}}
+
+## Putting a write's answer in: `setData`
+
+Many writes answer with the changed object. `ref.setData(def, update)` puts it into the data without a reload:
+
+{{query_set_data}}
+
+- With data, the new data counts as just loaded: the query is fresh for its `staleTime` again, and a `paged` list keeps its pages.
+- A load in flight when you call it may return data from before the write, so the change is applied on top of that load's result too. It goes when data from a load started later arrives.
+- After an error, the data the error kept is updated. Without data (the first load is still running, or failed) it does nothing and returns false. It never creates a definition nothing has read ([INV-69](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
 ### Several places at once: `optimisticAll`
 
 A real "mark done" changes the list, the detail of that todo, and a counter. `ref.optimisticAll` does it in one transaction: one request, every change shown at once, all undone together if it fails ([ADR-0034](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0034-cok-hedefli-optimistic.md)).
@@ -77,7 +91,7 @@ A real "mark done" changes the list, the detail of that todo, and a counter. `re
 
 - `def.change(update)` changes one async definition; `family.changeEach(update)` changes every member of a family that has a node, so an item cached under several keys changes everywhere.
 - On a `paged` list, `page.withItems(...)` changes rows and keeps the pages, the cursor and the loading state.
-- Each change follows the rules above: a layer on top of the server's data, kept until the reload after success arrives ([INV-55](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+- Each change follows the rules above: a layer on top of the server's data, kept until the reload after success arrives ([INV-55](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). `optimisticAll(..., reload: false)` keeps them without a reload.
 
 ## Online and offline
 
