@@ -1,4 +1,4 @@
-## Unreleased
+## 1.4.1
 
 - `orvo_side_effect_in_derived` also reports `ref.setData` (orvo 1.12) in a `derived` computation: like any write, it throws there (OV003).
 

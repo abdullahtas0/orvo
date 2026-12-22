@@ -1,4 +1,4 @@
-## Unreleased
+## 1.12.0
 
 From preparing the move of a Riverpod 3 app (issues #75 to #79).
 

@@ -17,6 +17,7 @@ orvo's public API only grows within 1.x: nothing is removed or changes meaning (
 | 1.8 | `stream` (an async value fed by a `Stream`, subscribed while watched) and `select` (watch one part of a value); container-wide `QueryDefaults` |
 | 1.9 | `ref.attemptTrigger`; `ref.watch` and `ref.listen` throw after an `OrvoState` is disposed; `orvo_lint` 1.3 flags a function literal passed to `select` and an `onRefresh` that does not wait for the reload |
 | 1.10 | A query that only hidden widgets watch (a tab behind another, a route under the top one) keeps its data but is not reloaded until one of them is shown |
+| 1.12 | Failed loads, pages and actions reach a `GraphObserver`; `ref.setData` and `optimistic(reload: false)` without a reload; `keepPrevious: false` for data that belongs to an account; `paged` retries and is released after its cache time; a migration section on riverpod mappings that behave differently |
 | 1.11 | An async value nothing watches is stale until it is read or watched: a change or `invalidate` does not run it, and the next read gets the new load |
 
 Details: [CHANGELOG](../packages/orvo/CHANGELOG.md).
