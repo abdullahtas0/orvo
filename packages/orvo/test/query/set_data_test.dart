@@ -2,10 +2,10 @@
 // result into cached data without reloading it (#76).
 import 'dart:async';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:orvo/collection.dart';
 import 'package:orvo/query.dart';
 import 'package:orvo/testing.dart';
+import 'package:test/test.dart';
 
 void main() {
   late OrvoContainer container;

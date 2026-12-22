@@ -1,10 +1,10 @@
 // INV-68, ADR-0047: failed async work reaches the observer (#75).
 import 'dart:async';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:orvo/collection.dart';
 import 'package:orvo/query.dart';
 import 'package:orvo/testing.dart';
+import 'package:test/test.dart';
 
 final class Failures implements GraphObserver {
   final events = <ComputationFailed>[];

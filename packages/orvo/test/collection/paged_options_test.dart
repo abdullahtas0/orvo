@@ -1,9 +1,9 @@
 // INV-71, ADR-0050: a paged list's first page is retried, and an unwatched
 // list is released after its cache time (#78).
-import 'package:flutter_test/flutter_test.dart';
 import 'package:orvo/collection.dart';
 import 'package:orvo/query.dart';
 import 'package:orvo/testing.dart';
+import 'package:test/test.dart';
 
 void main() {
   test('the container retry policy covers the first page of a list', () async {
@@ -161,9 +161,10 @@ void main() {
   });
 
   test('a retry waits for the next watcher (INV-37)', () async {
+    // A wide margin: on the web, settle() can take tens of milliseconds.
     final container = testContainer(
       retry: const RetryPolicy.exponential(
-        minDelay: Duration(milliseconds: 20),
+        minDelay: Duration(milliseconds: 300),
       ),
     );
     addTearDown(container.dispose);
@@ -176,7 +177,7 @@ void main() {
     await settle();
     expect(container.read(many), isA<AsyncLoading<PagedList<int>>>());
     stop();
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await Future<void>.delayed(const Duration(milliseconds: 500));
     expect(loads, 1, reason: 'no request while nothing watches it');
     expect(container.read(many), isA<AsyncLoading<PagedList<int>>>());
     container.listen(many, (_, _) {});

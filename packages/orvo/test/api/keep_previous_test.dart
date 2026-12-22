@@ -2,10 +2,10 @@
 // value watched drops the old data (#77).
 import 'dart:async';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:orvo/collection.dart';
 import 'package:orvo/query.dart';
 import 'package:orvo/testing.dart';
+import 'package:test/test.dart';
 
 /// The arms the async guide recommends for reloading without a spinner,
 /// with the error arm last.
