@@ -156,11 +156,22 @@ final class AsyncDerivedDef<T> extends NodeDef<AsyncValue<T>>
   AsyncDerivedDef._(
     this.compute,
     String? name,
-    bool sensitive, [
+    bool sensitive, {
     this.queryOptions,
     this.paging,
     this.streamSource,
-  ]) : super._(name, null, sensitive);
+    this.pagedRequest,
+    this.keepPrevious = true,
+  }) : super._(name, null, sensitive);
+
+  /// The retry and release settings of a `paged` definition (ADR-0050).
+  @internal
+  final PagedRequest? pagedRequest;
+
+  /// Whether a run started by a change of what it watched keeps the
+  /// previous data while it loads and after it fails (ADR-0049).
+  @internal
+  final bool keepPrevious;
 
   /// The stream of a definition made with `stream` (ADR-0042), or null.
   @internal
@@ -430,7 +441,9 @@ AsyncDerivedDef<T> asyncDerived<T>(
   FutureOr<T> Function(AsyncRef ref) compute, {
   String? name,
   bool sensitive = false,
-}) => AsyncDerivedDef<T>._(compute, name, sensitive);
+  bool keepPrevious = true,
+}) =>
+    AsyncDerivedDef<T>._(compute, name, sensitive, keepPrevious: keepPrevious);
 
 /// Defines an action.
 ///
@@ -556,9 +569,7 @@ AsyncDerivedDef<T> stream<T>(
   (ref) => throw StateError('stream definitions are subscribed, not run'),
   name,
   sensitive,
-  null,
-  null,
-  subscribe,
+  streamSource: subscribe,
 );
 
 /// Defines an action without an argument (ADR-0037): sign out, clear,
@@ -771,6 +782,17 @@ abstract interface class Paging {
   Object? idle(Object? current);
 }
 
+/// The retry and release settings of a `paged` definition (ADR-0050);
+/// null means the container's default.
+@internal
+final class PagedRequest {
+  const PagedRequest({this.retry, this.cacheTime, this.keepAlive = false});
+
+  final RetryPolicy? retry;
+  final Duration? cacheTime;
+  final bool keepAlive;
+}
+
 /// An async definition with paging, for `paged` (ADR-0026).
 @internal
 AsyncDerivedDef<T> pagedDef<T>(
@@ -778,7 +800,22 @@ AsyncDerivedDef<T> pagedDef<T>(
   Paging paging, {
   String? name,
   bool sensitive = false,
-}) => AsyncDerivedDef<T>._(firstPage, name, sensitive, null, paging);
+  RetryPolicy? retry,
+  Duration? cacheTime,
+  bool keepAlive = false,
+  bool keepPrevious = true,
+}) => AsyncDerivedDef<T>._(
+  firstPage,
+  name,
+  sensitive,
+  paging: paging,
+  pagedRequest: PagedRequest(
+    retry: retry,
+    cacheTime: cacheTime,
+    keepAlive: keepAlive,
+  ),
+  keepPrevious: keepPrevious,
+);
 
 /// How a `persisted` state is restored and saved (ADR-0028). Typed by the
 /// implementation in `persist.dart`.
@@ -978,11 +1015,13 @@ AsyncDerivedDef<T> query<T>(
   bool? refetchOnVisible,
   bool? refetchOnReconnect,
   bool keepAlive = false,
+  bool keepPrevious = true,
 }) => AsyncDerivedDef<T>._(
   fetch,
   name,
   sensitive,
-  QueryRequest(
+  keepPrevious: keepPrevious,
+  queryOptions: QueryRequest(
     staleTime: staleTime,
     cacheTime: cacheTime,
     retry: retry,

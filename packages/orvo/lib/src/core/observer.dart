@@ -166,16 +166,66 @@ final class EffectRan extends GraphEvent {
   final Duration elapsed;
 }
 
-/// A computation or effect threw.
+/// What failed in a [ComputationFailed] event (ADR-0047).
+enum FailureSource {
+  /// A derived computation, an effect or a widget build threw.
+  computation,
+
+  /// A load of an async value failed: a `query`, an `asyncDerived`, a
+  /// `stream`, or the first page of a `paged` list.
+  load,
+
+  /// Loading the next page of a `paged` list failed (`loadMore`).
+  page,
+
+  /// An action's body threw, and the error was returned to its caller.
+  action,
+}
+
+/// A computation, an effect, an async load or an action failed.
+///
+/// For async work ([source] other than [FailureSource.computation]) the
+/// node is the definition's value node. Runs that were cancelled or
+/// replaced by a newer run are not reported (ADR-0047, INV-68).
+///
+/// ```dart
+/// // Report every failure that will not be retried.
+/// final class CrashReporter implements GraphObserver {
+///   @override
+///   void onEvent(GraphEvent event) {
+///     if (event case ComputationFailed(:final error, :final stackTrace,
+///         willRetry: false)) {
+///       report(error, stackTrace);
+///     }
+///   }
+/// }
+/// ```
 final class ComputationFailed extends GraphEvent {
   /// Creates the event.
-  const ComputationFailed(NodeRef super.node, this.error, this.stackTrace);
+  const ComputationFailed(
+    NodeRef super.node,
+    this.error,
+    this.stackTrace, {
+    this.source = FailureSource.computation,
+    this.willRetry = false,
+    this.retryCount = 0,
+  });
 
   /// The thrown error.
   final Object error;
 
   /// Where it was thrown.
   final StackTrace stackTrace;
+
+  /// What failed.
+  final FailureSource source;
+
+  /// Whether the failed load will be retried (a `query` or a `paged` list
+  /// with a retry policy). The last attempt has false.
+  final bool willRetry;
+
+  /// How many retries ran before this attempt: 0 for the first attempt.
+  final int retryCount;
 }
 
 /// A node or effect was disposed.

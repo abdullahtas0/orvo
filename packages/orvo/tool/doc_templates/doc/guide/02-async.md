@@ -47,6 +47,12 @@ A failed reload is an `AsyncError` that kept the previous data, so it has a valu
 
 {{guide_refetch}}
 
+For data that belongs to someone (an account, a signed-in user), keeping the previous data is wrong even for a moment: the next account would see the previous one's mail while its own loads, and after a failed load. Make such a definition with `keepPrevious: false` ([ADR-0049](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0049-keepprevious.md)):
+
+{{guide_keep_previous}}
+
+A change of what it watched then drops the old data at once: the value is `AsyncLoading()` without `previous`, and `AsyncError` without it if the load fails. A refresh, an `invalidate` or a retry of the same inputs keeps the data as usual. `AsyncError.refetch` tells a failed reload of the same inputs from a failed load for new ones, like `AsyncLoading.refetch`. `query`, `asyncDerived` and `paged` take the option.
+
 ## 5. Async values build on async values
 
 Watch another async value's `future` and await it. Several at once? A record's `.wait` keeps the types and collects every error:

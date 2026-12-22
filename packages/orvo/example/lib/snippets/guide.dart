@@ -285,6 +285,25 @@ final class PrintWrites implements GraphObserver {
 }
 // #endregion guide_observer
 
+void reportToCrashService(Object error, StackTrace stackTrace) {}
+
+// #region guide_crash_reporter
+final class CrashReporter implements GraphObserver {
+  @override
+  void onEvent(GraphEvent event) {
+    // Failed derived values, loads, next pages and actions. A load that
+    // will be retried has willRetry: true; report the last attempt only.
+    if (event case ComputationFailed(
+      :final error,
+      :final stackTrace,
+      willRetry: false,
+    )) {
+      reportToCrashService(error, stackTrace);
+    }
+  }
+}
+// #endregion guide_crash_reporter
+
 // --- Recipes ----------------------------------------------------------------
 
 class SearchApi {

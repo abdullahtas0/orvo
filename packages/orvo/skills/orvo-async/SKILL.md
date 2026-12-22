@@ -14,7 +14,8 @@ description: >-
 - Load data with `asyncDerived((ref) async => ...)`. Values it reads with `ref.watch` before the first `await` are dependencies; when one changes, the load runs again.
 - Pass `ref.cancelSignal` to your I/O. When a newer load starts, the older one is cancelled and its result is ignored, so a slow old response never overwrites a newer one.
 - Watching an `asyncDerived` gives an `AsyncValue<T>`, a sealed type. Use an exhaustive `switch` over `AsyncData`, `AsyncError`, `AsyncLoading` and `AsyncIdle`.
-- A reload (refresh, background refetch, new dependency) is `AsyncLoading` with the previous data. Match `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, or every background refetch shows a spinner. A failed reload is an `AsyncError` that kept data and matches `hasValue: true` too: put `AsyncError()` first when a failed refresh should show its error. `AsyncLoading(refetch: true)` means the same inputs are reloading (keep the old data); `refetch: false` with data means the inputs changed.
+- A reload (refresh, background refetch, new dependency) is `AsyncLoading` with the previous data. Match `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, or every background refetch shows a spinner. A failed reload is an `AsyncError` that kept data and matches `hasValue: true` too: put `AsyncError()` first when a failed refresh should show its error. `AsyncLoading(refetch: true)` means the same inputs are reloading (keep the old data); `refetch: false` with data means the inputs changed. `AsyncError.refetch` says the same about a failed load.
+- Data that belongs to an account or user id: make its `query` / `asyncDerived` / `paged` with `keepPrevious: false`. A change of what it watched then drops the old data at once, also when the new load fails; refreshes keep it.
 - `ref.refresh(def)` reloads now, keeps the previous data while loading, and completes with the new value (never throws): `RefreshIndicator(onRefresh: () => ref.refresh(def))`. `ref.invalidate(def)` marks it stale (a watched value reloads at once, an unwatched one on its next read or watch); use it after writes. An action that reads the value after another action invalidated it gets the new load.
 - `valueOrNull` is the shortest way to use data in a `derived` value: `ref.watch(user).valueOrNull`.
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
@@ -27,6 +28,7 @@ description: >-
 - For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.
 - A keyed node is released (and its request cancelled) after the current event when nothing watches it. A key that is only read is released too, so watch keys you want to keep.
 - A `query` that nothing watches is released after its `cacheTime` (5 minutes), keyed or not. Use `query(..., keepAlive: true)` for data the whole app keeps (the signed-in user).
+- A `paged` list follows the same release rule (`paged(cacheTime:, keepAlive:)`), and its first page is retried like a query (`paged(retry:)`); a failed next page is retried by the next `ref.loadMore`.
 
 ## Examples
 
@@ -100,5 +102,6 @@ class StoryTitle extends OrvoWidget {
       Text(ref.watch(story(id)).valueOrNull?.title ?? '…');
 }
 ```
+- A write that answers with the changed object: `ref.setData(def, (current) => ...)` from `package:orvo/query.dart` puts it in without a reload (a `paged` list keeps its pages). `ref.optimistic(..., reload: false)` keeps a confirmed optimistic change without reloading.
 - One tap changing several server values (list, detail, counter): `ref.optimisticAll([todos.change(...), todo.changeEach(...), count.change(...)], () => api.call())` from `package:orvo/query.dart`; all are undone together on failure. Rows of a `paged` list: `page.withItems(...)`.
 - Dio: `ref.cancelSignal.onCancel(token.cancel)`; package:http: `abortTrigger: ref.cancelSignal.whenCancelled`.

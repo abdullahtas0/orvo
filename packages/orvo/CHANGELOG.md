@@ -1,5 +1,13 @@
 ## Unreleased
 
+From preparing the move of a Riverpod 3 app (issues #75 to #79).
+
+- **Fix:** a `GraphObserver` now hears about failed async work. A failed load of a `query`, `asyncDerived`, `stream` or `paged` list, a failed next page and a failed action each send `ComputationFailed`, like a failed `derived` value. New fields: `source` (`FailureSource.computation`, `load`, `page`, `action`), `willRetry` (a query load that will be retried) and `retryCount`. Cancelled and replaced runs are not reported. Observers that count `ComputationFailed` now see more events. Issue #75 ([ADR-0047](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0047-async-hatalar-gozlemcide.md)).
+- `ref.setData(def, update)` (`package:orvo/query.dart`) puts a write's answer into an async definition's data without reloading it; a `paged` list keeps its pages. `optimistic(..., reload: false)` and `optimisticAll(..., reload: false)` keep a confirmed change instead of reloading. Issue #76 ([ADR-0048](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0048-setdata-ve-reload-false.md)).
+- `keepPrevious: false` on `query`, `asyncDerived` and `paged`: a change of what it watched drops the old data at once, for data that belongs to an account. `AsyncError.refetch` tells a failed reload of the same inputs from a failed load for new ones. Issue #77 ([ADR-0049](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0049-keepprevious.md)).
+- `paged(retry:, cacheTime:, keepAlive:)`: the first page is retried like a query, with the container's `retry` policy by default. Issue #78 ([ADR-0050](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0050-paged-retry-ve-birakma.md)).
+- **Behavior change:** a `paged` list that nothing watches is released after its `cacheTime` (the container's `QueryDefaults.cacheTime`, 5 minutes by default). Before, a list outside a `family` was never released and one in a `family` was released at once. `keepAlive: true` keeps the old behavior for the first. A failed first page is now retried; tests that expect an error at once use `testContainer(retry: RetryPolicy.none)`.
+- Migration guide: "Same name, different behaviour" lists the riverpod mappings that compile but behave differently (retry, `autoDispose`, `invalidate`, `ProviderObserver`, existing settings, both packages in one file). Issue #79.
 - Docs: the skills list orvo_lint 1.4's rules.
 
 ## 1.11.0

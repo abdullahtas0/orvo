@@ -137,6 +137,14 @@ The page reads its products before it returns, so the rows find them loaded. A k
 
 `ref.optimisticAll` changes a row of a loaded list together with the other places the item appears: `feed.change((page) => page.withItems(...))` replaces the rows and keeps the pages, the cursor and the loading state. A failure undoes it ([guide](09-query.md#several-places-at-once-optimisticall)).
 
+A success reloads the list from its first page, which drops the other loaded pages. Pass `reload: false` when the change is what the server did, or put the server's answer in with `ref.setData(feed, (page) => page.withItems(...))`: neither reloads, and a page load in flight gets the change too ([guide](09-query.md#putting-a-writes-answer-in-setdata)).
+
+## Retry and release
+
+The first page is retried like a `query`: `paged(retry: ...)`, else the container's policy (`OrvoContainer(retry:)`), else up to 3 times. While retrying, the value is `AsyncLoading` with `lastError` and `retryCount`. A failed next page is not retried by itself: it is in `loadMoreError`, and the next `ref.loadMore` tries it again. A retry waiting when the last watcher leaves waits for the next one.
+
+A list that nothing watches is kept for `cacheTime` (the container's `QueryDefaults.cacheTime`, 5 minutes by default), then released with its pages; `keepAlive: true` keeps it for the container's life ([ADR-0050](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0050-paged-retry-ve-birakma.md)). Before 1.12 a list outside a `family` was never released, and one in a `family` was released at once.
+
 ## Testing
 
 An override replaces the first page only; the next pages still come from the definition's function. To fake a backend, override the service the function watches:
@@ -151,3 +159,4 @@ final container = OrvoContainer(
 
 - **Reloading every loaded page on refresh** (TanStack Query does this): `refresh` starts again from the first page.
 - **Freshness and refetch triggers** like `query`'s: a `paged` list reloads only when its first page's inputs change or on `refresh`. Its items can be queries, as above.
+- **Retrying a failed next page by itself:** the next `ref.loadMore` does.

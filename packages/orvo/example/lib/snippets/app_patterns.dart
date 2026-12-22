@@ -302,6 +302,23 @@ Widget gallery(AsyncValue<List<String>> photos) => switch (photos) {
 };
 // #endregion guide_refetch
 
+class MailApi {
+  Future<List<String>> inbox(String account) async => const [];
+}
+
+final mailApi = state((ref) => MailApi(), name: 'mailApi');
+final account = state((ref) => 'me@example.com', name: 'account');
+
+// #region guide_keep_previous
+final inbox = query(
+  (ref) => ref.watch(mailApi).inbox(ref.watch(account)),
+  // Another account's mail must never show, not even while the next
+  // account loads or after its load fails. A refresh still keeps the list.
+  keepPrevious: false,
+  name: 'inbox',
+);
+// #endregion guide_keep_previous
+
 class Dio {
   Dio(this.onUnauthorized);
   final Future<void> Function() onUnauthorized;

@@ -92,6 +92,27 @@ final class PrintWrites implements GraphObserver {
 
 Pass it as `OrvoScope(observer: PrintWrites())`. `container.inspect()` returns a snapshot of the whole graph without computing anything.
 
+A failure is a `ComputationFailed` event: a `derived` value or an effect that threw, a failed load of a `query`, `asyncDerived`, `stream` or `paged` list, a failed next page, and an action that failed. Its `source` tells which. A query load that will be retried has `willRetry: true`, so a crash reporter can report the last attempt only; cancelled and replaced runs are not reported ([ADR-0047](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0047-async-hatalar-gozlemcide.md)):
+
+```dart
+final class CrashReporter implements GraphObserver {
+  @override
+  void onEvent(GraphEvent event) {
+    // Failed derived values, loads, next pages and actions. A load that
+    // will be retried has willRetry: true; report the last attempt only.
+    if (event case ComputationFailed(
+      :final error,
+      :final stackTrace,
+      willRetry: false,
+    )) {
+      reportToCrashService(error, stackTrace);
+    }
+  }
+}
+```
+
+The error of a `sensitive` node reaches your observer (it is your code), but DevTools shows it as redacted.
+
 ## Error codes
 
 | Code | Error | Usually means |

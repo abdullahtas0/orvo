@@ -660,9 +660,9 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **riverpod:** `ProviderScope` | `OrvoScope` |
 | **riverpod:** `StateProvider` / `NotifierProvider` (synchronous state) | `state((ref) => initial)`; write with `ref.set(def.to(value))` / `ref.update(def, (old) => new)` |
 | **riverpod:** `Provider((ref) => ...)` | `derived((ref) => ...)` |
-| **riverpod:** `FutureProvider` / `AsyncNotifier` build | `asyncDerived((ref) async => ...)`, same `AsyncValue` idea (`AsyncData`, `AsyncLoading`, `AsyncError`, plus `AsyncIdle`) |
+| **riverpod:** `FutureProvider` / `AsyncNotifier` build | `query((ref) async => ...)` for a request (it retries, as riverpod 3 does), `asyncDerived((ref) async => ...)` for other async work (it never retries); same `AsyncValue` idea (`AsyncData`, `AsyncLoading`, `AsyncError`, plus `AsyncIdle`). See [Same name, different behaviour](#same-name-different-behaviour) |
 | **riverpod:** `.family` (`FutureProvider.family`, ...) | `family((K key) => definition)`; call it with the key: `ref.watch(story(id))` |
-| **riverpod:** `autoDispose` | automatic: keyed definitions are released when nothing watches them, and every `query` after its `cacheTime` (5 minutes by default); `query(keepAlive: true)` keeps one for the app's life |
+| **riverpod:** `autoDispose` | automatic: keyed definitions are released when nothing watches them, and every `query` after its `cacheTime` (5 minutes by default). `query(cacheTime: Duration.zero)` releases at once, like `autoDispose`; `query(keepAlive: true, staleTime: ...)` is a `FutureProvider` without `autoDispose` |
 | **riverpod:** `ref.watch(provider.future)` | `await ref.watch(def.future)` |
 | **riverpod:** `StreamProvider` | `stream((ref) => aStream)`: subscribed while watched, the last value kept |
 | **riverpod:** `ref.watch(p.select((v) => v.id))` | `ref.watch(def.select((v) => v.id))` |
@@ -684,8 +684,67 @@ orvo has no runtime bridge to other libraries (ADR-0014). You can migrate one fe
 | **bloc:** `BlocBuilder` / `BlocSelector` | `OrvoBuilder` with `ref.watch(def.select(...))` or a `derived` value |
 | **replay_bloc:** `ReplayCubit` / `undo()` / `redo()` | `history([states])` with `ref.undo` / `ref.redo` (`package:orvo/history.dart`), for any states |
 | **riverpod:** a `ChangeNotifier` written for GoRouter's `refreshListenable` | `ref.listenable(def)` |
-| **bloc:** `BlocObserver` | a `GraphObserver` passed to `OrvoScope(observer: ...)`; events carry the cause of each change |
+| **bloc:** `BlocObserver` | a `GraphObserver` passed to `OrvoScope(observer: ...)`; events carry the cause of each change; `onError` is `ComputationFailed` |
+| **riverpod:** `ProviderObserver` | a `GraphObserver` passed to `OrvoScope(observer: ...)`; `providerDidFail` is `ComputationFailed`, also for failed loads and actions |
 | **bloc:** `blocTest` | `testContainer()`, `record()`, `FakeClock`, `settle()` |
+
+## Same name, different behaviour
+
+These mappings compile and look right, but do not behave the same. Each riverpod claim links to riverpod 3.5.0's source.
+
+- **Retry.** Riverpod 3 retries a failed provider by default, up to 10 times with a growing delay ([`riverpod@3.5.0:lib/src/core/provider_container.dart:1057-1070`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/provider_container.dart#L1057-L1070), used by every provider in [`riverpod@3.5.0:lib/src/core/element.dart:819`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/element.dart#L819)). In orvo only `query` and the first page of `paged` retry, up to 3 times by default. `asyncDerived` never retries, even with a container `retry` policy. Move a `FutureProvider` that makes a request to `query`.
+- **A `FutureProvider` without `autoDispose`.** It loads once and keeps its value: riverpod disposes only `autoDispose` providers ([`riverpod@3.5.0:lib/src/core/element.dart:1282-1290`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/element.dart#L1282-L1290)). `query(keepAlive: true)` keeps its data, but with the default `staleTime` of zero it loads again each time it is watched after nothing watched it. Add a long `staleTime` to keep the behaviour:
+
+  ```dart
+  final config = query(
+    (ref) => ref.watch(api).config(),
+    keepAlive: true,
+    staleTime: const Duration(days: 365),
+  );
+  ```
+
+- **`autoDispose`.** Riverpod disposes an unlistened `autoDispose` provider in its next scheduler task ([`riverpod@3.5.0:lib/src/core/element.dart:1282-1290`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/element.dart#L1282-L1290), [`riverpod@3.5.0:lib/src/core/scheduler.dart:213-225`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/scheduler.dart#L213-L225)), so the next visit starts from loading. A `query` keeps its data for 5 minutes. The equivalent is `query(cacheTime: Duration.zero)`; keyed definitions that are not queries are already released at once.
+- **`invalidate` on a watched value.** Riverpod keeps an `AsyncData` with `isLoading == true` while it reloads ([`riverpod@3.5.0:lib/src/core/async_value.dart:784-800`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/async_value.dart#L784-L800)). orvo's value becomes `AsyncLoading` with `previous`, so a `switch` whose `AsyncLoading()` arm shows a spinner shows it on every refresh. Match `AsyncLoading(refetch: true)` to keep the data on screen for a reload of the same inputs; `refetch` is false when what the value watched changed (`AsyncError.refetch` says the same about a failed load).
+- **Data that belongs to an account.** Both libraries keep the previous data while a new input loads. For "whose data is this" (an account, a user id), make the definition with `keepPrevious: false`: a change of what it watched drops the old data at once, also when the new load fails.
+- **`ProviderObserver`.** Use a `GraphObserver`. `providerDidFail` is `ComputationFailed`: orvo sends it for derived computations, failed loads (`query`, `asyncDerived`, `stream`, `paged`), failed `loadMore` pages and actions that fail. A failed query load that will be retried has `willRetry: true`, so a crash reporter can wait for the last attempt:
+
+  ```dart
+  final class CrashReporter implements GraphObserver {
+    @override
+    void onEvent(GraphEvent event) {
+      if (event case ComputationFailed(
+        :final error,
+        :final stackTrace,
+        willRetry: false,
+      )) {
+        crashlytics.recordError(error, stackTrace);
+      }
+    }
+  }
+
+  OrvoScope(observer: CrashReporter(), child: const App());
+  ```
+
+- **`persisted` over settings the app already stored.** `persisted` writes its own versioned format, so pointing it at a key the app wrote with `shared_preferences` does not read the old value. Give it a new key and read the old one as the initial value; the old key is no longer needed once the user changes the setting:
+
+  ```dart
+  final darkMode = persisted(
+    // Used until the first change is saved under the new key.
+    (ref) => ref.read(prefs).getBool('dark_mode') ?? false,
+    key: 'settings.darkMode',
+    codec: PersistCodec(
+      encode: (bool v) => '$v',
+      decode: (text) => text == 'true',
+    ),
+  );
+  ```
+
+- **Both packages in one file.** `Ref`, `AsyncValue`, `AsyncData`, `AsyncLoading`, `AsyncError`, `Override` and `Family` exist in both. A file that needs both during the move imports one with a prefix or `hide`s the shared names:
+
+  ```dart
+  import 'package:flutter_riverpod/flutter_riverpod.dart';
+  import 'package:orvo/orvo.dart' as orvo;
+  ```
 
 ## Things that work differently
 
@@ -908,6 +967,20 @@ Widget gallery(AsyncValue<List<String>> photos) => switch (photos) {
   AsyncIdle() => const SizedBox(),
 };
 ```
+
+For data that belongs to someone (an account, a signed-in user), keeping the previous data is wrong even for a moment: the next account would see the previous one's mail while its own loads, and after a failed load. Make such a definition with `keepPrevious: false` ([ADR-0049](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0049-keepprevious.md)):
+
+```dart
+final inbox = query(
+  (ref) => ref.watch(mailApi).inbox(ref.watch(account)),
+  // Another account's mail must never show, not even while the next
+  // account loads or after its load fails. A refresh still keeps the list.
+  keepPrevious: false,
+  name: 'inbox',
+);
+```
+
+A change of what it watched then drops the old data at once: the value is `AsyncLoading()` without `previous`, and `AsyncError` without it if the load fails. A refresh, an `invalidate` or a retry of the same inputs keeps the data as usual. `AsyncError.refetch` tells a failed reload of the same inputs from a failed load for new ones, like `AsyncLoading.refetch`. `query`, `asyncDerived` and `paged` take the option.
 
 ## 5. Async values build on async values
 
@@ -1543,6 +1616,27 @@ final class PrintWrites implements GraphObserver {
 
 Pass it as `OrvoScope(observer: PrintWrites())`. `container.inspect()` returns a snapshot of the whole graph without computing anything.
 
+A failure is a `ComputationFailed` event: a `derived` value or an effect that threw, a failed load of a `query`, `asyncDerived`, `stream` or `paged` list, a failed next page, and an action that failed. Its `source` tells which. A query load that will be retried has `willRetry: true`, so a crash reporter can report the last attempt only; cancelled and replaced runs are not reported ([ADR-0047](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0047-async-hatalar-gozlemcide.md)):
+
+```dart
+final class CrashReporter implements GraphObserver {
+  @override
+  void onEvent(GraphEvent event) {
+    // Failed derived values, loads, next pages and actions. A load that
+    // will be retried has willRetry: true; report the last attempt only.
+    if (event case ComputationFailed(
+      :final error,
+      :final stackTrace,
+      willRetry: false,
+    )) {
+      reportToCrashService(error, stackTrace);
+    }
+  }
+}
+```
+
+The error of a `sensitive` node reaches your observer (it is your code), but DevTools shows it as redacted.
+
 ## Error codes
 
 | Code | Error | Usually means |
@@ -1874,6 +1968,40 @@ final markDone = action(
 
 It takes async definitions only. A plain `state` has no server copy to reconcile with; the [recipe](08-recipes.md#optimistic-updates) covers it.
 
+When the change is exactly what the server does, a reload after success is a request for data the app already has, and on a `paged` list it starts again from the first page. `reload: false` makes the change part of the data instead ([ADR-0048](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0048-setdata-ve-reload-false.md)):
+
+```dart
+final markDoneNoReload = action(
+  (ref, int id) => ref.optimistic(
+    todos,
+    (list) => [
+      for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+    ],
+    () => ref.read(todoApi).complete(id),
+    // The change is what the server did: keep it, do not reload the list.
+    reload: false,
+  ),
+  name: 'markDoneNoReload',
+);
+```
+
+## Putting a write's answer in: `setData`
+
+Many writes answer with the changed object. `ref.setData(def, update)` puts it into the data without a reload:
+
+```dart
+final rename = action((ref, (int, String) change) async {
+  final (id, title) = change;
+  // The server answers with the changed todo: put it in, no reload.
+  final saved = await ref.read(todoWriteApi).rename(id, title);
+  ref.setData(todos, (list) => [for (final t in list) t.id == id ? saved : t]);
+}, name: 'rename');
+```
+
+- With data, the new data counts as just loaded: the query is fresh for its `staleTime` again, and a `paged` list keeps its pages.
+- A load in flight when you call it may return data from before the write, so the change is applied on top of that load's result too. It goes when data from a load started later arrives.
+- After an error, the data the error kept is updated. Without data (the first load is still running, or failed) it does nothing and returns false. It never creates a definition nothing has read ([INV-69](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+
 ### Several places at once: `optimisticAll`
 
 A real "mark done" changes the list, the detail of that todo, and a counter. `ref.optimisticAll` does it in one transaction: one request, every change shown at once, all undone together if it fails ([ADR-0034](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0034-cok-hedefli-optimistic.md)).
@@ -1897,7 +2025,7 @@ final markDoneEverywhere = action(
 
 - `def.change(update)` changes one async definition; `family.changeEach(update)` changes every member of a family that has a node, so an item cached under several keys changes everywhere.
 - On a `paged` list, `page.withItems(...)` changes rows and keeps the pages, the cursor and the loading state.
-- Each change follows the rules above: a layer on top of the server's data, kept until the reload after success arrives ([INV-55](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+- Each change follows the rules above: a layer on top of the server's data, kept until the reload after success arrives ([INV-55](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). `optimisticAll(..., reload: false)` keeps them without a reload.
 
 ## Online and offline
 
@@ -2121,6 +2249,14 @@ The page reads its products before it returns, so the rows find them loaded. A k
 
 `ref.optimisticAll` changes a row of a loaded list together with the other places the item appears: `feed.change((page) => page.withItems(...))` replaces the rows and keeps the pages, the cursor and the loading state. A failure undoes it ([guide](09-query.md#several-places-at-once-optimisticall)).
 
+A success reloads the list from its first page, which drops the other loaded pages. Pass `reload: false` when the change is what the server did, or put the server's answer in with `ref.setData(feed, (page) => page.withItems(...))`: neither reloads, and a page load in flight gets the change too ([guide](09-query.md#putting-a-writes-answer-in-setdata)).
+
+## Retry and release
+
+The first page is retried like a `query`: `paged(retry: ...)`, else the container's policy (`OrvoContainer(retry:)`), else up to 3 times. While retrying, the value is `AsyncLoading` with `lastError` and `retryCount`. A failed next page is not retried by itself: it is in `loadMoreError`, and the next `ref.loadMore` tries it again. A retry waiting when the last watcher leaves waits for the next one.
+
+A list that nothing watches is kept for `cacheTime` (the container's `QueryDefaults.cacheTime`, 5 minutes by default), then released with its pages; `keepAlive: true` keeps it for the container's life ([ADR-0050](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0050-paged-retry-ve-birakma.md)). Before 1.12 a list outside a `family` was never released, and one in a `family` was released at once.
+
 ## Testing
 
 An override replaces the first page only; the next pages still come from the definition's function. To fake a backend, override the service the function watches:
@@ -2135,6 +2271,7 @@ final container = OrvoContainer(
 
 - **Reloading every loaded page on refresh** (TanStack Query does this): `refresh` starts again from the first page.
 - **Freshness and refetch triggers** like `query`'s: a `paged` list reloads only when its first page's inputs change or on `refresh`. Its items can be queries, as above.
+- **Retrying a failed next page by itself:** the next `ref.loadMore` does.
 
 
 ---
@@ -2793,7 +2930,8 @@ description: >-
 - Load data with `asyncDerived((ref) async => ...)`. Values it reads with `ref.watch` before the first `await` are dependencies; when one changes, the load runs again.
 - Pass `ref.cancelSignal` to your I/O. When a newer load starts, the older one is cancelled and its result is ignored, so a slow old response never overwrites a newer one.
 - Watching an `asyncDerived` gives an `AsyncValue<T>`, a sealed type. Use an exhaustive `switch` over `AsyncData`, `AsyncError`, `AsyncLoading` and `AsyncIdle`.
-- A reload (refresh, background refetch, new dependency) is `AsyncLoading` with the previous data. Match `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, or every background refetch shows a spinner. A failed reload is an `AsyncError` that kept data and matches `hasValue: true` too: put `AsyncError()` first when a failed refresh should show its error. `AsyncLoading(refetch: true)` means the same inputs are reloading (keep the old data); `refetch: false` with data means the inputs changed.
+- A reload (refresh, background refetch, new dependency) is `AsyncLoading` with the previous data. Match `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, or every background refetch shows a spinner. A failed reload is an `AsyncError` that kept data and matches `hasValue: true` too: put `AsyncError()` first when a failed refresh should show its error. `AsyncLoading(refetch: true)` means the same inputs are reloading (keep the old data); `refetch: false` with data means the inputs changed. `AsyncError.refetch` says the same about a failed load.
+- Data that belongs to an account or user id: make its `query` / `asyncDerived` / `paged` with `keepPrevious: false`. A change of what it watched then drops the old data at once, also when the new load fails; refreshes keep it.
 - `ref.refresh(def)` reloads now, keeps the previous data while loading, and completes with the new value (never throws): `RefreshIndicator(onRefresh: () => ref.refresh(def))`. `ref.invalidate(def)` marks it stale (a watched value reloads at once, an unwatched one on its next read or watch); use it after writes. An action that reads the value after another action invalidated it gets the new load.
 - `valueOrNull` is the shortest way to use data in a `derived` value: `ref.watch(user).valueOrNull`.
 - Do not start loads from `build` or from `derived`; that is what `asyncDerived` is for.
@@ -2806,6 +2944,7 @@ description: >-
 - For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.
 - A keyed node is released (and its request cancelled) after the current event when nothing watches it. A key that is only read is released too, so watch keys you want to keep.
 - A `query` that nothing watches is released after its `cacheTime` (5 minutes), keyed or not. Use `query(..., keepAlive: true)` for data the whole app keeps (the signed-in user).
+- A `paged` list follows the same release rule (`paged(cacheTime:, keepAlive:)`), and its first page is retried like a query (`paged(retry:)`); a failed next page is retried by the next `ref.loadMore`.
 
 ## Examples
 
@@ -2879,6 +3018,7 @@ class StoryTitle extends OrvoWidget {
       Text(ref.watch(story(id)).valueOrNull?.title ?? '…');
 }
 ```
+- A write that answers with the changed object: `ref.setData(def, (current) => ...)` from `package:orvo/query.dart` puts it in without a reload (a `paged` list keeps its pages). `ref.optimistic(..., reload: false)` keeps a confirmed optimistic change without reloading.
 - One tap changing several server values (list, detail, counter): `ref.optimisticAll([todos.change(...), todo.changeEach(...), count.change(...)], () => api.call())` from `package:orvo/query.dart`; all are undone together on failure. Rows of a `paged` list: `page.withItems(...)`.
 - Dio: `ref.cancelSignal.onCancel(token.cancel)`; package:http: `abortTrigger: ref.cancelSignal.whenCancelled`.
 
@@ -2982,21 +3122,25 @@ description: >-
 - Map concepts:
   - provider `ChangeNotifier` / riverpod `Notifier` / bloc `Cubit` state → one `state(...)` per field.
   - riverpod `Provider`, provider `Selector`, bloc `BlocSelector` → `derived(...)`.
-  - riverpod `FutureProvider` / `AsyncNotifier.build` → `asyncDerived(...)`.
+  - riverpod `FutureProvider` / `AsyncNotifier.build` → `query(...)` when it makes a request (riverpod 3 retries failed providers by default, `query` retries, `asyncDerived` never does), else `asyncDerived(...)`.
   - riverpod `.family` → `family((K key) => definition)`, watched as `story(id)`; `autoDispose` is automatic for keyed definitions; `ref.watch(p.future)` → `await ref.watch(def.future)`.
   - Notifier/Cubit methods and bloc event handlers → one `action(...)` each.
   - bloc_concurrency `droppable()` / `restartable()` / `sequential()` → `Concurrency.drop` / `Concurrency.restart` / `Concurrency.queue`.
   - `ConsumerWidget`, `Consumer`, `BlocBuilder`, `context.watch` → `OrvoWidget` / `OrvoBuilder` with `ref.watch`.
   - `ConsumerStatefulWidget` / `ConsumerState` → `OrvoStatefulWidget` / `OrvoState` (its `ref` works in `initState`).
   - riverpod `ref.listen` in widgets, `BlocListener` → `ref.listen(def, ...)` in `build` or in `initState`; it stops with the widget.
-  - riverpod `ref.onDispose` → `ref.onDispose`; `ref.refresh(p.future)` → `ref.refresh(def)` (never throws); `autoDispose` on a `FutureProvider` → a `query` (released after `cacheTime`), `keepAlive` → `query(keepAlive: true)`.
+  - riverpod `ref.onDispose` → `ref.onDispose`; `ref.refresh(p.future)` → `ref.refresh(def)` (never throws); `autoDispose` on a `FutureProvider` → `query(cacheTime: Duration.zero)` (riverpod releases at once, a default `query` after 5 minutes); a `FutureProvider` without `autoDispose` → `query(keepAlive: true, staleTime: <long>)` (without the `staleTime` it reloads each time it is watched again).
   - Methods without arguments → `task((ref) async {...})` and `ref.trigger(def)`.
   - riverpod `StreamProvider` → `stream((ref) => aStream)`; `select` → `def.select(...)`.
   - `ProviderContainer` and `blocTest` → `testContainer` and `record` (see the orvo-testing skill).
+  - riverpod `ProviderObserver` / bloc `BlocObserver` → a `GraphObserver` in `OrvoScope(observer:)`; `providerDidFail` / `onError` → `ComputationFailed`, which orvo also sends for failed loads, pages and actions. Report `willRetry: false` ones to a crash service.
+  - Data that belongs to an account or user id → `keepPrevious: false` on its `query` / `asyncDerived` / `paged`, so the old account's data never shows while the next one loads or after it fails.
+  - `persisted` does not read values stored by `shared_preferences`: give it a new key and read the old key in its `initial`.
+  - A file that imports both riverpod and orvo during the move: `Ref`, `AsyncValue`, `AsyncData`, `Override`, `Family` clash; import one with a prefix (`as orvo`).
 - Replace `emit.isDone` checks after `await` with `ref.cancelSignal`, and pass the signal to the I/O call.
 - Save state on `LifecycleTransition.hidden`, not on `paused` or `detached`: those never arrive on desktop.
 - Collections compare by identity: replace in-place mutation (`list.add` then `notifyListeners()`) with writing a new collection.
-- Ported `switch`es that only show data for `AsyncData` flash a spinner on every background refetch: put `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, and keep the `AsyncError()` arm above it: `hasValue: true` also matches a failed reload that kept data, and riverpod's `when` shows that error by default (`skipError: false`).
+- Ported `switch`es that only show data for `AsyncData` flash a spinner on every background refetch: put `AsyncValue(hasValue: true, :final requireValue)` before the loading arm, and keep the `AsyncError()` arm above it: `hasValue: true` also matches a failed reload that kept data, and riverpod's `when` shows that error by default (`skipError: false`). Riverpod's refresh is an `AsyncData` with `isLoading`; orvo's is `AsyncLoading(refetch: true)` with `previous`.
 - An action's state outlives the screen (unlike a widget's local error flag): `ref.reset(action)` when the screen opens, or use `ref.attempt` and keep the outcome in the widget.
 - Keep behavior the same first; add policies (debounce, drop) in a separate change.
 

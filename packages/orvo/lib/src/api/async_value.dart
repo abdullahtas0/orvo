@@ -168,7 +168,12 @@ final class AsyncData<T> extends AsyncValue<T> {
 /// The work failed; [previous] is the last data, if any.
 final class AsyncError<T> extends AsyncValue<T> {
   /// Creates an error state.
-  const AsyncError(this.error, this.stackTrace, {this.previous});
+  const AsyncError(
+    this.error,
+    this.stackTrace, {
+    this.previous,
+    this.refetch = false,
+  });
 
   @override
   final Object error;
@@ -176,8 +181,16 @@ final class AsyncError<T> extends AsyncValue<T> {
   /// Where the error was thrown. Not part of equality.
   final StackTrace stackTrace;
 
-  /// The last data, kept after the error (INV-30).
+  /// The last data, kept after the error (INV-30), unless the definition
+  /// was made with `keepPrevious: false` and what it watched changed
+  /// (ADR-0049).
   final AsyncData<T>? previous;
+
+  /// Whether the failed run reloaded the same inputs: a refresh, an
+  /// invalidation, a refetch trigger. False when it failed after something
+  /// it watched changed, so [previous] may belong to other inputs (another
+  /// account, another id). See `AsyncLoading.refetch` (ADR-0049).
+  final bool refetch;
 
   @override
   T? get valueOrNull => previous?.value;
@@ -189,13 +202,16 @@ final class AsyncError<T> extends AsyncValue<T> {
   bool operator ==(Object other) =>
       other is AsyncError<T> &&
       other.error == error &&
-      other.previous == previous;
+      other.previous == previous &&
+      other.refetch == refetch;
 
   @override
-  int get hashCode => Object.hash(AsyncError<T>, error, previous);
+  int get hashCode => Object.hash(AsyncError<T>, error, previous, refetch);
 
   @override
-  String toString() => 'AsyncError<$T>($error, previous: $previous)';
+  String toString() =>
+      'AsyncError<$T>($error, previous: $previous'
+      '${refetch ? ', refetch' : ''})';
 }
 
 /// Tells running work that its result is no longer wanted (ADR-0010).

@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:orvo/core.dart';
+import 'package:orvo/query.dart';
 import 'package:orvo/src/devtools/bridge.dart';
 import 'package:test/test.dart';
 
@@ -132,6 +133,34 @@ void main() {
     expect(posted.single['dropped'] as int, greaterThan(0));
     final last = (posted.single['events']! as List).last as Map;
     expect(last['t'], 'flushFinished');
+  });
+
+  test('a failed load is streamed with its source, and redacted when '
+      'sensitive (ADR-0047)', () async {
+    final plain = query<int>(
+      (ref) async => throw const FormatException('offline'),
+      name: 'plain',
+      retry: RetryPolicy.none,
+    );
+    final hidden = query<int>(
+      (ref) async => throw const FormatException('pin 1234'),
+      name: 'hidden',
+      sensitive: true,
+      retry: RetryPolicy.none,
+    );
+    bridge.setStreaming(true);
+    container
+      ..listen(plain, (_, _) {})
+      ..listen(hidden, (_, _) {});
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    final failed = {
+      for (final e in events().where((e) => e['t'] == 'failed'))
+        (e['node']! as Map)['label']: e,
+    };
+    expect(failed['plain']!['source'], 'load');
+    expect(failed['plain']!['error'], contains('offline'));
+    expect(failed['hidden']!['error'], redactedValue);
+    expect('$posted', isNot(contains('1234')));
   });
 
   test('errors of sensitive nodes are redacted in events and snapshots '

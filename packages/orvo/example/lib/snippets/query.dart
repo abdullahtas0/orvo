@@ -78,6 +78,36 @@ final markDone = action(
 );
 // #endregion query_optimistic
 
+class TodoWriteApi {
+  Future<Todo> rename(int id, String title) async => Todo(id, title);
+}
+
+final todoWriteApi = state((ref) => TodoWriteApi(), name: 'todoWriteApi');
+
+// #region query_set_data
+final rename = action((ref, (int, String) change) async {
+  final (id, title) = change;
+  // The server answers with the changed todo: put it in, no reload.
+  final saved = await ref.read(todoWriteApi).rename(id, title);
+  ref.setData(todos, (list) => [for (final t in list) t.id == id ? saved : t]);
+}, name: 'rename');
+// #endregion query_set_data
+
+// #region query_optimistic_no_reload
+final markDoneNoReload = action(
+  (ref, int id) => ref.optimistic(
+    todos,
+    (list) => [
+      for (final t in list) t.id == id ? Todo(t.id, t.title, done: true) : t,
+    ],
+    () => ref.read(todoApi).complete(id),
+    // The change is what the server did: keep it, do not reload the list.
+    reload: false,
+  ),
+  name: 'markDoneNoReload',
+);
+// #endregion query_optimistic_no_reload
+
 final doneCount = query((ref) async => 0, name: 'doneCount');
 
 // #region query_optimistic_all

@@ -187,16 +187,37 @@ final class _Paging<C, T> implements Paging {
 /// - The result is an ordinary async definition: watch it, put it in a
 ///   `family`, refresh it. An override replaces the first page only; to
 ///   fake a backend in tests, override the service that [fetch] watches.
+/// - A failed first page is retried with [retry], like a `query`: without
+///   it, the container's policy (`OrvoContainer(retry:)`), and without that
+///   `RetryPolicy.exponential()`. A failed next page is not retried by
+///   itself; the next `ref.loadMore` tries it again (ADR-0050).
+/// - A list that nothing watches is kept for [cacheTime], then released:
+///   its pages go, and the next read loads the first page again. Without
+///   [cacheTime], the container's `QueryDefaults.cacheTime` (5 minutes by
+///   default). With [keepAlive], it is kept for the container's life.
+/// - With [keepPrevious] false, a change of what [fetch] watched drops the
+///   old pages at once instead of keeping them until the new first page
+///   arrives (ADR-0049). A refresh keeps them.
+/// - There is no stale time and no refetch on visibility or reconnect
+///   (ADR-0026): refresh it, or invalidate it, when its data changes.
 AsyncDerivedDef<PagedList<T>> paged<C, T>(
   FutureOr<PageResult<C, T>> Function(AsyncRef ref, C cursor) fetch, {
   required C first,
   String? name,
   bool sensitive = false,
+  RetryPolicy? retry,
+  Duration? cacheTime,
+  bool keepAlive = false,
+  bool keepPrevious = true,
 }) => pagedDef<PagedList<T>>(
   (ref) async => _Paging.first(await fetch(ref, first)),
   _Paging<C, T>(fetch),
   name: name,
   sensitive: sensitive,
+  retry: retry,
+  cacheTime: cacheTime,
+  keepAlive: keepAlive,
+  keepPrevious: keepPrevious,
 );
 
 /// Loads the next page of a `paged` definition (ADR-0026).

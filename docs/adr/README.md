@@ -73,3 +73,7 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0044](0044-query-varsayilanlari.md) | Container geneli query varsayılanları ve `invalidate(restartLoading:)` | Kabul |
 | [0045](0045-gizli-widget-tetiklemez.md) | Gizli bir widget sorguyu tetiklemez | Kabul |
 | [0046](0046-izlenmeyen-async-bayatlar.md) | İzlenmeyen async değer çalışmaz, bayatlar | Kabul |
+| [0047](0047-async-hatalar-gozlemcide.md) | Başarısız async iş gözlemciye bildirilir | Kabul |
+| [0048](0048-setdata-ve-reload-false.md) | `setData` ve `optimistic(reload: false)` | Kabul |
+| [0049](0049-keepprevious.md) | `keepPrevious: false` ve `AsyncError.refetch` | Kabul |
+| [0050](0050-paged-retry-ve-birakma.md) | `paged` için retry, cacheTime ve keepAlive | Kabul |
