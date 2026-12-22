@@ -14,7 +14,7 @@ Bir async değerin izlediği girdi değişince eski veri, yeni yükleme başarı
 - async rehberinin "spinner'sız yenileme" için önerdiği kollar eski hesabın verisini gösteriyor.
 
 ## Karar
-1. **`keepPrevious: false`**, `query`, `asyncDerived` ve `paged` tanımlarında (varsayılan true). False iken yalnızca izlenen bir girdinin değişmesiyle başlayan çalışma önceki veriyi düşürür: değer `AsyncLoading()`, hata olursa `AsyncError(previous: null)` olur. Aynı yüklemenin retry'larında da önceki veri yoktur. `refresh`, `invalidate`, retry ve tetikleyiciler (aynı girdiler) veriyi eskisi gibi tutar.
+1. **`keepPrevious: false`**, `query`, `asyncDerived` ve `paged` tanımlarında (varsayılan true). False iken yalnızca izlenen bir girdinin değişmesiyle başlayan çalışma önceki veriyi düşürür: değer `AsyncLoading()`, hata olursa `AsyncError(previous: null)` olur. Aynı yüklemenin retry'larında da önceki veri yoktur. `refresh`, `invalidate`, retry ve tetikleyiciler (aynı girdiler) veriyi eskisi gibi tutar. Kimse izlemezken girdisi değişmiş (ADR-0046) bir değerin sonraki `refresh`'i de girdi değişimi sayılır: önceki veriyi düşürür ve `refetch` false olur.
 2. **`AsyncError.refetch`**: hatayı veren çalışma bir yenilemeyse (aynı girdiler) true. `AsyncLoading.refetch`'in karşılığı; `==`'ye dahil.
 3. `stream` bu seçeneği almaz. Akışta "girdi değişti" ile "yenile" ayrımı yüklemedeki gibi değil; gerekirse ayrı bir karar.
 

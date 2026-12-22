@@ -188,4 +188,24 @@ void main() {
     await settle();
     expect(container.read(inbox).valueOrNull, 'messages of B');
   });
+
+  test('a refresh after an input changed while nothing watched drops the '
+      'old data', () async {
+    final account = state<String>((ref) => 'A');
+    final gate = Completer<void>();
+    final inbox = asyncDerived<String>((ref) async {
+      final id = ref.watch(account);
+      if (id == 'B') await gate.future;
+      return 'messages of $id';
+    }, keepPrevious: false);
+    final stop = container.listen(inbox, (_, _) {});
+    await settle();
+    stop();
+    container.set(account.to('B'));
+    final reload = container.refresh(inbox);
+    expect(container.read(inbox).hasValue, isFalse);
+    gate.complete();
+    await reload;
+    expect(container.read(inbox).valueOrNull, 'messages of B');
+  });
 }

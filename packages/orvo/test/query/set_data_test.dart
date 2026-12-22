@@ -228,4 +228,84 @@ void main() {
     expect(container.read(a).requireValue, 2);
     expect(container.read(b).requireValue, 11);
   });
+
+  test('a rejected setData in a derived computation changes nothing', () async {
+    final count = query<int>((ref) async => 1);
+    container.listen(count, (_, _) {});
+    await settle();
+    final bad = derived<int>((ref) {
+      ref.container.setData(count, (c) => c + 1);
+      return 0;
+    });
+    expect(() => container.read(bad), throwsA(isA<WriteDuringComputeError>()));
+    container.setData(count, (c) => c + 1);
+    expect(container.read(count).requireValue, 2);
+  });
+
+  test(
+    'setData under a waiting optimistic change counts as just loaded',
+    () async {
+      var loads = 0;
+      final count = query<int>((ref) async {
+        loads++;
+        return 1;
+      }, staleTime: const Duration(minutes: 1));
+      final stop = container.listen(count, (_, _) {});
+      await settle();
+      final request = Completer<void>();
+      final pending = container.optimistic(
+        count,
+        (c) => c + 10,
+        () => request.future,
+      );
+      clock.advance(const Duration(seconds: 30));
+      container.setData(count, (c) => c + 1);
+      expect(container.read(count).requireValue, 12);
+      stop();
+      clock.advance(const Duration(seconds: 40));
+      container.listen(count, (_, _) {});
+      await settle();
+      expect(loads, 1, reason: '40 s after setData is within the stale time');
+      request.completeError(const FormatException('offline'));
+      await expectLater(pending, throwsFormatException);
+      expect(container.read(count).requireValue, 2);
+    },
+  );
+
+  test('a stream error after setData keeps the written data', () async {
+    final events = StreamController<int>();
+    addTearDown(events.close);
+    final live = stream<int>((ref) => events.stream);
+    container.listen(live, (_, _) {});
+    events.add(1);
+    await settle();
+    container.setData(live, (_) => 2);
+    events.addError(const FormatException('boom'));
+    await settle();
+    expect(container.read(live).valueOrNull, 2);
+  });
+
+  test('a scope does not write into a parent query that depends on what it '
+      'overrides', () async {
+    final account = state((ref) => 'A');
+    final inbox = query<String>((ref) async => 'mail of ${ref.watch(account)}');
+    container.listen(inbox, (_, _) {});
+    await settle();
+    final scope = container.scope(overrides: [account.overrideWithValue('B')]);
+    addTearDown(scope.dispose);
+    expect(scope.setData(inbox, (_) => 'changed'), isFalse);
+    expect(container.read(inbox).requireValue, 'mail of A');
+  });
+
+  test('a scope writes into a shared parent query', () async {
+    final account = state((ref) => 'A');
+    final other = state((ref) => 0);
+    final inbox = query<String>((ref) async => 'mail of ${ref.watch(account)}');
+    container.listen(inbox, (_, _) {});
+    await settle();
+    final scope = container.scope(overrides: [other.overrideWithValue(1)]);
+    addTearDown(scope.dispose);
+    expect(scope.setData(inbox, (_) => 'changed'), isTrue);
+    expect(container.read(inbox).requireValue, 'changed');
+  });
 }

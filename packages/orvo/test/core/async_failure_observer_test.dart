@@ -182,4 +182,27 @@ void main() {
     await settle();
     expect(failures.events.single.node!.sensitive, isTrue);
   });
+
+  test('a next page failure has no retry count of its own', () async {
+    final retrying = testContainer(observer: failures);
+    addTearDown(retrying.dispose);
+    var firstLoads = 0;
+    final def = paged<int, int>(
+      (ref, page) async {
+        if (page == 0) {
+          if (++firstLoads == 1) throw const FormatException('flaky');
+          return const PageResult([1], next: 1);
+        }
+        throw const FormatException('boom');
+      },
+      first: 0,
+      retry: const RetryPolicy.exponential(minDelay: Duration(milliseconds: 1)),
+    );
+    retrying.listen(def, (_, _) {});
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    await retrying.loadMore(def);
+    final page = failures.events.last;
+    expect(page.source, FailureSource.page);
+    expect(page.retryCount, 0);
+  });
 }

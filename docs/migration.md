@@ -56,7 +56,7 @@ These mappings compile and look right, but do not behave the same. Each riverpod
   );
   ```
 
-- **`autoDispose`.** Riverpod disposes an unlistened `autoDispose` provider in its next scheduler task ([`riverpod@3.5.0:lib/src/core/element.dart:1282-1290`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/element.dart#L1282-L1290), [`riverpod@3.5.0:lib/src/core/scheduler.dart:213-225`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/scheduler.dart#L213-L225)), so the next visit starts from loading. A `query` keeps its data for 5 minutes. The equivalent is `query(cacheTime: Duration.zero)`; keyed definitions that are not queries are already released at once.
+- **`autoDispose`.** Riverpod disposes an unlistened `autoDispose` provider in its next scheduler task ([`riverpod@3.5.0:lib/src/core/element.dart:1282-1290`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/element.dart#L1282-L1290), [`riverpod@3.5.0:lib/src/core/scheduler.dart:213-225`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/scheduler.dart#L213-L225)), so the next visit starts from loading. A `query` keeps its data for 5 minutes. The equivalent is `query(cacheTime: Duration.zero)`. A keyed `asyncDerived` or `stream` is already released at once; a `paged` list keeps its pages for `cacheTime` too, so use `paged(cacheTime: Duration.zero)` there.
 - **`invalidate` on a watched value.** Riverpod keeps an `AsyncData` with `isLoading == true` while it reloads ([`riverpod@3.5.0:lib/src/core/async_value.dart:784-800`](https://github.com/rrousselGit/riverpod/blob/riverpod-v3.5.0/packages/riverpod/lib/src/core/async_value.dart#L784-L800)). orvo's value becomes `AsyncLoading` with `previous`, so a `switch` whose `AsyncLoading()` arm shows a spinner shows it on every refresh. Match `AsyncLoading(refetch: true)` to keep the data on screen for a reload of the same inputs; `refetch` is false when what the value watched changed (`AsyncError.refetch` says the same about a failed load).
 - **Data that belongs to an account.** Both libraries keep the previous data while a new input loads. For "whose data is this" (an account, a user id), make the definition with `keepPrevious: false`: a change of what it watched drops the old data at once, also when the new load fails.
 - **`ProviderObserver`.** Use a `GraphObserver`. `providerDidFail` is `ComputationFailed`: orvo sends it for derived computations, failed loads (`query`, `asyncDerived`, `stream`, `paged`), failed `loadMore` pages and actions that fail. A failed query load that will be retried has `willRetry: true`, so a crash reporter can wait for the last attempt:
@@ -78,11 +78,11 @@ These mappings compile and look right, but do not behave the same. Each riverpod
   OrvoScope(observer: CrashReporter(), child: const App());
   ```
 
-- **`persisted` over settings the app already stored.** `persisted` writes its own versioned format, so pointing it at a key the app wrote with `shared_preferences` does not read the old value. Give it a new key and read the old one as the initial value; the old key is no longer needed once the user changes the setting:
+- **`persisted` over settings the app already stored.** `persisted` writes its own versioned format, so pointing it at a key the app wrote with `shared_preferences` does not read the old value. Give it a new key and read the old one as the initial value. A change is saved after a debounce and the save can fail, so do not delete the old key when the setting changes; delete it in a later release, once the new key is stored (`prefs.containsKey('settings.darkMode')`):
 
   ```dart
   final darkMode = persisted(
-    // Used until the first change is saved under the new key.
+    // Used until a value is stored under the new key.
     (ref) => ref.read(prefs).getBool('dark_mode') ?? false,
     key: 'settings.darkMode',
     codec: PersistCodec(

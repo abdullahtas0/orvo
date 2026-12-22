@@ -756,13 +756,32 @@ final class OrvoContainer implements Ref {
   /// The runner of [def] in this scope's view if one exists; never creates
   /// it (ADR-0048).
   _AsyncRunner<Object?>? _existingRunner(AsyncDerivedDef<Object?> def) {
-    final resolved = _canonical(def) as AsyncDerivedDef<Object?>;
+    var resolved = def;
+    final member = memberOf(def);
+    if (member != null) {
+      // Looked up, not registered: a key nobody read stays unknown.
+      final existing = _members[member];
+      if (existing == null) {
+        if (_familyOverrides.containsKey(member.family)) return null;
+        return _sharedRunner(def);
+      }
+      resolved = existing as AsyncDerivedDef<Object?>;
+    }
     final runner = _asyncRunners[resolved];
     if (runner != null) return runner;
     if (_isLocal(resolved) || (_proxies[resolved]?.switched ?? false)) {
       return null;
     }
-    return _parent?._existingRunner(resolved);
+    return _sharedRunner(resolved);
+  }
+
+  /// The parent's runner of [def], if this scope would share it: not when
+  /// it depends on something this scope overrides, where this scope would
+  /// compute its own value (ADR-0031).
+  _AsyncRunner<Object?>? _sharedRunner(AsyncDerivedDef<Object?> def) {
+    final runner = _parent?._existingRunner(def);
+    if (runner == null || _dependsOnShadowed(runner.state)) return null;
+    return runner;
   }
 
   /// Makes [target] stale: a query (async definition), a key of a family,
@@ -2080,7 +2099,8 @@ final class _AsyncRunner<T> {
         stackTrace,
         source: source,
         willRetry: willRetry,
-        retryCount: _retryCount,
+        // The first page's retries; a next page is never retried.
+        retryCount: source == FailureSource.page ? 0 : _retryCount,
       ),
     );
   }
@@ -2437,16 +2457,18 @@ final class _AsyncRunner<T> {
     _retryTimer = null;
     final error = _lastError!;
     final stackTrace = _lastStackTrace ?? StackTrace.empty;
-    final previous = switch (_server) {
-      AsyncLoading<T>(:final previous) => previous,
-      _ => null,
+    final (previous, refetch) = switch (_server) {
+      AsyncLoading<T>(:final previous, :final refetch) => (previous, refetch),
+      _ => (null, false),
     };
     _generation++;
     _signal?.cancel();
     _signal = null;
     _isRetry = false;
     _setStale(true);
-    _show(AsyncError<T>(error, stackTrace, previous: previous));
+    _show(
+      AsyncError<T>(error, stackTrace, previous: previous, refetch: refetch),
+    );
     _settle()?.completeError(error, stackTrace);
     _releaseRetained();
   }
@@ -2532,6 +2554,9 @@ final class _AsyncRunner<T> {
       _releaseRetained();
       return;
     }
+    // What it watched changed while nothing watched it (ADR-0046): a
+    // refresh now is not a reload of the same inputs (ADR-0049).
+    final inputsChanged = _depsStale;
     _depsStale = false;
     _staleLoad = false;
     _setStale(false);
@@ -2540,7 +2565,7 @@ final class _AsyncRunner<T> {
     _signal?.cancel();
     final signal = _signal = CancelSignal();
     _cancelMore();
-    final refetchRun = _refetchRequested;
+    final refetchRun = _refetchRequested && !inputsChanged;
     _refetchRequested = false;
     // With keepPrevious: false, a change of what it watched drops the old
     // data (ADR-0049); a reload of the same inputs keeps it.
@@ -2584,7 +2609,7 @@ final class _AsyncRunner<T> {
     final context = container.graph.currentWriteContext;
     final ref = _AsyncRefImpl(this, generation, signal);
     if (isStream) {
-      _listen(ref, signal, context, previous);
+      _listen(ref, signal, context);
       return;
     }
     final Future<T> result;
@@ -2673,12 +2698,7 @@ final class _AsyncRunner<T> {
 
   /// Subscribes the stream of a `stream` definition for this run
   /// (ADR-0042); [signal] cancels the subscription.
-  void _listen(
-    _AsyncRefImpl ref,
-    CancelSignal signal,
-    WriteContext? context,
-    AsyncData<T>? previous,
-  ) {
+  void _listen(_AsyncRefImpl ref, CancelSignal signal, WriteContext? context) {
     Object? produced;
     _inRun = true;
     try {
@@ -2691,7 +2711,6 @@ final class _AsyncRunner<T> {
     final Stream<T> source = produced is Stream<T>
         ? produced
         : Stream<T>.fromFuture(Future<T>.sync(() => produced as FutureOr<T>));
-    var latest = previous;
     var gotEvent = false;
     final subscription = source.listen(
       (value) {
@@ -2705,7 +2724,7 @@ final class _AsyncRunner<T> {
         } else {
           _invalidated = false;
         }
-        final data = latest = AsyncData<T>(value, updatedAt: container.clock());
+        final data = AsyncData<T>(value, updatedAt: container.clock());
         _write(context, data);
         _settle()?.complete(value);
         _releaseRetained();
@@ -2715,7 +2734,10 @@ final class _AsyncRunner<T> {
         gotEvent = true;
         _reportFailure(error, stackTrace, FailureSource.load);
         _keepPendingInvalidate();
-        _write(context, AsyncError<T>(error, stackTrace, previous: latest));
+        _write(
+          context,
+          AsyncError<T>(error, stackTrace, previous: _serverData),
+        );
         _settle()?.completeError(error, stackTrace);
         _releaseRetained();
       },
@@ -2725,7 +2747,10 @@ final class _AsyncRunner<T> {
         final stackTrace = StackTrace.current;
         _reportFailure(error, stackTrace, FailureSource.load);
         _keepPendingInvalidate();
-        _write(context, AsyncError<T>(error, stackTrace, previous: latest));
+        _write(
+          context,
+          AsyncError<T>(error, stackTrace, previous: _serverData),
+        );
         _settle()?.completeError(error);
         _releaseRetained();
       },
@@ -2850,6 +2875,15 @@ final class _AsyncRunner<T> {
     if (!watched) removeLayer(layer);
   }
 
+  /// The data in [_server]: its data, or the data a loading or error state
+  /// kept. A direct write (ADR-0048) is in it too.
+  AsyncData<T>? get _serverData => switch (_server) {
+    AsyncData<T>() && final data => data,
+    AsyncLoading<T>(:final previous) => previous,
+    AsyncError<T>(:final previous) => previous,
+    AsyncIdle<T>() => null,
+  };
+
   /// Whether [_writeData] can change the data in place: there is data, and
   /// no load or page load that would replace it is in flight.
   bool get _canWriteData =>
@@ -2891,17 +2925,38 @@ final class _AsyncRunner<T> {
   /// so the result of that load shows it too. False when there is no data.
   bool setData(Object? Function(Object? current) update) {
     if (_disposed) return false;
+    // Rejected before anything changes, like any write (OV003).
+    final active = container.graph.activeComputation;
+    if (active is DerivedNode<Object?>) {
+      throw WriteDuringComputeError(_label, active.label);
+    }
     if (_layers.isEmpty && _canWriteData) {
       _writeData(update);
       return true;
     }
-    final hasData = switch (_server) {
-      AsyncData<T>() => true,
-      AsyncLoading<T>(previous: _?) => true,
-      AsyncError<T>(previous: _?) => true,
-      _ => false,
-    };
-    if (!hasData) return false;
+    final now = container.clock();
+    switch (_server) {
+      // Under older layers: the data counts as just loaded (staleTime).
+      case AsyncData<T>(:final value):
+        _server = AsyncData<T>(value, updatedAt: now);
+      case AsyncError<T>(
+        :final error,
+        :final stackTrace,
+        :final previous?,
+        :final refetch,
+      ):
+        _server = AsyncError<T>(
+          error,
+          stackTrace,
+          previous: AsyncData<T>(previous.value, updatedAt: now),
+          refetch: refetch,
+        );
+      case AsyncLoading<T>(previous: _?):
+        // The load in flight brings its own time.
+        break;
+      default:
+        return false;
+    }
     addLayer(update).settledAt = _generation;
     return true;
   }
