@@ -341,7 +341,7 @@ final class BlocFeed implements FeedHarness {
   }
 
   @override
-  String get library => 'bloc 9.2.1';
+  String get library => 'bloc 9.2.3';
 
   @override
   void type(String text) => _feed.add(QueryChanged(text));

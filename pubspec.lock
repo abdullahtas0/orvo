@@ -13,10 +13,10 @@ packages:
     dependency: transitive
     description:
       name: alien_signals
-      sha256: a2f91b160618b7c5fec7252a1ac7d4c21b90b2ff1fdddd4fd8b30b6f0bb2d42e
+      sha256: "8da6eddad0a6c5f0dc20c0d7baec88fb25ab540901dbdb4c5b9292e4cc9652b0"
       url: "https://pub.dev"
     source: hosted
-    version: "2.5.0"
+    version: "2.5.2"
   analyzer:
     dependency: transitive
     description:
@@ -45,18 +45,18 @@ packages:
     dependency: transitive
     description:
       name: bloc
-      sha256: c3e0f19010c7a337d789b17993863563e6847f17871bcd0b96232cded59d675c
+      sha256: "067436778f1cda2ce859b4fbc640dddf008d3101c35daa7bbdee88725c9e8637"
       url: "https://pub.dev"
     source: hosted
-    version: "9.2.2"
+    version: "9.2.3"
   bloc_concurrency:
     dependency: transitive
     description:
       name: bloc_concurrency
-      sha256: "31bec79fb7fb1231dd78bb2aa7b482a7567968c1d10015d7b11537c4e63160f2"
+      sha256: "70ac974c1a609866c3647fb7910d0546e4a76fb9f3cedea4caf66290387a09de"
       url: "https://pub.dev"
     source: hosted
-    version: "0.3.1"
+    version: "0.3.2"
   boolean_selector:
     dependency: transitive
     description:
@@ -266,10 +266,10 @@ packages:
     dependency: transitive
     description:
       name: flutter_bloc
-      sha256: "340acf8bb63ac20b452b7f90c228d6136d112d1d0ede934055d24b90fc2a8511"
+      sha256: "6d1c497854adde9351259b908b00f65adcdce6d5cb67fa048d77bccfa962ae82"
       url: "https://pub.dev"
     source: hosted
-    version: "9.1.2"
+    version: "9.1.4"
   flutter_driver:
     dependency: transitive
     description: flutter
@@ -379,10 +379,10 @@ packages:
     dependency: transitive
     description:
       name: hydrated_bloc
-      sha256: "5369a5cc41808d692b745816b14deb26d0a6f2aa0f5811377a2578718acd293c"
+      sha256: "4a6ba52de28640f59c47d9a0ef757989e7bec99597df8a2beddff49736b662e9"
       url: "https://pub.dev"
     source: hosted
-    version: "11.0.1"
+    version: "11.0.2"
   integration_test:
     dependency: transitive
     description: flutter
@@ -536,10 +536,10 @@ packages:
     dependency: transitive
     description:
       name: mobx
-      sha256: "0502582173bee95ef466cb1c5e9f0e87e5026f21f29e98318b67719fc63ffeaf"
+      sha256: "0164e362757a84e0fc60637a615fba6b9fadb0510fa643c95cc73f1d8cd67309"
       url: "https://pub.dev"
     source: hosted
-    version: "2.7.0"
+    version: "2.8.1"
   native_stack_traces:
     dependency: transitive
     description:
@@ -688,10 +688,10 @@ packages:
     dependency: transitive
     description:
       name: provider
-      sha256: "4e82183fa20e5ca25703ead7e05de9e4cceed1fbd1eadc1ac3cb6f565a09f272"
+      sha256: "5dbf77c164cf7730079b62deafe5b9c7f34a800fa2f6c50e60f4a3e5c0feee92"
       url: "https://pub.dev"
     source: hosted
-    version: "6.1.5+1"
+    version: "6.1.6"
   pub_semver:
     dependency: transitive
     description:

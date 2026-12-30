@@ -64,7 +64,7 @@ Through each library's public API: orvo's `family` and `def.future`, riverpod's 
 - Each library uses its idiomatic API; the adapters are checked to compute the same values before any number is trusted ([adapters_test.dart](../../orvo_benchmarks/test/adapters_test.dart)).
 - MobX computed values use `keepAlive: true`: by default MobX does not cache a computed value nothing observes, while the others cache it.
 - One machine, AOT builds, a warm-up round, then 7 rounds; every round builds fresh instances.
-- CI runs the same benchmarks on every pull request and fails if orvo falls far behind preact_signals (time 1.6×, memory 2×) or riverpod (keyed release and async chain) measured on the same machine. Absolute CI times are noisy and only reported.
+- CI runs the same benchmarks on every pull request that changes orvo, and fails if orvo falls far behind preact_signals (time 1.6×, memory 2×) or riverpod (keyed release and async chain) measured on the same machine. Absolute CI times are noisy and only reported.
 
 ## Reproduce
 

@@ -136,7 +136,7 @@ Future<void> main() async {
   final h = [for (var r = 0; r < rounds; r++) await hydratedBurst()];
   final restore = [for (var r = 0; r < rounds; r++) await orvoRestore1MB()];
   final bytes = utf8.encode(jsonEncode(items(17500, 0))).length;
-  print('| Workload | orvo | hydrated_bloc 11.0.1 |');
+  print('| Workload | orvo | hydrated_bloc 11.0.2 |');
   print('|---|---|---|');
   print(
     '| $changes changes to a 100-item list: main-thread time | '

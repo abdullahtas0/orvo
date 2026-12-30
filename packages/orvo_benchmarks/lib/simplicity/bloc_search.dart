@@ -68,7 +68,7 @@ final class BlocSearch implements SearchHarness {
   final SearchBloc bloc;
 
   @override
-  String get library => 'bloc 9.2.1';
+  String get library => 'bloc 9.2.3';
 
   @override
   FakeSearchApi get api => bloc.api;

@@ -24,6 +24,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -32,13 +33,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]  # packages/
 PKG = ROOT / 'orvo'
 REPO_RAW = 'https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo'
 
-LIBS = ['orvo', 'preact_signals 7.0.0', 'mobx 2.7.0', 'riverpod 3.5.0']
+LIBS = ['orvo', 'preact_signals', 'mobx', 'riverpod']
 SHORT = {
     'orvo': 'orvo',
     'orvo (sync)': 'orvo',
-    'preact_signals 7.0.0': 'preact_signals',
-    'mobx 2.7.0': 'MobX',
-    'riverpod 3.5.0': 'riverpod',
+    'preact_signals': 'preact_signals',
+    'mobx': 'MobX',
+    'riverpod': 'riverpod',
 }
 THEMES = {
     'light': dict(bg='#FFFFFF', panel='#F6F8FA', border='#D0D7DE', ink='#1F2328',
@@ -52,7 +53,16 @@ def load(results):
     compare = json.loads((results / 'compare.json').read_text())
     keyed = json.loads((results / 'keyed_async.json').read_text())
     memory = json.loads((results / 'memory.json').read_text())
+    for data in (compare, keyed):
+        data['results'] = {workload: without_versions(cells)
+                           for workload, cells in data['results'].items()}
     return compare, keyed, memory
+
+
+def without_versions(cells):
+    """'mobx 2.8.1' -> 'mobx': the pages read results of any version."""
+    return {re.sub(r' \d+\.\d+\.\d+\S*$', '', lib): cell
+            for lib, cell in cells.items()}
 
 
 def fmt_us(us):
@@ -76,7 +86,7 @@ def panels(compare, keyed, memory):
                 out.append((SHORT.get(lib, lib), us, fmt_us(us)))
         return out
 
-    core = ['orvo (sync)', 'preact_signals 7.0.0', 'mobx 2.7.0', 'riverpod 3.5.0']
+    core = ['orvo (sync)', 'preact_signals', 'mobx', 'riverpod']
     mem = memory['bytes_per_node']
     return [
         ('Diamond', '100k write + read', times(c, 'Diamond (10 middles), 100k write+read', core)),
@@ -84,12 +94,12 @@ def panels(compare, keyed, memory):
         ('Create 20k nodes', '10k sources + 10k derived', times(c, 'Create + read 10k sources and 10k derived', core)),
         ('Memory per node', 'peak RSS, 20k nodes', [
             (SHORT[n], mem[key], f'{mem[key]} B')
-            for n, key in [('orvo', 'orvo'), ('preact_signals 7.0.0', 'preact_signals'),
-                           ('mobx 2.7.0', 'mobx'), ('riverpod 3.5.0', 'riverpod')]
+            for n, key in [('orvo', 'orvo'), ('preact_signals', 'preact_signals'),
+                           ('mobx', 'mobx'), ('riverpod', 'riverpod')]
             if key in mem
         ]),
-        ('Release 10k keys', 'family vs Provider.family', times(k, 'Stop watching 10k keys, until released', ['orvo', 'riverpod 3.5.0'])),
-        ('Async chain of 3', '2000 updates awaited', times(k, 'Async chain of 3, 2000 updates awaited', ['orvo', 'riverpod 3.5.0'])),
+        ('Release 10k keys', 'family vs Provider.family', times(k, 'Stop watching 10k keys, until released', ['orvo', 'riverpod'])),
+        ('Async chain of 3', '2000 updates awaited', times(k, 'Async chain of 3, 2000 updates awaited', ['orvo', 'riverpod'])),
     ]
 
 
@@ -188,7 +198,7 @@ def page(compare, keyed, memory, date, machine):
     rel = 'Stop watching 10k keys, until released'
     asy = 'Async chain of 3, 2000 updates awaited'
     o = 'orvo (sync)'
-    p = 'preact_signals 7.0.0'
+    p = 'preact_signals'
     dia_p = ratio(med(c, dia, o), med(c, dia, p))
     chain_p = ratio(med(c, chain, o), med(c, chain, p))
     create_p = ratio(med(c, create, o), med(c, create, p))
@@ -211,9 +221,9 @@ def page(compare, keyed, memory, date, machine):
 
     headline = [
         f'- **Write + read against preact_signals**: {versus(dia_p, "diamond")}, {versus(chain_p, "chain of 1000")}; '
-        f'{span("mobx 2.7.0", 1)}× faster than MobX, '
-        f'{span("riverpod 3.5.0", 0)}× faster than riverpod.',
-        f'- **Keyed data**: releasing 10k watched keys takes {fmt_us(med(k, rel, "orvo"))}, {ratio(med(k, rel, "riverpod 3.5.0"), med(k, rel, "orvo")):.0f}× less than riverpod; a chain of three async values that wait for each other updates {ratio(med(k, asy, "riverpod 3.5.0"), med(k, asy, "orvo")):.1f}× faster.',
+        f'{span("mobx", 1)}× faster than MobX, '
+        f'{span("riverpod", 0)}× faster than riverpod.',
+        f'- **Keyed data**: releasing 10k watched keys takes {fmt_us(med(k, rel, "orvo"))}, {ratio(med(k, rel, "riverpod"), med(k, rel, "orvo")):.0f}× less than riverpod; a chain of three async values that wait for each other updates {ratio(med(k, asy, "riverpod"), med(k, asy, "orvo")):.1f}× faster.',
     ]
 
     def table(results, libs, label_map=None):
@@ -236,7 +246,7 @@ def page(compare, keyed, memory, date, machine):
             rows.append(f'| {workload} | ' + ' | '.join(row) + ' |')
         return '\n'.join(rows)
 
-    core_libs = ['orvo (sync)', 'orvo (microtask)', 'preact_signals 7.0.0', 'mobx 2.7.0', 'riverpod 3.5.0']
+    core_libs = ['orvo (sync)', 'orvo (microtask)', 'preact_signals', 'mobx', 'riverpod']
     picture = (
         '<picture>\n'
         f'  <source media="(prefers-color-scheme: dark)" srcset="{REPO_RAW}/doc/benchmarks/overview-dark.png">\n'
@@ -294,13 +304,13 @@ riverpod has no batch API (n/a). `orvo (microtask)` delivers effects in a microt
 
 | Library | Bytes per node |
 |---|---|
-''' + '\n'.join(f'| {SHORT.get(n, n)} | {"**" if n == "orvo" else ""}{v}{"**" if n == "orvo" else ""} |' for n, v in [('orvo', mem['orvo']), ('preact_signals 7.0.0', mem['preact_signals']), ('mobx 2.7.0', mem['mobx']), ('riverpod 3.5.0', mem['riverpod'])]) + f'''
+''' + '\n'.join(f'| {SHORT.get(n, n)} | {"**" if n == "orvo" else ""}{v}{"**" if n == "orvo" else ""} |' for n, v in [('orvo', mem['orvo']), ('preact_signals', mem['preact_signals']), ('mobx', mem['mobx']), ('riverpod', mem['riverpod'])]) + f'''
 
 Peak resident memory of a process that builds and reads 10k sources and 10k derived nodes, minus a baseline process, divided by 20k.
 
 ## Keyed data and async chains
 
-{table(k, ['orvo', 'riverpod 3.5.0'])}
+{table(k, ['orvo', 'riverpod'])}
 
 Through each library's public API: orvo's `family` and `def.future`, riverpod's `Provider.autoDispose.family` and `FutureProvider` with `ref.watch(provider.future)`. preact_signals and MobX have no equivalent of either. riverpod recomputes lazily, so its update step also reads every key.
 
@@ -309,7 +319,7 @@ Through each library's public API: orvo's `family` and `def.future`, riverpod's 
 - Each library uses its idiomatic API; the adapters are checked to compute the same values before any number is trusted ([adapters_test.dart](../../orvo_benchmarks/test/adapters_test.dart)).
 - MobX computed values use `keepAlive: true`: by default MobX does not cache a computed value nothing observes, while the others cache it.
 - One machine, AOT builds, a warm-up round, then {compare["rounds"]} rounds; every round builds fresh instances.
-- CI runs the same benchmarks on every pull request and fails if orvo falls far behind preact_signals (time 1.6×, memory 2×) or riverpod (keyed release and async chain) measured on the same machine. Absolute CI times are noisy and only reported.
+- CI runs the same benchmarks on every pull request that changes orvo, and fails if orvo falls far behind preact_signals (time 1.6×, memory 2×) or riverpod (keyed release and async chain) measured on the same machine. Absolute CI times are noisy and only reported.
 
 ## Reproduce
 

@@ -78,7 +78,7 @@ void main() {
     for (final (lib, file) in [
       ('orvo', 'orvo_search.dart'),
       ('riverpod 3.5.0', 'riverpod_search.dart'),
-      ('bloc 9.2.1', 'bloc_search.dart'),
+      ('bloc 9.2.3', 'bloc_search.dart'),
     ]) {
       final m = measure(File('lib/simplicity/$file').readAsStringSync());
       rows.add('| $lib | ${m.lines} | ${m.types} | ${m.imports} |');
