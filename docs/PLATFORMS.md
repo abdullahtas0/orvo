@@ -142,7 +142,13 @@ Komutlar ve bayraklar yerel Flutter 3.50.0 ile çalıştırılarak doğrulandı.
 - `flutter-release.yml` her gün yeni bir stabil sürüm olup olmadığına bakar. Varsa aynı kontrolleri onunla koşar ve sürümü `.github/flutter-stable.txt` ile CLAUDE.md'ye yazan, sonucu gövdesinde taşıyan bir PR açar.
 - `dependabot.yml` GitHub Actions ve pub bağımlılıklarını haftalık, gruplanmış PR'larla günceller. Benchmark'lardaki rakip paketler ayrı bir grupta.
 
-**Her PR'da:**
+**Yalnızca etkilenen işler koşar.** `ci.yml` ve `e2e.yml` önce değişen dosyalara bakar (`.github/scripts/changed_areas.py`, testleri aynı klasördeki `*_test.py` dosyalarında):
+- Değişiklik, aynı dalda iş akışının geçtiği son commit'ten itibaren ölçülür; PR'ın tabanında o zamandan beri değişenler de sayılır. Böyle bir koşu yoksa ölçüm PR'ın tabanından başlar. Başarısız ya da iptal edilmiş koşu başlangıç noktası olmaz, bu yüzden kanıtlanmamış bir şey atlanmaz.
+- Biçim, analiz ve `packages/orvo` VM testleri her zaman koşar. `lib/` değişince aşağıdakilerin hepsi koşar; yalnızca doküman değişince diğer işler atlanır.
+- Tanınmayan dosya, iş akışının kendisi, `pubspec.lock` ya da algılamanın hata vermesi her şeyi koşturur. Elle tetikleme ve `e2e-full` etiketi de öyle.
+- Son gece koşusu geçtiyse ve `main` o zamandan beri değişmediyse gecelik e2e atlanır; pazartesi her durumda koşar.
+
+**orvo'yu değiştiren her PR'da:**
 
 | Hedef | Komut | Kapsam |
 |---|---|---|

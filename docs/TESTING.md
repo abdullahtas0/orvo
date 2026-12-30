@@ -81,7 +81,7 @@ Bir değişmezi doğrulayan testin adı değişmez kimliğiyle başlar: `INV-01:
 | iOS simülatör / Android emülatör | `flutter test integration_test -d <cihaz id>` |
 | Web | chromedriver 4444 portunda çalışırken: `flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart -d web-server --browser-name=chrome --headless` |
 
-CI (`.github/workflows/e2e.yml`): her PR'da Linux ve web; her gece, elle tetiklenince veya PR'da `e2e-full` etiketi varsa Android, iOS, macOS ve Windows da.
+CI (`.github/workflows/e2e.yml`): orvo'yu ya da uygulamaları değiştiren her PR'da Linux ve web; `main` değiştiyse her gece, her pazartesi, elle tetiklenince veya PR'da `e2e-full` etiketi varsa Android, iOS, macOS ve Windows da.
 
 **Kapsam:** E2E testi şunları doğruluyor: dokunuşla kaynak, türetilmiş node ve effect üzerinden yeniden çizim (`FrameAwareScheduler`); platform kanalından gelen yaşam döngüsü mesajıyla kaydetme kancası (INV-24). Gerçek işletim sistemi arka plana alma olayları (OS'un kendisinin gönderdiği) otomatik testte üretilemiyor; o senaryolar elle ve cihazda doğrulanıyor.
 

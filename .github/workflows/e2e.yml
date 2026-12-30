@@ -2,8 +2,10 @@
 # example app and orvo news (apps/orvo_news, the dogfood app, against an
 # in-memory Hacker News; its live-API test is not run in CI).
 #
-# - Every PR: Linux desktop, and web in Chrome and Firefox.
-# - Nightly, on manual dispatch, or on a PR labelled `e2e-full`: Android
+# - Every PR that changes orvo or an app: Linux desktop, and web in Chrome
+#   and Firefox, for the apps it affects.
+# - Nightly (except when main has not changed since the last nightly run that
+#   passed; on Mondays always), on manual dispatch, or on a PR labelled `e2e-full`: Android
 #   emulator, iOS simulator, macOS, Windows and Safari as well.
 #
 # Modes: native targets run the test in debug (`flutter test`) and again in
@@ -27,20 +29,54 @@ on:
     - cron: '0 2 * * *'
   workflow_dispatch:
 
+# Adding a label other than e2e-full starts a run in which every job is
+# skipped; its own group keeps it from cancelling the run in progress.
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: >-
+    e2e-${{ github.ref }}${{ github.event.action == 'labeled'
+    && github.event.label.name != 'e2e-full' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
   FLUTTER_CHANNEL: stable
 
 jobs:
+  # Which jobs the change needs (.github/scripts/changed_areas.py). A job
+  # that is skipped counts as passed for branch protection.
+  changes:
+    name: what changed
+    if: github.event.action != 'labeled' || github.event.label.name == 'e2e-full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the last run that passed
+    outputs:
+      any: ${{ steps.areas.outputs.any }}
+      apps: ${{ steps.areas.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Tests of the CI scripts
+        run: python3 -m unittest discover -s .github/scripts -p '*_test.py'
+      - id: areas
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          FULL: ${{ contains(github.event.pull_request.labels.*.name, 'e2e-full') }}
+        run: python3 .github/scripts/changed_areas.py e2e
+
   linux:
     name: e2e (Linux desktop, ${{ matrix.app }})
     strategy:
       fail-fast: false
       matrix:
-        app: [packages/orvo/example, apps/orvo_news]
+        app: ${{ fromJSON(needs.changes.outputs.apps || '["packages/orvo/example", "apps/orvo_news"]') }}
+    needs: changes
+    if: ${{ !cancelled() && (!contains(fromJSON('["success", "skipped"]'), needs.changes.result) || needs.changes.outputs.any == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -70,7 +106,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [packages/orvo/example, apps/orvo_news]
+        app: ${{ fromJSON(needs.changes.outputs.apps || '["packages/orvo/example", "apps/orvo_news"]') }}
+    needs: changes
+    if: ${{ !cancelled() && (!contains(fromJSON('["success", "skipped"]'), needs.changes.result) || needs.changes.outputs.any == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -103,7 +141,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [packages/orvo/example, apps/orvo_news]
+        app: ${{ fromJSON(needs.changes.outputs.apps || '["packages/orvo/example", "apps/orvo_news"]') }}
+    needs: changes
+    if: ${{ !cancelled() && (!contains(fromJSON('["success", "skipped"]'), needs.changes.result) || needs.changes.outputs.any == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -157,8 +197,12 @@ jobs:
       # runner until GitHub cancelled it on 2026-12-02).
       max-parallel: 1
       matrix:
-        app: [packages/orvo/example, apps/orvo_news]
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+        app: ${{ fromJSON(needs.changes.outputs.apps || '["packages/orvo/example", "apps/orvo_news"]') }}
+    needs: changes
+    if: >-
+      ${{ !cancelled() && (!contains(fromJSON('["success", "skipped"]'), needs.changes.result) || needs.changes.outputs.any == 'true')
+      && (github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'e2e-full')) }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -207,8 +251,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [packages/orvo/example, apps/orvo_news]
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+        app: ${{ fromJSON(needs.changes.outputs.apps || '["packages/orvo/example", "apps/orvo_news"]') }}
+    needs: changes
+    if: >-
+      ${{ !cancelled() && (!contains(fromJSON('["success", "skipped"]'), needs.changes.result) || needs.changes.outputs.any == 'true')
+      && (github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'e2e-full')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -265,10 +313,14 @@ jobs:
       # runner until GitHub cancelled it on 2026-12-02).
       max-parallel: 1
       matrix:
-        app: [packages/orvo/example, apps/orvo_news]
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+        app: ${{ fromJSON(needs.changes.outputs.apps || '["packages/orvo/example", "apps/orvo_news"]') }}
+    needs: changes
+    if: >-
+      ${{ !cancelled() && (!contains(fromJSON('["success", "skipped"]'), needs.changes.result) || needs.changes.outputs.any == 'true')
+      && (github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'e2e-full')) }}
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -276,22 +328,10 @@ jobs:
           channel: ${{ env.FLUTTER_CHANNEL }}
           cache: true
       - run: flutter pub get
-      - name: Boot an iPhone simulator
-        run: |
-          UDID=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          for runtime, items in sorted(devices.items(), reverse=True):
-              if "iOS" in runtime:
-                  for d in items:
-                      if d["name"].startswith("iPhone"):
-                          print(d["udid"]); sys.exit(0)
-          sys.exit("no iPhone simulator found")')
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
+      # Waits for the simulator to boot, and stops and retries a run in which
+      # it hangs (see the script).
       - name: Run integration tests
-        working-directory: ${{ matrix.app }}
-        run: flutter test integration_test/app_test.dart -d "$UDID"
+        run: python3 .github/scripts/ios_e2e.py "${{ matrix.app }}"
 
   macos:
     name: e2e (macOS desktop, ${{ matrix.app }})
@@ -301,8 +341,12 @@ jobs:
       # runner until GitHub cancelled it on 2026-12-02).
       max-parallel: 1
       matrix:
-        app: [packages/orvo/example, apps/orvo_news]
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+        app: ${{ fromJSON(needs.changes.outputs.apps || '["packages/orvo/example", "apps/orvo_news"]') }}
+    needs: changes
+    if: >-
+      ${{ !cancelled() && (!contains(fromJSON('["success", "skipped"]'), needs.changes.result) || needs.changes.outputs.any == 'true')
+      && (github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'e2e-full')) }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -327,8 +371,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [packages/orvo/example, apps/orvo_news]
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
+        app: ${{ fromJSON(needs.changes.outputs.apps || '["packages/orvo/example", "apps/orvo_news"]') }}
+    needs: changes
+    if: >-
+      ${{ !cancelled() && (!contains(fromJSON('["success", "skipped"]'), needs.changes.result) || needs.changes.outputs.any == 'true')
+      && (github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'e2e-full')) }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:

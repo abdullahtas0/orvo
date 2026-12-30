@@ -550,7 +550,7 @@ bloc and provider need Flutter, so they are measured in a Flutter app: 1000 cell
 - **100 separate writes per frame:** bloc takes 2.2× orvo's time, provider 1.22× and riverpod 1.17×. Each bloc emit copies the list and runs every `BlocSelector`; each provider notification rebuilds every `Selector`.
 - **Every cell, or one cell, per frame:** laying out the widgets dominates the frame, and the libraries are within a few percent of each other (orvo 3–16% below bloc, provider and riverpod in the first; riverpod and signals 1–2% below orvo in the second).
 
-Every pull request runs the benchmarks again, and CI fails if orvo falls far behind preact_signals or riverpod measured on the same machine.
+Every pull request that changes orvo runs the benchmarks again, and CI fails if orvo falls far behind preact_signals or riverpod measured on the same machine.
 
 ## Tested like it matters
 
