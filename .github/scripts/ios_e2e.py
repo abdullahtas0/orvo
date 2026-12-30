@@ -41,14 +41,24 @@ def run(command, limit, cwd=None):
     except subprocess.TimeoutExpired:
         log(f'no result after {limit} s; still running:')
         subprocess.run('ps -axo pid,etime,command | grep "[s]imctl"', shell=True)
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            try:
-                os.killpg(process.pid, sig)
-            except ProcessLookupError:
-                break
-            time.sleep(5)
-        process.wait()
+        stop_group(process)
         return None
+
+
+def stop_group(process):
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            # Nothing left to stop. macOS answers EPERM, not ESRCH, when only
+            # processes that already ended are in the group.
+            break
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            continue
+        time.sleep(1)  # its children may take a moment longer
+    process.wait()
 
 
 def find_iphone():
@@ -71,7 +81,8 @@ def main():
         log(f'attempt {attempt} of {ATTEMPTS}')
         if attempt > 1:
             run(['xcrun', 'simctl', 'shutdown', udid], 60)
-            run(['xcrun', 'simctl', 'erase', udid], 60)
+            if run(['xcrun', 'simctl', 'erase', udid], 60) != 0:
+                sys.exit('the simulator hung and could not be erased')
         # Boots it if needed and waits until it has booted.
         if run(['xcrun', 'simctl', 'bootstatus', udid, '-b'], BOOT_LIMIT) != 0:
             continue
