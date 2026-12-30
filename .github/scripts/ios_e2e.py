@@ -93,4 +93,5 @@ def main():
     sys.exit('the simulator hung in every attempt')
 
 
-main()
+if __name__ == '__main__':
+    main()

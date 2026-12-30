@@ -88,20 +88,38 @@ def sh(*command):
                           text=True).stdout
 
 
-def last_passed(workflow, event, branch):
-    """The commit of the last run of [workflow] that passed, or None."""
+def runs_of(workflow, event, branch, status):
+    """The newest runs of [workflow] with [status], newest first."""
     repo = os.environ['GITHUB_REPOSITORY']
     runs = json.loads(sh(
         'gh', 'api', '-X', 'GET',
         f'repos/{repo}/actions/workflows/{workflow}.yml/runs',
         '-f', f'branch={branch}', '-f', f'event={event}',
-        '-f', 'status=success', '-f', 'per_page=20'))['workflow_runs']
+        '-f', f'status={status}', '-f', 'per_page=20'))['workflow_runs']
     head_repo = os.environ.get('HEAD_REPO') or repo
-    for run in runs:
-        # A fork's branch may have the same name.
-        if (run['head_repository'] or {}).get('full_name') == head_repo:
-            return run['head_sha']
-    return None
+    # A fork's branch may have the same name.
+    return [run for run in runs
+            if (run['head_repository'] or {}).get('full_name') == head_repo]
+
+
+def base_before(run):
+    """The commit of the base branch that [run] was merged with, or an older
+    one: ten minutes earlier, because GitHub prepares the merge before the
+    run starts. An older one only makes more jobs run."""
+    created = datetime.datetime.strptime(run['created_at'],
+                                         '%Y-%m-%dT%H:%M:%SZ')
+    until = (created - datetime.timedelta(minutes=10)).isoformat() + 'Z'
+    commits = json.loads(sh(
+        'gh', 'api', '-X', 'GET',
+        f"repos/{os.environ['GITHUB_REPOSITORY']}/commits",
+        '-f', f"sha={os.environ['BASE_REF']}", '-f', f'until={until}',
+        '-f', 'per_page=1'))
+    return commits[0]['sha']
+
+
+def fetch(commit):
+    sh('git', 'fetch', '--quiet', '--depth=1', 'origin', commit)
+    return commit
 
 
 def changed_paths(workflow):
@@ -113,17 +131,20 @@ def changed_paths(workflow):
     pull = event == 'pull_request'
     if pull and os.environ.get('FULL') == 'true':
         return None, 'labelled e2e-full: everything runs'
-    # A pull request is checked out as a merge: its parents are the base and
-    # the pull request's own commit.
-    head = 'HEAD^2' if pull else 'HEAD'
     branch = os.environ['HEAD_REF'] if pull else os.environ['GITHUB_REF_NAME']
     try:
-        passed = last_passed(workflow, event, branch)
+        passed = runs_of(workflow, event, branch, 'success')
         if passed:
-            sh('git', 'fetch', '--quiet', '--depth=1', 'origin', passed)
-            return (diff(passed, head),
-                    f'since {passed[:9]}, the last commit that passed')
-    except (subprocess.CalledProcessError, KeyError, ValueError) as error:
+            commit = passed[0]['head_sha']
+            reason = f'since {commit[:9]}, the last commit that passed'
+            if not pull:
+                return diff(fetch(commit), 'HEAD'), reason
+            # A pull request is checked out as a merge: its parents are the
+            # base and the pull request's own commit. Both may have moved.
+            own = diff(fetch(commit), 'HEAD^2')
+            base = diff(fetch(base_before(passed[0])), 'HEAD^1')
+            return own + base, reason + ', and its base then'
+    except (subprocess.CalledProcessError, LookupError, ValueError) as error:
         print(f'no usable earlier run: {error}')
     if pull:
         return diff('HEAD^1', 'HEAD'), 'since the base of the pull request'
@@ -135,8 +156,12 @@ def nightly(workflow):
     if datetime.datetime.now(datetime.timezone.utc).weekday() == 0:
         return None, 'Monday: everything runs'
     commit = os.environ['GITHUB_SHA']
-    if last_passed(workflow, 'schedule', os.environ['GITHUB_REF_NAME']) == commit:
-        return [], f'{commit[:9]} passed on an earlier night'
+    # The last night, whatever its result: a failure after an earlier pass on
+    # the same commit is tried again.
+    last = runs_of(workflow, 'schedule', os.environ['GITHUB_REF_NAME'],
+                   'completed')[:1]
+    if last and (last[0]['head_sha'], last[0]['conclusion']) == (commit, 'success'):
+        return [], f'{commit[:9]} passed last night'
     return None, 'nightly: everything runs'
 
 

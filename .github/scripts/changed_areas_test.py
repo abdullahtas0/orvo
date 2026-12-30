@@ -1,6 +1,10 @@
 """Tests of changed_areas.py: python3 .github/scripts/changed_areas_test.py"""
+import datetime
+import os
 import unittest
+from unittest import mock
 
+import changed_areas
 from changed_areas import EXAMPLE, NEWS, outputs
 
 
@@ -62,4 +66,63 @@ class ChangedAreas(unittest.TestCase):
         self.assertEqual(ci(), set())
 
 
-unittest.main()
+def run(sha, conclusion='success'):
+    return {'head_sha': sha, 'conclusion': conclusion,
+            'created_at': '2026-12-30T20:00:00Z'}
+
+
+class Compared(unittest.TestCase):
+    """What a run is compared with; git and GitHub are replaced."""
+
+    def paths(self, event, runs, diffs=None, day=30, **env):
+        now = datetime.datetime(2026, 12, day, tzinfo=datetime.timezone.utc)
+        clock = mock.Mock(wraps=datetime.datetime, now=lambda _: now)
+        env = {'GITHUB_EVENT_NAME': event, 'GITHUB_REF_NAME': 'main',
+               'GITHUB_SHA': 'c', 'HEAD_REF': 'topic', 'BASE_REF': 'main',
+               **env}
+
+        def runs_of(workflow, event, branch, status):
+            return [r for r in runs
+                    if status == 'completed' or r['conclusion'] == status]
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(changed_areas, 'runs_of', runs_of), \
+                mock.patch.object(changed_areas, 'fetch', lambda c: c), \
+                mock.patch.object(changed_areas, 'base_before',
+                                  lambda r: 'old-base'), \
+                mock.patch.object(changed_areas, 'diff',
+                                  lambda a, b: (diffs or {})[a, b]), \
+                mock.patch.object(changed_areas.datetime, 'datetime', clock):
+            return changed_areas.changed_paths('e2e')[0]
+
+    def test_a_pull_request_counts_its_own_change_and_that_of_its_base(self):
+        diffs = {('p', 'HEAD^2'): ['README.md'],
+                 ('old-base', 'HEAD^1'): ['packages/orvo/lib/orvo.dart']}
+        self.assertEqual(self.paths('pull_request', [run('p')], diffs),
+                         ['README.md', 'packages/orvo/lib/orvo.dart'])
+
+    def test_a_failed_run_is_no_starting_point(self):
+        diffs = {('HEAD^1', 'HEAD'): ['all of the pull request']}
+        self.assertEqual(
+            self.paths('pull_request', [run('p', 'failure')], diffs),
+            ['all of the pull request'])
+
+    def test_a_push_without_an_earlier_pass_and_a_manual_run_run_all(self):
+        self.assertIsNone(self.paths('push', []))
+        self.assertIsNone(self.paths('workflow_dispatch', [run('c')]))
+        self.assertIsNone(self.paths('pull_request', [run('c')], FULL='true'))
+
+    def test_a_night_is_skipped_only_after_a_pass_on_this_commit(self):
+        self.assertEqual(self.paths('schedule', [run('c')]), [])
+        self.assertIsNone(self.paths('schedule', [run('older')]))
+        self.assertIsNone(self.paths('schedule', []))
+
+    def test_a_night_after_a_failure_runs_despite_an_older_pass(self):
+        self.assertIsNone(
+            self.paths('schedule', [run('c', 'failure'), run('c')]))
+
+    def test_mondays_always_run(self):
+        self.assertIsNone(self.paths('schedule', [run('c')], day=28))
+
+
+if __name__ == '__main__':
+    unittest.main()

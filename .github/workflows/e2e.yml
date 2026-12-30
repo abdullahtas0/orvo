@@ -58,11 +58,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - run: python3 .github/scripts/changed_areas_test.py
+      - name: Tests of the CI scripts
+        run: python3 -m unittest discover -s .github/scripts -p '*_test.py'
       - id: areas
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           FULL: ${{ contains(github.event.pull_request.labels.*.name, 'e2e-full') }}
         run: python3 .github/scripts/changed_areas.py e2e
