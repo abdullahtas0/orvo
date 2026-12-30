@@ -1,14 +1,13 @@
 // The inspector screen: toolbar, dependency graph, node details, event
 // timeline and the cause of the selected event.
 //
-// This uses package:flutter/material.dart rather than material_ui: the
-// DevTools host theme (devtools_app_shared) is built on it, and material_ui
-// has separate Theme types, so its widgets would not pick up the theme.
+// This uses material_ui, like the DevTools host (devtools_extensions 0.6):
+// package:flutter/material.dart has separate Theme and MaterialLocalizations
+// types, so its widgets would not find the host's.
 import 'dart:async';
 import 'dart:math' as math;
 
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:orvo/orvo.dart';
 
 import 'client.dart';

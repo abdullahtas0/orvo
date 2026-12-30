@@ -6,9 +6,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+// The host's MaterialApp (devtools_extensions): with Flutter's own, a widget
+// that does not work in DevTools would pass here.
+import 'package:material_ui/material_ui.dart';
 import 'package:orvo/orvo.dart';
 import 'package:orvo/query.dart';
 import 'package:orvo/src/devtools/bridge.dart';
