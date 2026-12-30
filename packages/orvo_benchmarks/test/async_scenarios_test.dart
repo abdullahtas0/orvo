@@ -87,7 +87,7 @@ void main() {
       expect(resumed, [2], reason: 'the superseded run never resumed');
     });
 
-    test('bloc 9.2.1 + bloc_concurrency restartable(): the I/O keeps running '
+    test('bloc 9.2.3 + bloc_concurrency restartable(): the I/O keeps running '
         'and the superseded handler resumes when it finishes', () async {
       final requests = <FakeRequest>[];
       final resumed = <int>[];
@@ -156,7 +156,7 @@ void main() {
       expect(started, [1, 2]);
     });
 
-    test('bloc 9.2.1 Cubit: transformers exist only for Bloc events, so a '
+    test('bloc 9.2.3 Cubit: transformers exist only for Bloc events, so a '
         'Cubit method runs twice', () async {
       final started = <int>[];
       final cubit = SaveCubit(started);

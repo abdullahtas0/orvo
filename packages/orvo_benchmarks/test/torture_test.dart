@@ -165,7 +165,7 @@ void main() {
     for (final (lib, file) in [
       ('orvo', 'orvo_feed.dart'),
       ('riverpod 3.5.0', 'riverpod_feed.dart'),
-      ('bloc 9.2.1', 'bloc_feed.dart'),
+      ('bloc 9.2.3', 'bloc_feed.dart'),
     ]) {
       final m = measure(File('lib/torture/$file').readAsStringSync());
       rows.add('| $lib | ${m.lines} | ${m.types} | ${m.imports} |');

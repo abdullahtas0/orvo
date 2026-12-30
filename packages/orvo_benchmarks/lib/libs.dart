@@ -156,7 +156,7 @@ final class SignalsLib implements ReactiveLib {
   }
 }
 
-/// alien_signals 2.5.0, the fastest Dart signals library in the community
+/// alien_signals 2.5.2, the fastest Dart signals library in the community
 /// reactivity benchmark (ADR-0024), with its own API: `signal`, `computed`,
 /// `effect`, `startBatch`/`endBatch`. An untracked read clears the active
 /// subscriber around the read, as the library's own `untracked` helpers do.
@@ -164,7 +164,7 @@ final class AlienLib implements ReactiveLib {
   final List<alien.Effect> _effects = [];
 
   @override
-  String get name => 'alien_signals 2.5.0';
+  String get name => 'alien_signals 2.5.2';
 
   @override
   bool get hasBatch => true;
@@ -285,7 +285,7 @@ List<ReactiveLib Function()> allLibs() => [
   MobxLib.new,
 ];
 
-/// MobX 2.7.0 with its idiomatic API: `Observable`, `Computed`, `reaction`,
+/// MobX 2.8.1 with its idiomatic API: `Observable`, `Computed`, `reaction`,
 /// writes in `runInAction`. Computed values use `keepAlive: true`: by
 /// default MobX does not cache a computed value that nothing observes and
 /// recomputes it on every read, while the other libraries cache it. Without
@@ -294,7 +294,7 @@ final class MobxLib implements ReactiveLib {
   final List<mobx.ReactionDisposer> _disposers = [];
 
   @override
-  String get name => 'mobx 2.7.0';
+  String get name => 'mobx 2.8.1';
 
   @override
   bool get hasBatch => true;
