@@ -15,6 +15,7 @@ Bir async değerin izlediği girdi değişince eski veri, yeni yükleme başarı
 
 ## Karar
 1. **`keepPrevious: false`**, `query`, `asyncDerived` ve `paged` tanımlarında (varsayılan true). False iken yalnızca izlenen bir girdinin değişmesiyle başlayan çalışma önceki veriyi düşürür: değer `AsyncLoading()`, hata olursa `AsyncError(previous: null)` olur. Aynı yüklemenin retry'larında da önceki veri yoktur. `refresh`, `invalidate`, retry ve tetikleyiciler (aynı girdiler) veriyi eskisi gibi tutar. Kimse izlemezken girdisi değişmiş (ADR-0046) bir değerin sonraki `refresh`'i de girdi değişimi sayılır: önceki veriyi düşürür ve `refetch` false olur.
+   - **Düzeltme (2026-12-30, #85):** Veri, sonraki yüklemede değil, girdi değiştiği anda düşer: değer `AsyncIdle()` olur. Build sırasında yükleme başlatılamadığı için yeni açılan (ya da yeniden görünen) bir widget ilk karede eski hesabın verisini gösteriyordu.
 2. **`AsyncError.refetch`**: hatayı veren çalışma bir yenilemeyse (aynı girdiler) true. `AsyncLoading.refetch`'in karşılığı; `==`'ye dahil.
 3. `stream` bu seçeneği almaz. Akışta "girdi değişti" ile "yenile" ayrımı yüklemedeki gibi değil; gerekirse ayrı bir karar.
 
@@ -27,4 +28,4 @@ Bir async değerin izlediği girdi değişince eski veri, yeni yükleme başarı
 
 ## Sonuçlar
 - Yeni public API: `query/asyncDerived/paged(keepPrevious:)`, `AsyncError.refetch`.
-- `test/api/keep_previous_test.dart`.
+- `test/api/keep_previous_test.dart`, `test/flutter/keep_previous_widget_test.dart`.

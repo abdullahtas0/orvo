@@ -699,7 +699,19 @@ class Equal {
   @override
   int get hashCode => id.hashCode;
 }
+class Todos {
+  Future<String> list() async => '';
+  String get path => '';
+}
+class V1 {
+  final todos = Todos();
+}
 class Api {
+  final todos = Todos();
+  final Todos? maybeTodos = null;
+  final v1 = V1();
+  final equal = Equal('a');
+  final base = 'a';
   Future<String> fetch() async => '';
 }
 enum Mode { a, b }
@@ -752,6 +764,81 @@ final loaded = state<AsyncValue<int>>((ref) => const AsyncIdle());
       '$_setup'
       'final q = query((ref) => ref.watch(api).fetch());\n',
     );
+  }
+
+  Future<void> test_method_on_a_field_without_equals_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) async => ref.watch(api).todos.list());\n',
+    );
+  }
+
+  Future<void> test_method_on_a_nullable_field_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) async => ref.watch(api).maybeTodos!.list());\n',
+    );
+  }
+
+  Future<void> test_null_aware_method_on_a_field_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) async => ref.watch(api).maybeTodos?.list());\n',
+    );
+  }
+
+  Future<void> test_method_on_a_nested_field_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) async => ref.watch(api).v1.todos.list());\n',
+    );
+  }
+
+  Future<void> test_method_on_a_parenthesized_field_is_fine() async {
+    await assertNoDiagnostics(
+      '$_setup'
+      'final q = query((ref) async => (ref.watch(api).todos).list());\n',
+    );
+  }
+
+  Future<void> test_method_on_a_field_with_equals() async {
+    const source =
+        '$_setup'
+        'final q = query((ref) async => ref.watch(api).equal.toString());\n';
+    const access = 'ref.watch(api).equal';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_method_on_a_string_field() async {
+    const source =
+        '$_setup'
+        'final q = query((ref) async => ref.watch(api).base.toLowerCase());\n';
+    const access = 'ref.watch(api).base';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_data_read_through_a_field() async {
+    const source =
+        '$_setup'
+        'final q = query((ref) async => ref.watch(api).todos.path);\n';
+    const access = 'ref.watch(api).todos';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_method_on_data_of_a_nested_field() async {
+    const source =
+        '$_setup'
+        'final q = query((ref) async => ref.watch(api).todos.path.toLowerCase());\n';
+    const access = 'ref.watch(api).todos';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
+  }
+
+  Future<void> test_field_passed_as_an_argument() async {
+    const source =
+        '$_setup'
+        'final q = query((ref) async => [].contains(ref.watch(api).todos));\n';
+    const access = 'ref.watch(api).todos';
+    await assertDiagnostics(source, [lint(at(source, access), access.length)]);
   }
 
   Future<void> test_select_is_fine() async {

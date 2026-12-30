@@ -1868,7 +1868,7 @@ Data is **fresh** for `staleTime` after it loaded (the container's clock, so tes
 | it is read after `invalidate` while nothing watched it | always | |
 | the app becomes visible | `refetchOnVisible` | on |
 | the device comes back online | `refetchOnReconnect` | on |
-| a timer, while the app is visible | `refetchInterval` | off |
+| a timer, while the app is visible | `refetchInterval`, `refetchIntervalFor` | off |
 
 Fresh data never goes to the network on any trigger ([INV-36](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A query that nothing watches never goes to the network on any trigger, or when something it watches changes, until it is read or watched again ([INV-67](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)), and polling stops while the app is hidden ([INV-37](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
@@ -1923,6 +1923,26 @@ final serverStatus = query(
 ```
 
 `RetryPolicy((retryCount, error) => ...)` decides per error: return the wait before the next attempt, or null to stop. `RetryPolicy.none` turns retries off.
+
+## Polling until a result is final
+
+A payment, an identity check or an export job is polled only until it ends. `refetchIntervalFor` chooses the interval from the data, and null stops the polling ([ADR-0051](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0051-degere-bagli-polling.md)):
+
+```dart
+final exportJob = query(
+  (ref) => ref.watch(exportApi).status(cancel: ref.cancelSignal),
+  // Every 4 seconds until the job ends; null stops the polling.
+  refetchIntervalFor: (status) => switch (status) {
+    'done' || 'failed' => null,
+    _ => const Duration(seconds: 4),
+  },
+  name: 'exportJob',
+);
+```
+
+- It is asked again each time the data changes, also by `setData`. An `optimistic` change whose request is still running does not count: it may be undone ([INV-72](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+- After a failed load, the data that was kept decides. While there is no data, `refetchInterval` applies; give both to keep polling when the first load fails.
+- It stops only the timer. The other triggers and `invalidate` still reload the query.
 
 ## After a write: `invalidate`
 
@@ -2939,6 +2959,7 @@ description: >-
 - In a callback, `await ref.read(def.future)` waits for the load in progress.
 - An async value nothing watches does not start a new load when what it watches changes, like a `derived`: its next read or watch runs it once (`read(def)` is then `AsyncLoading` with the previous data). A load already in flight or awaited still restarts on a change. In tests, `container.listen(def, ...)` to see it react to changes as a screen would.
 - A query that only hidden widgets watch (`TickerMode` off: a route under the top one, a go_router `StatefulShellRoute.indexedStack` branch not shown) is kept but not reloaded by `invalidate`, visible, reconnect or polling; an `invalidate` while hidden loads once when a widget is shown again. Do not hand-cache values to stop watching on hidden tabs. A plain `IndexedStack` needs `TickerMode(enabled: i == index, ...)` around each child. To keep a hidden widget's data fresh, use `ref.listen`.
+- To poll until a result is final (a payment, an export job), use `query(..., refetchIntervalFor: (value) => isFinal(value) ? null : const Duration(seconds: 4))`; null stops the timer. Do not add a second query or a listener for it.
 - Data the app refreshes itself from a push / SSE / WebSocket channel: turn off `refetchOnVisible` and `refetchOnReconnect` for it, or for all queries with `OrvoScope(queryDefaults: QueryDefaults(...))`, or each load happens twice.
 - A `Stream` source (connectivity, push messages, auth state): `stream((ref) => aStream)`. It is subscribed while watched and keeps the last value. Do not subscribe in widgets and copy events into a `state`.
 - For data per id, use `family((int id) => asyncDerived(...))` and watch `story(id)`. Each key has its own node, so a screen for one id never shows another id's data. Do not create definitions inside `build`.

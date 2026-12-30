@@ -127,6 +127,12 @@ final markDoneEverywhere = action(
 );
 // #endregion query_optimistic_all
 
+class ExportApi {
+  Future<String> status({CancelSignal? cancel}) async => 'running';
+}
+
+final exportApi = derived((ref) => ExportApi(), name: 'exportApi');
+
 // #region query_polling
 final serverStatus = query(
   (ref) => ref.watch(todoApi).todos(cancel: ref.cancelSignal),
@@ -135,6 +141,18 @@ final serverStatus = query(
   name: 'serverStatus',
 );
 // #endregion query_polling
+
+// #region query_polling_until
+final exportJob = query(
+  (ref) => ref.watch(exportApi).status(cancel: ref.cancelSignal),
+  // Every 4 seconds until the job ends; null stops the polling.
+  refetchIntervalFor: (status) => switch (status) {
+    'done' || 'failed' => null,
+    _ => const Duration(seconds: 4),
+  },
+  name: 'exportJob',
+);
+// #endregion query_polling_until
 
 // #region query_online
 /// Feed `online` from any connectivity source, for example the
