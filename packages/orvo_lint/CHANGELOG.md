@@ -1,3 +1,7 @@
+## Unreleased
+
+- **Fix:** `orvo_watch_field_in_load` no longer reports a method call on a field whose own type has no `==`, such as `ref.watch(api).todos.list()` on a generated API client: selecting the field reruns the load just as often (orvo issue #84). Reading data (`ref.watch(me)?.id`) is still reported.
+
 ## 1.4.1
 
 - `orvo_side_effect_in_derived` also reports `ref.setData` (orvo 1.12) in a `derived` computation: like any write, it throws there (OV003).

@@ -904,6 +904,7 @@ final class QueryRequest {
     required this.cacheTime,
     required this.retry,
     required this.refetchInterval,
+    required this.refetchIntervalFor,
     required this.refetchOnVisible,
     required this.refetchOnReconnect,
     required this.keepAlive,
@@ -913,6 +914,9 @@ final class QueryRequest {
   final Duration? cacheTime;
   final RetryPolicy? retry;
   final Duration? refetchInterval;
+
+  /// See `query(refetchIntervalFor:)`; called with the query's data.
+  final Duration? Function(Object? value)? refetchIntervalFor;
   final bool? refetchOnVisible;
   final bool? refetchOnReconnect;
   final bool keepAlive;
@@ -923,6 +927,7 @@ final class QueryRequest {
     cacheTime: cacheTime ?? defaults.cacheTime,
     retry: retry,
     refetchInterval: refetchInterval,
+    refetchIntervalFor: refetchIntervalFor,
     refetchOnVisible: refetchOnVisible ?? defaults.refetchOnVisible,
     refetchOnReconnect: refetchOnReconnect ?? defaults.refetchOnReconnect,
     keepAlive: keepAlive,
@@ -937,6 +942,7 @@ final class QueryOptions {
     required this.cacheTime,
     required this.retry,
     required this.refetchInterval,
+    required this.refetchIntervalFor,
     required this.refetchOnVisible,
     required this.refetchOnReconnect,
     this.keepAlive = false,
@@ -949,6 +955,9 @@ final class QueryOptions {
   /// [RetryPolicy.exponential].
   final RetryPolicy? retry;
   final Duration? refetchInterval;
+
+  /// See `query(refetchIntervalFor:)`; called with the query's data.
+  final Duration? Function(Object? value)? refetchIntervalFor;
   final bool refetchOnVisible;
   final bool refetchOnReconnect;
 
@@ -983,6 +992,11 @@ final StateDef<bool> online = state((ref) => true, name: 'online');
 ///   ([refetchOnReconnect]). Unwatched queries never load on a trigger.
 /// - [refetchInterval] polls while the query is watched and the app is
 ///   visible.
+/// - [refetchIntervalFor] chooses the interval from the data, and null stops
+///   the polling, for example when a job is done (ADR-0051). It is asked
+///   again each time the data changes; after a failed load, the data that
+///   was kept decides. While there is no data, [refetchInterval] applies.
+///   The other triggers still reload the query.
 /// - A failed load is retried with [retry]; while retrying the value is
 ///   `AsyncLoading` with `lastError` and `retryCount`. Without [retry], the
 ///   container's policy applies (`OrvoContainer(retry:)`, for example
@@ -1012,6 +1026,7 @@ AsyncDerivedDef<T> query<T>(
   Duration? cacheTime,
   RetryPolicy? retry,
   Duration? refetchInterval,
+  Duration? Function(T value)? refetchIntervalFor,
   bool? refetchOnVisible,
   bool? refetchOnReconnect,
   bool keepAlive = false,
@@ -1026,6 +1041,9 @@ AsyncDerivedDef<T> query<T>(
     cacheTime: cacheTime,
     retry: retry,
     refetchInterval: refetchInterval,
+    refetchIntervalFor: refetchIntervalFor == null
+        ? null
+        : (value) => refetchIntervalFor(value as T),
     refetchOnVisible: refetchOnVisible,
     refetchOnReconnect: refetchOnReconnect,
     keepAlive: keepAlive,

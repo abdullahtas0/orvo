@@ -175,6 +175,207 @@ void main() {
         );
       });
     });
+
+    group('refetchIntervalFor (INV-72)', () {
+      const every4s = Duration(seconds: 4);
+      Duration? untilDone(String value) => value == 'done' ? null : every4s;
+
+      test('stops when the value says so', () {
+        fake((async, c) {
+          var loads = 0;
+          final job = query<String>(
+            (ref) async => ++loads < 3 ? 'running' : 'done',
+            refetchIntervalFor: untilDone,
+          );
+          c.listen(job, (_, _) {});
+          async.elapse(const Duration(seconds: 9)); // loads at 0, 4, 8
+          expect(loads, 3);
+          expect(c.read(job).valueOrNull, 'done');
+          async.elapse(const Duration(hours: 1));
+          expect(loads, 3, reason: 'the result is final');
+        });
+      });
+
+      test('the interval follows the value', () {
+        fake((async, c) {
+          var loads = 0;
+          final job = query<int>(
+            (ref) async => ++loads,
+            refetchIntervalFor: (n) => Duration(seconds: n * 10),
+          );
+          c.listen(job, (_, _) {});
+          async.elapse(const Duration(seconds: 9));
+          expect(loads, 1);
+          async.elapse(const Duration(seconds: 2)); // 10
+          expect(loads, 2);
+          async.elapse(const Duration(seconds: 18)); // 29
+          expect(loads, 2);
+          async.elapse(const Duration(seconds: 2)); // 30
+          expect(loads, 3);
+        });
+      });
+
+      test('a refresh that brings a running value polls again', () {
+        fake((async, c) {
+          var loads = 0;
+          var status = 'done';
+          final job = query<String>((ref) async {
+            loads++;
+            return status;
+          }, refetchIntervalFor: untilDone);
+          c.listen(job, (_, _) {});
+          async.elapse(const Duration(minutes: 1));
+          expect(loads, 1);
+          status = 'running';
+          unawaited(c.refresh(job));
+          async.elapse(const Duration(seconds: 5));
+          expect(loads, 3);
+        });
+      });
+
+      test('setData stops and starts it', () {
+        fake((async, c) {
+          var loads = 0;
+          final job = query<String>((ref) async {
+            loads++;
+            return 'running';
+          }, refetchIntervalFor: untilDone);
+          c.listen(job, (_, _) {});
+          async.flushMicrotasks();
+          c.setData(job, (_) => 'done');
+          async.elapse(const Duration(minutes: 1));
+          expect(loads, 1);
+          c.setData(job, (_) => 'running');
+          async.elapse(const Duration(seconds: 5));
+          expect(loads, 2);
+        });
+      });
+
+      test('a confirmed change kept without a reload stops it', () {
+        fake((async, c) {
+          var loads = 0;
+          final job = query<String>((ref) async {
+            loads++;
+            return 'running';
+          }, refetchIntervalFor: untilDone);
+          c.listen(job, (_, _) {});
+          async.flushMicrotasks();
+          unawaited(
+            c.optimistic(job, (_) => 'done', () async {}, reload: false),
+          );
+          async.elapse(const Duration(minutes: 1));
+          expect(c.read(job).valueOrNull, 'done');
+          expect(loads, 1);
+        });
+      });
+
+      test('an unconfirmed optimistic change does not stop it', () {
+        fake((async, c) {
+          var loads = 0;
+          final job = query<String>((ref) async {
+            loads++;
+            return 'running';
+          }, refetchIntervalFor: untilDone);
+          c.listen(job, (_, _) {});
+          async.flushMicrotasks();
+          final request = Completer<void>();
+          unawaited(c.optimistic(job, (_) => 'done', () => request.future));
+          async.elapse(const Duration(seconds: 9));
+          expect(loads, 3);
+          request.complete();
+        });
+      });
+
+      test('after a failure the data it kept decides', () {
+        fake((async, c) {
+          var loads = 0;
+          var fail = false;
+          var status = 'running';
+          final job = query<String>(
+            (ref) async {
+              loads++;
+              if (fail) throw const FormatException('down');
+              return status;
+            },
+            retry: RetryPolicy.none,
+            refetchIntervalFor: untilDone,
+          );
+          c.listen(job, (_, _) {});
+          async.flushMicrotasks();
+          fail = true;
+          async.elapse(const Duration(seconds: 9)); // fails at 4 and 8
+          expect(c.read(job), isA<AsyncError<String>>());
+          expect(loads, 3);
+          fail = false;
+          status = 'done';
+          async.elapse(const Duration(minutes: 1));
+          expect(loads, 4);
+          fail = true;
+          unawaited(c.refresh(job).then((_) {}, onError: (Object _) {}));
+          async.elapse(const Duration(minutes: 1));
+          expect(c.read(job), isA<AsyncError<String>>());
+          expect(loads, 5, reason: 'the kept data is final');
+        });
+      });
+
+      test('without data, refetchInterval applies', () {
+        for (final (interval, expected) in [(null, 1), (every4s, 3)]) {
+          fake((async, c) {
+            var loads = 0;
+            final job = query<String>(
+              (ref) async {
+                if (++loads < 3) throw const FormatException('down');
+                return 'done';
+              },
+              retry: RetryPolicy.none,
+              refetchInterval: interval,
+              refetchIntervalFor: untilDone,
+            );
+            c.listen(job, (_, _) {});
+            async.elapse(const Duration(minutes: 1));
+            expect(loads, expected);
+          });
+        }
+      });
+
+      test('does not start again when the app comes back', () {
+        fake((async, c) {
+          var loads = 0;
+          final job = query<String>(
+            (ref) async {
+              loads++;
+              return 'done';
+            },
+            staleTime: const Duration(hours: 1),
+            refetchIntervalFor: untilDone,
+          );
+          c.listen(job, (_, _) {});
+          async.elapse(const Duration(seconds: 1));
+          c.lifecycle.handle(RawLifecycleState.hidden);
+          c.lifecycle.handle(RawLifecycleState.resumed);
+          async.elapse(const Duration(minutes: 1));
+          expect(loads, 1);
+        });
+      });
+
+      test('an error it throws is reported, and polling stops', () {
+        final errors = <Object>[];
+        runZonedGuarded(() {
+          fake((async, c) {
+            var loads = 0;
+            final job = query<int>(
+              (ref) async => ++loads,
+              refetchIntervalFor: (_) => throw const FormatException('bad'),
+            );
+            c.listen(job, (_, _) {});
+            async.elapse(const Duration(minutes: 1));
+            expect(c.read(job).valueOrNull, 1);
+            expect(loads, 1);
+          });
+        }, (error, _) => errors.add(error));
+        expect(errors, [isA<FormatException>()]);
+      });
+    });
   });
 
   group('retry', () {

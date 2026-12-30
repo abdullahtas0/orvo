@@ -3,6 +3,7 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
@@ -574,6 +575,11 @@ class _SideEffectVisitor extends SimpleAstVisitor<void> {
 /// value only to read one field of it, when the value's type has no `==`:
 /// every new value, even with the same field, is a change, so the load runs
 /// again and sends its request again (orvo issue #48).
+///
+/// A field that is only a service to call a method on, such as
+/// `ref.watch(api).todos.list()`, is left out when its type has no `==`
+/// either: a new `api` has a new `todos`, so selecting it reruns the load
+/// just as often (issue #84).
 class WatchFieldInLoad extends AnalysisRule {
   static const code = LintCode(
     'orvo_watch_field_in_load',
@@ -623,6 +629,25 @@ class WatchFieldInLoad extends AnalysisRule {
     final owner = equals?.enclosingElement;
     return owner is ClassElement && owner.isDartCoreObject;
   }
+
+  /// Whether [node] is only a step to the target of a method call, and it
+  /// and every field after it have a type without `==`.
+  static bool isCalledService(Expression node) {
+    var current = node;
+    while (true) {
+      final parent = current.parent;
+      if (parent is ParenthesizedExpression ||
+          parent is PostfixExpression &&
+              parent.operator.type == TokenType.BANG) {
+        current = parent! as Expression;
+        continue;
+      }
+      if (!identityOnly(current.staticType)) return false;
+      if (parent is MethodInvocation) return parent.target == current;
+      if (parent is! PropertyAccess) return false;
+      current = parent;
+    }
+  }
 }
 
 class _WatchFieldVisitor extends SimpleAstVisitor<void> {
@@ -637,6 +662,7 @@ class _WatchFieldVisitor extends SimpleAstVisitor<void> {
     if (node.propertyName.element is! GetterElement) return;
     final type = watch.staticType;
     if (!WatchFieldInLoad.identityOnly(type)) return;
+    if (WatchFieldInLoad.isCalledService(node)) return;
     if (!WatchFieldInLoad.loads.contains(nearestOrvoDefinition(node))) return;
     rule.reportAtNode(
       node,

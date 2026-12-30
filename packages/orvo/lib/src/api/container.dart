@@ -2377,9 +2377,10 @@ final class _AsyncRunner<T> {
 
   void schedulePoll() {
     stopPolling();
-    final interval = options?.refetchInterval;
-    if (interval == null || _disposed || !activelyWatched) return;
+    if (_disposed || !activelyWatched) return;
     if (!container.lifecycle.state.peek().visible) return;
+    final interval = _pollInterval();
+    if (interval == null) return;
     _pollTimer = Timer(interval, () {
       _pollTimer = null;
       // Only paused watchers now: the poll starts again when one is shown.
@@ -2387,6 +2388,37 @@ final class _AsyncRunner<T> {
         refresh();
       }
     });
+  }
+
+  /// The wait before the next poll, or null for none: what
+  /// `refetchIntervalFor` says about the confirmed data, or
+  /// `refetchInterval` without that function or without data (ADR-0051).
+  Duration? _pollInterval() {
+    final options = this.options;
+    if (options == null) return null;
+    final intervalFor = options.refetchIntervalFor;
+    final data = _serverData;
+    if (intervalFor == null || data == null) return options.refetchInterval;
+    try {
+      // Settled layers are confirmed (setData, or a request that
+      // succeeded). A change still waiting for its request is not: it may
+      // be undone, so it must not stop the polling.
+      Object? value = data.value;
+      for (final layer in _layers) {
+        if (layer.settledAt != null) value = layer.update(value);
+      }
+      return intervalFor(value);
+    } on Object catch (error, stackTrace) {
+      Zone.current.handleUncaughtError(error, stackTrace);
+      return null;
+    }
+  }
+
+  /// The confirmed data changed without a load: ask `refetchIntervalFor`
+  /// again. A load in flight does that when it lands.
+  void _repollAfterChange() {
+    if (options?.refetchIntervalFor == null) return;
+    if (_server is! AsyncLoading<T>) schedulePoll();
   }
 
   /// Nothing watches it any more. A load in progress, or a retry waiting,
@@ -2552,6 +2584,10 @@ final class _AsyncRunner<T> {
       _endRun();
       _lateDeps = Set.identity();
       _releaseRetained();
+      // A widget's build cannot start the load, so it would show this value
+      // until the next frame: drop the old inputs' data now (INV-70). Idle,
+      // not loading: no work is in progress until a read or watch.
+      if (!def.keepPrevious) _show(AsyncIdle<T>());
       return;
     }
     // What it watched changed while nothing watched it (ADR-0046): a
@@ -2868,6 +2904,7 @@ final class _AsyncRunner<T> {
       } else {
         layer.settledAt = _generation;
       }
+      _repollAfterChange();
       return;
     }
     layer.settledAt = _generation;
@@ -2932,6 +2969,7 @@ final class _AsyncRunner<T> {
     }
     if (_layers.isEmpty && _canWriteData) {
       _writeData(update);
+      _repollAfterChange();
       return true;
     }
     final now = container.clock();
@@ -2958,6 +2996,7 @@ final class _AsyncRunner<T> {
         return false;
     }
     addLayer(update).settledAt = _generation;
+    _repollAfterChange();
     return true;
   }
 

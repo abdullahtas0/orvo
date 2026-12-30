@@ -26,7 +26,7 @@ Data is **fresh** for `staleTime` after it loaded (the container's clock, so tes
 | it is read after `invalidate` while nothing watched it | always | |
 | the app becomes visible | `refetchOnVisible` | on |
 | the device comes back online | `refetchOnReconnect` | on |
-| a timer, while the app is visible | `refetchInterval` | off |
+| a timer, while the app is visible | `refetchInterval`, `refetchIntervalFor` | off |
 
 Fresh data never goes to the network on any trigger ([INV-36](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)). A query that nothing watches never goes to the network on any trigger, or when something it watches changes, until it is read or watched again ([INV-67](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)), and polling stops while the app is hidden ([INV-37](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
@@ -81,6 +81,28 @@ final serverStatus = query(
 ```
 
 `RetryPolicy((retryCount, error) => ...)` decides per error: return the wait before the next attempt, or null to stop. `RetryPolicy.none` turns retries off.
+
+## Polling until a result is final
+
+A payment, an identity check or an export job is polled only until it ends. `refetchIntervalFor` chooses the interval from the data, and null stops the polling ([ADR-0051](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0051-degere-bagli-polling.md)):
+
+```dart
+final exportJob = query(
+  (ref) => ref.watch(exportApi).status(cancel: ref.cancelSignal),
+  // While there is no data yet, for example when the first load failed.
+  refetchInterval: const Duration(seconds: 4),
+  // Every 4 seconds until the job ends; null stops the polling.
+  refetchIntervalFor: (status) => switch (status) {
+    'done' || 'failed' => null,
+    _ => const Duration(seconds: 4),
+  },
+  name: 'exportJob',
+);
+```
+
+- It is asked again each time the data changes, also by `setData`. An `optimistic` change whose request is still running does not count: it may be undone ([INV-72](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
+- After a failed load, the data that was kept decides. While there is no data, `refetchInterval` applies; give both to keep polling when the first load fails.
+- It stops only the timer. The other triggers and `invalidate` still reload the query.
 
 ## After a write: `invalidate`
 
