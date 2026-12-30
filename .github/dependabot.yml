@@ -14,14 +14,10 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: pub
-    directories:
-      - /
-      - /packages/orvo
-      - /packages/orvo/example
-      - /packages/orvo_benchmarks
-      - /packages/orvo_flutter_benchmarks
-      - /packages/orvo_devtools_extension
-      - /apps/orvo_news
+    # The workspace root only: pub updates every package of the workspace from
+    # there, and refuses to run in a member directory ("Only apply
+    # dependency_services to the root of the workspace").
+    directory: /
     schedule:
       interval: weekly
       day: monday

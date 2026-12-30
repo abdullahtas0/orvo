@@ -268,7 +268,7 @@ jobs:
         app: [packages/orvo/example, apps/orvo_news]
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e-full')
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -276,22 +276,10 @@ jobs:
           channel: ${{ env.FLUTTER_CHANNEL }}
           cache: true
       - run: flutter pub get
-      - name: Boot an iPhone simulator
-        run: |
-          UDID=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          for runtime, items in sorted(devices.items(), reverse=True):
-              if "iOS" in runtime:
-                  for d in items:
-                      if d["name"].startswith("iPhone"):
-                          print(d["udid"]); sys.exit(0)
-          sys.exit("no iPhone simulator found")')
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
+      # Waits for the simulator to boot, and stops and retries a run in which
+      # it hangs (see the script).
       - name: Run integration tests
-        working-directory: ${{ matrix.app }}
-        run: flutter test integration_test/app_test.dart -d "$UDID"
+        run: python3 .github/scripts/ios_e2e.py "${{ matrix.app }}"
 
   macos:
     name: e2e (macOS desktop, ${{ matrix.app }})
