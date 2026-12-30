@@ -12,12 +12,12 @@ dependencies:
     path: ../orvo
   preact_signals: ^7.0.0
   riverpod: ^3.5.0
-  bloc: ^9.2.2
-  mobx: ^2.7.0
+  bloc: ^9.2.3
+  mobx: ^2.8.1
   stream_transform: ^2.1.2
-  alien_signals: 2.5.0
-  hydrated_bloc: 11.0.1
-  bloc_concurrency: ^0.3.1
+  alien_signals: 2.5.2
+  hydrated_bloc: 11.0.2
+  bloc_concurrency: ^0.3.2
 
 dev_dependencies:
   lints: ^6.1.0
