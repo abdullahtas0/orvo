@@ -12,11 +12,11 @@ environment:
 resolution: workspace
 
 dependencies:
-  devtools_app_shared: ^0.5.1
-  devtools_extensions: ^0.5.1
+  devtools_app_shared: ^0.6.0
+  devtools_extensions: ^0.6.0
   flutter:
     sdk: flutter
-  material_ui: ^1.1.0
+  material_ui: ^1.14.0
   orvo:
     path: ../orvo
   vm_service: ^15.4.0
