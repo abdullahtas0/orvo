@@ -1,4 +1,4 @@
-## Unreleased
+## 1.13.0
 
 - `query(refetchIntervalFor: (value) => ...)` chooses the polling interval from the data; null stops the polling, for a job or payment whose result is final. Issue #86 ([ADR-0051](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0051-degere-bagli-polling.md)).
 - **Fix:** with `keepPrevious: false`, a widget that mounts, or is shown again, after the input changed while nothing on screen watched the value no longer builds once with the old input's data. The value is `AsyncIdle` until its load starts. Issue #85 ([ADR-0049](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0049-keepprevious.md)).
