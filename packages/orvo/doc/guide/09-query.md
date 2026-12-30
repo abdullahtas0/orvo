@@ -89,6 +89,8 @@ A payment, an identity check or an export job is polled only until it ends. `ref
 ```dart
 final exportJob = query(
   (ref) => ref.watch(exportApi).status(cancel: ref.cancelSignal),
+  // While there is no data yet, for example when the first load failed.
+  refetchInterval: const Duration(seconds: 4),
   // Every 4 seconds until the job ends; null stops the polling.
   refetchIntervalFor: (status) => switch (status) {
     'done' || 'failed' => null,
