@@ -8,7 +8,7 @@ import 'package:orvo/query.dart';
 import 'package:orvo_example/snippets/query.dart';
 
 class ManualApi extends TodoApi {
-  var answer = Completer<Todo>();
+  Completer<Todo> answer = Completer();
   @override
   Future<Todo> todo(int id, {required CancelSignal cancel}) => answer.future;
 }
