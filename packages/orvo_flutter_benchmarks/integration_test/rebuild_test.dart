@@ -3,7 +3,7 @@
 //   flutter drive --profile -d macos \
 //     --driver=test_driver/perf_driver.dart \
 //     --target=integration_test/rebuild_test.dart
-import 'dart:ui' show FrameTiming;
+import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,13 +29,20 @@ final List<Lib> _libs = balancedOrder([
 /// Waits until the engine has reported the frames drawn so far: it sends
 /// them in batches, at most 100 ms apart in profile mode, after their raster.
 /// With [builds], waits for all [frames] of them, for at most 5 seconds.
-Future<void> _reportedFrames([List<int>? builds]) async {
+Future<void> _reportedFrames([List<FrameTiming>? builds]) async {
   await Future<void>.delayed(const Duration(milliseconds: 500));
   if (builds == null) return;
   for (var i = 0; i < 45 && builds.length < frames; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 }
+
+/// When the build of a frame started, in microseconds since the epoch: the
+/// phone's clock speed is recorded with the same clock (tool/phone.py).
+int _startOf(FrameTiming t) =>
+    t.timestampInMicroseconds(FramePhase.rasterFinishWallTime) -
+    t.timestampInMicroseconds(FramePhase.rasterFinish) +
+    t.timestampInMicroseconds(FramePhase.buildStart);
 
 /// How often a measurement is repeated when the engine did not report every
 /// frame. A phone can drop one (Huawei P40 Pro: 118 of 120 reported).
@@ -71,7 +78,7 @@ void main() {
     for (final lib in _libs) {
       testWidgets('${workload.name} of $cellCount cells per frame: '
           '${lib.name}', (tester) async {
-        final builds = <int>[];
+        final builds = <FrameTiming>[];
         final writes = <int>[];
         var repeats = -1;
         do {
@@ -84,7 +91,12 @@ void main() {
         expect(builds, hasLength(frames));
         binding.reportData!['repeats_${workload.name}_${lib.name}'] = repeats;
         binding.reportData!['writes_${workload.name}_${lib.name}'] = writes;
-        binding.reportData!['builds_${workload.name}_${lib.name}'] = builds;
+        binding.reportData!['builds_${workload.name}_${lib.name}'] = [
+          for (final t in builds) t.buildDuration.inMicroseconds,
+        ];
+        binding.reportData!['starts_${workload.name}_${lib.name}'] = [
+          for (final t in builds) _startOf(t),
+        ];
         final last = (100 + frames - 1).toString();
         switch (workload) {
           case Workload.all:
@@ -118,7 +130,7 @@ Future<void> _measure(
   Workload workload,
   Lib lib,
   List<int> writes,
-  List<int> builds,
+  List<FrameTiming> builds,
 ) async {
   late Update update;
   await tester.pumpWidget(buildBenchApp(lib, workload, (u) => update = u));
@@ -133,8 +145,7 @@ Future<void> _measure(
   // the semantics (RendererBinding.drawFrame), and it had only 89 to 102 of
   // bloc's 120 frames.
   await _reportedFrames();
-  void onTimings(List<FrameTiming> timings) =>
-      builds.addAll([for (final t in timings) t.buildDuration.inMicroseconds]);
+  final onTimings = builds.addAll;
   binding.addTimingsCallback(onTimings);
   // The writes run before each frame, outside the traced frame build, so they
   // are timed separately: the update call and the microtasks it queued (bloc

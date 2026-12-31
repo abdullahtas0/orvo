@@ -40,7 +40,9 @@ jobs:
         with:
           fetch-depth: 2
       - name: Tests of the CI scripts
-        run: python3 -m unittest discover -s .github/scripts -p '*_test.py'
+        run: |
+          python3 -m unittest discover -s .github/scripts -p '*_test.py'
+          python3 -m unittest discover -s packages/orvo_flutter_benchmarks/tool -p '*_test.py'
       - id: areas
         env:
           GH_TOKEN: ${{ github.token }}

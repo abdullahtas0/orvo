@@ -1,0 +1,75 @@
+import json
+import pathlib
+import stat
+import sys
+import tempfile
+import time
+import types
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import phone  # noqa: E402
+
+
+class ClockTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.run_dir = pathlib.Path(folder.name) / 'run-01'
+        self.run_dir.mkdir()
+
+    def write(self, name, value):
+        (self.run_dir / name).write_text(
+            value if isinstance(value, str) else json.dumps(value))
+
+    def test_speeds_are_matched_to_the_frames_drawn_then(self):
+        # 40 frames, 10 ms apart, from second 100; the clock goes up at 100.2.
+        self.write('starts_all_orvo.json',
+                   [100_000_000 + i * 10_000 for i in range(40)])
+        self.write('builds_all_orvo.json', [12_000] * 20 + [8_000] * 20)
+        self.write('clock.txt', '99.9 500000 9000000\n100.05 500000 1000000\n'
+                                '100.15 500000 1400000\n100.25 500000 2800000\n'
+                                '100.3 5000')
+        self.assertEqual(phone.clock_blocks(self.run_dir),
+                         {'all_orvo': [(12.0, 1200), (8.0, 2800)]})
+        self.assertIn('12.0 @ 1200, 8.0 @ 2800',
+                      phone.clock_report([self.run_dir]))
+
+    def test_a_block_without_a_sample_says_so(self):
+        self.write('starts_all_orvo.json', [1_000_000] * 20)
+        self.write('builds_all_orvo.json', [1_000] * 20)
+        self.write('clock.txt', '50.0 1000000\n51.0 1000000\n')
+        self.assertIn('1.0 @ ?', phone.clock_report([self.run_dir]))
+
+    def test_no_speeds_is_an_error(self):
+        for text in ('', 'sh: permission denied\n', '1.0\n1.1\n'):
+            with self.assertRaises((SystemExit, ValueError)):
+                phone.clock_samples(text)
+
+    def adb(self, script):
+        file = self.run_dir / 'adb'
+        file.write_text('#!/bin/sh\n' + script)
+        file.chmod(file.stat().st_mode | stat.S_IXUSR)
+        return types.SimpleNamespace(adb=str(file), serial='x')
+
+    def test_recording_stops_with_the_measurement(self):
+        clock = self.run_dir / 'clock.txt'
+        with phone.recorded_clock(
+                self.adb('while :; do echo 1.0 1000; sleep 0.02; done'), clock):
+            deadline = time.monotonic() + 10
+            while not clock.stat().st_size and time.monotonic() < deadline:
+                time.sleep(0.02)
+        size = clock.stat().st_size
+        self.assertGreater(size, 0)
+        time.sleep(0.1)
+        self.assertEqual(clock.stat().st_size, size)
+
+    def test_recording_that_ends_early_is_an_error(self):
+        with self.assertRaises(SystemExit):
+            with phone.recorded_clock(self.adb('exit 1'),
+                                      self.run_dir / 'clock.txt'):
+                time.sleep(2)
+
+
+if __name__ == '__main__':
+    unittest.main()

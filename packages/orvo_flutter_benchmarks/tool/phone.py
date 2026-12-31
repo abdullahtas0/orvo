@@ -13,14 +13,20 @@ phone-benchmark.yml. Without it they are built here.
 Before the measurement: unlock the phone, turn off battery saving, close other
 apps, and let it cool down. The screen stays on by itself. A run starts only
 when the battery is below --max-temperature.
+
+--clock also records the clock speed of every CPU to OUT_DIR/runs/run-*/clock.txt
+and prints it next to the build times (issue #114). Recording is a load of its
+own, so use it to explain a measurement, not to publish one.
 """
 import argparse
+import contextlib
 import datetime
 import json
 import os
 import pathlib
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -29,6 +35,15 @@ PACKAGE = pathlib.Path(__file__).resolve().parents[1]
 ROOT = PACKAGE.parents[1]
 sys.path.insert(0, str(ROOT / '.github' / 'scripts'))
 import benchmark_report as report  # noqa: E402
+
+# One line per sample: the time in seconds, then the speed of each CPU in kHz.
+# `read` and EPOCHREALTIME are built into Android's shell (mksh): no process
+# is started for a sample except, on some versions, `sleep`.
+CLOCK_LOOP = (
+    'while :; do line=$EPOCHREALTIME; '
+    'for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do '
+    'read khz < $f; line="$line $khz"; done; echo $line; sleep 0.05; done')
+BLOCK = 20
 
 APP = 'dev.orvo.orvo_flutter_benchmarks'
 LIBS = ','.join(report.LIBRARIES)
@@ -74,6 +89,66 @@ class Phone:
         return self.temperature()
 
 
+@contextlib.contextmanager
+def recorded_clock(phone, file):
+    """Writes the clock speeds to [file] for as long as the block runs."""
+    with open(file, 'w') as out:
+        loop = subprocess.Popen(
+            [phone.adb, '-s', phone.serial, 'shell', CLOCK_LOOP], stdout=out)
+        try:
+            yield
+        finally:
+            ended = loop.poll() is not None
+            loop.terminate()
+            loop.wait()
+    if ended:
+        sys.exit(f'Recording the clock ended early: see {file}')
+
+
+def clock_samples(text):
+    """[(seconds, [MHz of each CPU])] of a clock.txt; its last line may be
+    cut off."""
+    rows = [line.split() for line in text.splitlines()[:-1]]
+    if not rows or len(rows[0]) < 2:
+        sys.exit('clock.txt has no clock speeds')
+    return [(float(row[0]), [int(khz) // 1000 for khz in row[1:]])
+            for row in rows]
+
+
+def clock_blocks(run):
+    """For every measurement of [run], in its blocks of 20 frames: the mean
+    build time in ms and the mean speed in MHz of the CPU that was fastest at
+    each sample. None: no sample fell in the block."""
+    samples = clock_samples((run / 'clock.txt').read_text())
+    blocks = {}
+    for file in sorted(run.glob('starts_*.json')):
+        name = file.stem.removeprefix('starts_')
+        starts = [us / 1e6 for us in json.loads(file.read_text())]
+        builds = [us / 1e3 for us in
+                  json.loads((run / f'builds_{name}.json').read_text())]
+        rows = blocks[name] = []
+        for i in range(0, len(starts), BLOCK):
+            first = starts[i]
+            last = starts[min(i + BLOCK, len(starts)) - 1]
+            speeds = [max(mhz) for at, mhz in samples if first <= at <= last]
+            rows.append((statistics.fmean(builds[i:i + BLOCK]),
+                         statistics.fmean(speeds) if speeds else None))
+    return blocks
+
+
+def clock_report(runs):
+    lines = ['Build time in ms @ MHz of the fastest CPU, per 20 frames', '']
+    for run in runs:
+        for name, rows in clock_blocks(run).items():
+            lines.append(f'{run.name} {name}: ' + ', '.join(
+                f'{ms:.1f} @ ' + ('?' if mhz is None else f'{mhz:.0f}')
+                for ms, mhz in rows))
+        pairs = [row for rows in clock_blocks(run).values() for row in rows
+                 if row[1] is not None]
+        lines.append(f'{run.name}: {len(pairs)} blocks with a clock speed')
+    return '\n'.join(lines)
+
+
 def build(run, apks):
     subprocess.run(
         ['flutter', 'build', 'apk', '--profile',
@@ -114,14 +189,24 @@ def restore(phone, stay_on):
         print(f'WARNING: {APP} may still be on the phone', file=sys.stderr)
 
 
-def measure(phone, apk, target):
+def measure(phone, apk, target, clock=False):
     results = PACKAGE / 'build'
     results.mkdir(exist_ok=True)
     patterns = ['*.timeline_summary.json', 'writes_*.json', 'builds_*.json',
-                'repeats_*.json']
+                'repeats_*.json', 'starts_*.json']
     for pattern in patterns:
         for old in results.glob(pattern):
             old.unlink()
+    target.mkdir(parents=True)
+    with (recorded_clock(phone, target / 'clock.txt') if clock
+          else contextlib.nullcontext()):
+        drive(phone, apk)
+    for pattern in patterns:
+        for file in results.glob(pattern):
+            shutil.copy(file, target)
+
+
+def drive(phone, apk):
     subprocess.run(
         ['flutter', 'drive', '--profile', '-d', phone.serial, '--no-pub',
          f'--use-application-binary={apk}',
@@ -130,10 +215,6 @@ def measure(phone, apk, target):
          '--no-dds',
          '--driver=test_driver/perf_driver.dart', f'--target={TARGET}'],
         cwd=PACKAGE, check=True)
-    target.mkdir(parents=True)
-    for pattern in patterns:
-        for file in results.glob(pattern):
-            shutil.copy(file, target)
 
 
 def main():
@@ -145,6 +226,8 @@ def main():
     args.add_argument('--apks', type=pathlib.Path)
     args.add_argument('--build-only', action='store_true',
                       help='build the APKs into OUT_DIR and stop')
+    args.add_argument('--clock', action='store_true',
+                      help='also record the clock speed of the CPUs')
     args.add_argument('--max-temperature', type=float, default=35)
     args = args.parse_args()
     out = args.out.resolve()
@@ -180,11 +263,15 @@ def main():
         for run in runs:
             temperatures.append(phone.cool_down(args.max_temperature))
             print(f'run {run} of {args.runs}, {temperatures[-1]} °C', flush=True)
-            measure(phone, apks / f'run-{run:02}.apk', out / 'runs' / f'run-{run:02}')
+            measure(phone, apks / f'run-{run:02}.apk',
+                    out / 'runs' / f'run-{run:02}', args.clock)
     finally:
         restore(phone, stay_on)
 
     measured = sorted((out / 'runs').glob('run-*'))
+    if args.clock:
+        (out / 'clock.md').write_text(clock_report(measured) + '\n')
+        print(clock_report(measured))
     data = {
         'date': datetime.date.today().isoformat(),
         'commit': (apks / 'commit.txt').read_text().strip(),
