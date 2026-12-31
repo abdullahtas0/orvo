@@ -29,7 +29,7 @@ concurrency:
 jobs:
   measure:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75 # 10 runs took 29 minutes; machines differ by 1.5×
     env:
       RUNS: ${{ github.event_name == 'pull_request' && 2 || 10 }} # 10 balance the order
     steps:

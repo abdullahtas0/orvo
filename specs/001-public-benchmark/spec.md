@@ -55,7 +55,7 @@ Sayfa her hafta ve her `orvo` sürümünde elle iş yapılmadan yenilenir. Eski 
 ## Başarı ölçütleri
 - **SC-001**: README'den bir tıkla son sonuca ulaşılır.
 - **SC-002**: Fork'ta tek ayar değişmeden çalışır.
-- **SC-003**: Tam ölçüm 30 dakikanın altında biter.
+- **SC-003**: Tam ölçüm bir saatin altında biter (ilk ölçüm 29 dakika; işçi makinelerinin hızı değişiyor).
 
 ## Varsayımlar ve kapsam dışı
 - Makine GitHub'ın Linux işçisi. Telefon ölçümü yok; milisaniyeler telefonu temsil etmez.
