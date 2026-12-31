@@ -919,13 +919,13 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
     if (variable == null || !isActionDef(variable.type)) return;
     final handlers = ActionWithoutPolicy.eventHandlers(node);
     if (handlers.isEmpty) return;
-    if (_Guards(variable, action, node).isChecked) return;
+    if (_Guards(variable, node, node).isChecked) return;
     bool isSafe(HandlerUse use) =>
         _disabledWhileRunning(use.handler, variable) ||
         // The caller's check is old if the function waits before the start.
         use.call != null &&
-            !_Guards.startsLater(node) &&
-            _Guards(variable, action, use.call!).isChecked;
+            !_Guards.startsLater(node, variable) &&
+            _Guards(variable, node, use.call!).isChecked;
     if (handlers.every(isSafe)) return;
     final definition = ActionWithoutPolicy.definition(variable);
     if (definition == null || ActionWithoutPolicy.hasPolicy(definition)) return;
@@ -955,11 +955,29 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
 /// looked at the action's state just before: `if (ref.read(pay).isLoading)
 /// return;`.
 class _Guards {
-  _Guards(this.action, this.written, this.start);
+  _Guards(this.action, this._run, this.start);
   final PropertyInducingElement action;
 
-  /// The action as the start names it: `left.pay` is not `right.pay`.
-  final Expression written;
+  /// The `ref.run(pay, ...)` itself.
+  final MethodInvocation _run;
+
+  /// The action as it is named there: `left.pay` is not `right.pay`.
+  late final Expression _written =
+      _run.argumentList.arguments.first as Expression;
+
+  /// The ref that starts it, as [start] names it: another one can belong to
+  /// another container, with a state of its own.
+  late final String? _ref =
+      switch (start) {
+        MethodInvocation(:final argumentList) when start != _run =>
+          argumentList.arguments
+              .whereType<Expression>()
+              .where((a) => isOrvoRef(a.staticType))
+              .firstOrNull
+              ?.toSource(),
+        _ => null,
+      } ??
+      _run.realTarget?.toSource();
 
   /// The call that starts the action, or that calls the function that does.
   final AstNode start;
@@ -974,14 +992,14 @@ class _Guards {
 
   /// Whether [start] does not run as soon as the method or function
   /// declaration around it is called: it waits first, or is in a closure.
-  static bool startsLater(AstNode start) {
+  static bool startsLater(AstNode start, PropertyInducingElement action) {
     final function = _functionOf(start);
     if (function == null) return true;
     if (function is FunctionExpression &&
         function.parent is! FunctionDeclaration) {
       return true;
     }
-    return _Awaits.between(function, function.offset, start);
+    return _Outdated.between(function, function.offset, start, action);
   }
 
   bool get isChecked {
@@ -1016,7 +1034,7 @@ class _Guards {
   /// Whether [condition] can only be [value] while the action does not run,
   /// and that still holds at [start].
   bool _excludes(Expression condition, {required bool value}) =>
-      !_Awaits.between(_function!, condition.offset, start) &&
+      !_Outdated.between(_function!, condition.offset, start, action) &&
       _idleWhen(condition, value: value);
 
   bool _idleWhen(Expression expression, {required bool value}) {
@@ -1068,19 +1086,22 @@ class _Guards {
       final assigned = _valueOf(e);
       return assigned != null && _isState(assigned);
     }
-    if (e is! MethodInvocation || !isOrvoRef(e.realTarget?.staticType)) {
+    if (e is! MethodInvocation ||
+        !isOrvoRef(e.realTarget?.staticType) ||
+        e.realTarget?.toSource() != _ref) {
       return false;
     }
     final read = e.argumentList.arguments.firstOrNull;
     if (read is! Expression ||
         ActionWithoutPolicy.variable(read) != action ||
-        !action.isStatic && _nameOf(read) != _nameOf(written)) {
+        !action.isStatic && _nameOf(read) != _nameOf(_written)) {
       return false;
     }
     // From the build around the function, or from the function itself.
     final isInside = _contains(_function!, e);
     final from = isInside ? e.offset : _function.offset;
-    if (_Awaits.between(_function, from, start) || _isRepeatedAfter(e)) {
+    if (_Outdated.between(_function, from, start, action) ||
+        _isRepeatedAfter(e)) {
       return false;
     }
     return switch (e.methodName.name) {
@@ -1126,24 +1147,70 @@ class _Guards {
   };
 }
 
-/// Finds an `await` that runs between an offset and a call.
-class _Awaits extends RecursiveAstVisitor<void> {
-  _Awaits._(this.function, this.from, this.call);
+/// Finds what makes a check out of date between an offset and a call: an
+/// `await`, or another start of the action.
+class _Outdated extends RecursiveAstVisitor<void> {
+  _Outdated._(this.function, this.from, this.call, this.action);
   final AstNode function;
   final int from;
   final AstNode call;
+  final PropertyInducingElement action;
   bool _found = false;
 
-  static bool between(AstNode function, int from, AstNode call) {
-    final awaits = _Awaits._(function, from, call);
-    function.accept(awaits);
-    return awaits._found;
+  static bool between(
+    AstNode function,
+    int from,
+    AstNode call,
+    PropertyInducingElement action,
+  ) {
+    final outdated = _Outdated._(function, from, call, action);
+    function.accept(outdated);
+    return outdated._found;
   }
 
   void _check(AstNode node) {
-    // One around the call waits for the call.
-    final around = node.offset <= call.offset && call.end <= node.end;
-    if (!around && node.offset >= from && node.end <= call.end) _found = true;
+    // One around the call comes after it.
+    final around = _Guards._contains(node, call);
+    if (!around && node.offset >= from && node.end <= call.end) {
+      if (!_isOnAnotherPath(node)) _found = true;
+    }
+  }
+
+  /// Whether the call does not run after [node]: they are in two branches of
+  /// one `if`, or the branch with [node] returns.
+  bool _isOnAnotherPath(AstNode node) {
+    for (
+      AstNode? n = node;
+      n != null && !_Guards._contains(n, call);
+      n = n.parent
+    ) {
+      final parent = n.parent;
+      if (parent is IfStatement && parent.expression != n) {
+        final other = n == parent.thenStatement
+            ? parent.elseStatement
+            : parent.thenStatement;
+        if (other != null && _Guards._contains(other, call)) return true;
+        if (n is Statement && _Guards._leaves(n)) return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final call = this.call;
+    final started = node.argumentList.arguments.firstOrNull;
+    if (ActionWithoutPolicy.starts.contains(node.methodName.name) &&
+            started is Expression &&
+            ActionWithoutPolicy.variable(started) == action ||
+        // The function that starts it, called before.
+        call is MethodInvocation &&
+            !ActionWithoutPolicy.starts.contains(node.methodName.name) &&
+            node.methodName.element != null &&
+            node.methodName.element == call.methodName.element) {
+      if (node != call) _check(node);
+    }
+    super.visitMethodInvocation(node);
   }
 
   @override
@@ -1154,8 +1221,10 @@ class _Awaits extends RecursiveAstVisitor<void> {
 
   @override
   void visitForStatement(ForStatement node) {
-    if (node.awaitKeyword != null && node.offset >= from) {
-      if (node.offset <= call.offset) _found = true;
+    if (node.awaitKeyword != null &&
+        node.offset >= from &&
+        node.offset <= call.offset) {
+      _found = true;
     }
     super.visitForStatement(node);
   }

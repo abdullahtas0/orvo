@@ -1398,6 +1398,66 @@ void build(Ref ref, bool valid) {
     '  });',
   );
 
+  Future<void> test_handler_checks_through_another_ref() {
+    final source = app(
+      _pay,
+      'final Ref other = ref;\n'
+      '  button(onPressed: () {\n'
+      '    if (other.read(pay).isLoading) return;\n'
+      '    ref.run(pay, 1);\n'
+      '  });',
+    );
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  Future<void> test_caller_gives_the_ref_it_checked() => silent(
+    _pay,
+    'void start(Ref r) => r.run(pay, 1);\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(ref);\n'
+    '  });',
+  );
+
+  Future<void> test_handler_starts_twice_after_one_check() {
+    final source = app(
+      _pay,
+      'button(onPressed: () {\n'
+      '    if (ref.read(pay).isLoading) return;\n'
+      '    ref.run(pay, 1);\n'
+      '    ref.run(pay, 2);\n'
+      '  });',
+    );
+    return assertDiagnostics(source, [lint(at(source, 'pay, 2'), 3)]);
+  }
+
+  Future<void> test_caller_calls_twice_after_one_check() => reports(
+    _pay,
+    'void start(Ref ref) => ref.run(pay, 1);\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(ref);\n'
+    '    start(ref);\n'
+    '  });',
+  );
+
+  Future<void> test_handler_checks_before_each_start() => handlerSilent(
+    'if (ref.read(pay).isLoading) return; ref.run(pay, 1); '
+    'if (ref.read(pay).isLoading) return; ref.run(pay, 2);',
+  );
+
+  Future<void> test_handler_starts_in_one_of_two_branches() => handlerSilent(
+    'if (ref.read(pay).isLoading) return; '
+    'if (valid) { ref.run(pay, 1); } else { ref.run(pay, 2); }',
+  );
+
+  Future<void> test_handler_starts_or_waits_in_a_branch_that_returns() =>
+      handlerSilent(
+        'if (ref.read(pay).isLoading) return; '
+        'if (valid) { await send(1); ref.read(pay); return; } '
+        'ref.run(pay, 2);',
+      );
+
   Future<void> test_caller_checks_before_it_calls() => silent(
     _pay,
     'void start(Ref ref) => ref.run(pay, 1);\n'
