@@ -2914,6 +2914,7 @@ description: >-
   - `Concurrency.restart`: cancel the old run, start the new one (search, save latest).
   - `Concurrency.queue`: run one after another (ordered writes).
   - `Concurrency.debounce(duration)`: run only after calls stop for `duration` (typing).
+- The policy applies to all calls together. For the same button on many items (like, buy, save a row) add `concurrencyKey: (Item item) => item.id` (write the parameter type): items run at the same time, calls for one item follow the policy.
 - Pass `ref.cancelSignal` to I/O so a restarted or disposed run stops its request. Use `ref.cancelSignal.onCancel(...)` to abort immediately, `isCancelled` to check after an `await`.
 - `ref.watch(actionDef)` gives the latest run as an `AsyncValue`; use `.isLoading` to disable a button while saving.
 - `ref.run` never throws, so it is safe in `onPressed` without `await`. It returns the result, or `null` when the run failed (the error is in the action's state) or did not run (dropped, superseded, debounced, disposed). When you need the outcome, use `ref.attempt(action, arg)` and switch on `ActionDone` / `ActionFailed` / `ActionSkipped` (a dropped double tap is skipped, not failed). If the UI changed optimistically before the call, roll back on `ActionFailed() || ActionSkipped()`: a skipped call did not save. `ref.runOrThrow` gives the same outcome as an exception (`ActionCancelled`, OV008, when it did not run).
