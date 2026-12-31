@@ -109,28 +109,44 @@ def locked(lock, package):
 
 
 def page(data):
+    """The page of the workflow's run, or of tool/phone.py when [data] has
+    `by_hand`: one device on someone's desk, without the behavior part."""
     repo = f"https://github.com/{data['repository']}"
     versions = data['versions']
+    by_hand = data.get('by_hand', False)
+    run = '' if by_hand else f"[this run]({data['run_url']}), "
+    without_flutter = '' if by_hand else (
+        f"; without Flutter, riverpod {versions['riverpod']} and bloc "
+        f"{versions['bloc']}")
+    if by_hand:
+        intro = [
+            '# orvo, bloc and riverpod: frame cost on a phone',
+            '',
+            'The same Flutter app, written with each library and measured on '
+            'one phone by hand, with '
+            '`packages/orvo_flutter_benchmarks/tool/phone.py`.']
+    else:
+        intro = [
+            '# orvo, bloc and riverpod: behavior, code and frame cost',
+            '',
+            'The same features, written with each library, then tested and '
+            "measured on GitHub's machine. This page is written by the "
+            f"[`benchmark` workflow]({repo}/actions/workflows/benchmark.yml), "
+            'not by hand.']
+    behavior = [] if by_hand else [
+        *behavior_report.section(data['behavior']), '']
     out = [
-        '# orvo, bloc and riverpod: behavior, code and frame cost',
-        '',
-        'The same features, written with each library, then tested and '
-        "measured on GitHub's machine. This page is written by the "
-        f"[`benchmark` workflow]({repo}/actions/workflows/benchmark.yml), "
-        'not by hand.',
+        *intro,
         '',
         f"- **Measured:** {data['date']}, {data['run_count']} runs, "
-        f"[this run]({data['run_url']}), commit "
-        f"[`{data['commit'][:7]}`]({repo}/tree/{data['commit']})",
+        f"{run}commit [`{data['commit'][:7]}`]({repo}/tree/{data['commit']})",
         f"- **Versions:** orvo {versions['orvo']}, flutter_riverpod "
         f"{versions['flutter_riverpod']}, flutter_bloc "
-        f"{versions['flutter_bloc']}, Flutter {data['flutter']}; without "
-        f"Flutter, riverpod {versions['riverpod']} and bloc "
-        f"{versions['bloc']}",
-        f"- **Machine:** {data['machine']}, Linux desktop, profile mode",
+        f"{versions['flutter_bloc']}, Flutter {data['flutter']}"
+        f'{without_flutter}',
+        f"- **Machine:** {data['machine']}, {data['platform']}, profile mode",
         '',
-        *behavior_report.section(data['behavior']),
-        '',
+        *behavior,
         '## Frame cost',
         '',
         '1000 cells each show their own value. The time is what one frame '
@@ -171,11 +187,19 @@ def page(data):
         "- The features and the benchmark are written by orvo's author. That "
         'is why the code, '
         'the raw results and the workflow are public.',
+        '- It measures many small updates on one screen. In most apps the '
+        'layout and the network cost far more than the state library.',
+    ]
+    if by_hand:
+        return '\n'.join([
+            *out,
+            '- It is one phone. Compare the libraries within one table, not the '
+            'milliseconds with another device.',
+            ''])
+    out += [
         '- It runs on a shared Linux machine, not a phone. Compare the '
         'libraries within one table, not the milliseconds with your device '
         'or with another date.',
-        '- It measures many small updates on one screen. In most apps the '
-        'layout and the network cost far more than the state library.',
         '',
         '## Run it yourself',
         '',
@@ -211,12 +235,22 @@ def machine():
     return f'{name} ({os.cpu_count()} cores)'
 
 
+def versions():
+    """Of orvo, from its pubspec, and of the others, from the lock file. Run
+    from the root of the repository."""
+    lock = pathlib.Path('pubspec.lock').read_text()
+    pubspec = pathlib.Path('packages/orvo/pubspec.yaml').read_text()
+    return {
+        'orvo': re.search(r'^version: (\S+)', pubspec, re.M)[1],
+        **{name: locked(lock, name)
+           for name in ['flutter_riverpod', 'flutter_bloc', 'riverpod', 'bloc']},
+    }
+
+
 def main():
     runs_dir, behavior_dir, out_dir = map(pathlib.Path, sys.argv[1:4])
     runs = sorted(runs_dir.glob('run-*'))
     env = os.environ
-    lock = pathlib.Path('pubspec.lock').read_text()
-    pubspec = pathlib.Path('packages/orvo/pubspec.yaml').read_text()
     repository = env.get('GITHUB_REPOSITORY', 'abdullahtas0/orvo')
     flutter = json.loads(subprocess.run(
         ['flutter', '--version', '--machine'],
@@ -231,14 +265,9 @@ def main():
                    f"{env.get('GITHUB_RUN_ID', '')}",
         'run_count': len(runs),
         'machine': machine(),
+        'platform': 'Linux desktop',
         'flutter': flutter['frameworkVersion'],
-        'versions': {
-            'orvo': re.search(r'^version: (\S+)', pubspec, re.M)[1],
-            'flutter_riverpod': locked(lock, 'flutter_riverpod'),
-            'flutter_bloc': locked(lock, 'flutter_bloc'),
-            'riverpod': locked(lock, 'riverpod'),
-            'bloc': locked(lock, 'bloc'),
-        },
+        'versions': versions(),
         'behavior': behavior_report.collect(behavior_dir),
         'results': collect(runs),
     }

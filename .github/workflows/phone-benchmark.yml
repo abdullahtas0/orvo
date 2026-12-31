@@ -1,0 +1,50 @@
+# Builds the APKs of the phone benchmark, so that measuring on a phone needs
+# no Android toolchain and no disk space:
+#   gh run download <run> -n phone-apks -D apks
+#   python3 packages/orvo_flutter_benchmarks/tool/phone.py --apks apks --name "..." out
+# It measures nothing itself. Design: specs/002-correct-by-default.
+name: phone benchmark APKs
+
+on:
+  workflow_dispatch:
+  # The branch's own APKs: they prove that the app builds, and can be measured.
+  pull_request:
+    paths:
+      - .github/workflows/phone-benchmark.yml
+      - packages/orvo_flutter_benchmarks/android/**
+      - packages/orvo_flutter_benchmarks/tool/phone.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-benchmark-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The commit of the branch, not GitHub's merge commit: the report
+          # links to it.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: >-
+          python3 packages/orvo_flutter_benchmarks/tool/phone.py
+          --build-only "$RUNNER_TEMP/apks"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phone-apks
+          path: ${{ runner.temp }}/apks
+          retention-days: 30

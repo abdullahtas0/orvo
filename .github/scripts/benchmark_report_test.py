@@ -124,8 +124,32 @@ class BenchmarkReport(unittest.TestCase):
             report.locked(LOCK, 'missing')
 
     def test_the_page_names_versions_limits_and_the_run(self):
+        page = report.page(self.data())
+        self.assertLess(page.index('| Offline | ❌ |'),
+                        page.index('## Frame cost'))
+        for text in ['9.1.4', '3.5.0', 'riverpod 3.5.1', 'bloc 9.2.3',
+                     '1.13.0', 'CPU X, Linux desktop', 'abc1234',
+                     'https://example.com/run/1', 'github.com/me/fork',
+                     '| 6.00 to 11.00 ms |',
+                     "written by orvo's author", 'not a phone']:
+            self.assertIn(text, page)
+
+    def test_a_phone_is_named_and_not_called_github_s_machine(self):
+        data = dict(self.data(), machine='Phone Y (chip Z)',
+                    platform='Android 10', by_hand=True)
+        del data['behavior']
+        page = report.page(data)
+        for text in ['Phone Y (chip Z), Android 10, profile mode',
+                     '## Frame cost', '| 6.00 to 11.00 ms |', '1.13.0',
+                     'tool/phone.py', 'one phone']:
+            self.assertIn(text, page)
+        for text in ["GitHub's machine", 'Linux', 'not a phone',
+                     'One feature', 'Run workflow', 'runs/']:
+            self.assertNotIn(text, page)
+
+    def data(self):
         self.write(TIMES)
-        page = report.page({
+        return {
             'date': '2026-12-31', 'commit': 'abc1234def', 'machine': 'CPU X',
             'flutter': '3.50.4', 'run_url': 'https://example.com/run/1',
             'repository': 'me/fork', 'run_count': 10,
@@ -139,14 +163,8 @@ class BenchmarkReport(unittest.TestCase):
                                                    'by_hand': None}}},
                 'checks': {mode: {'libraries': [], 'checks': {}}
                            for mode in ['release', 'debug']}},
-            'results': report.collect(self.runs())})
-        self.assertLess(page.index('| Offline | ❌ |'),
-                        page.index('## Frame cost'))
-        for text in ['9.1.4', '3.5.0', 'riverpod 3.5.1', 'bloc 9.2.3', '1.13.0', 'CPU X', 'abc1234',
-                     'https://example.com/run/1', 'github.com/me/fork',
-                     '| 6.00 to 11.00 ms |',
-                     "written by orvo's author", 'not a phone']:
-            self.assertIn(text, page)
+            'platform': 'Linux desktop',
+            'results': report.collect(self.runs())}
 
 
 if __name__ == '__main__':
