@@ -500,7 +500,7 @@ final results = asyncDerived((ref) async {
 
 That is the whole feature: 13 lines, no class and no extra package, counted by its [behavior test](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo_benchmarks/test/simplicity_test.dart).
 
-A story feed with everything production apps need at once takes 57 lines: the same search, infinite scroll, a like that shows at once in the detail and in the list and goes back if the server refuses, likes made offline that are stored and sent when the connection returns (also after the app was killed), and the app reopening where the user left it after the OS killed it. One behavior test of eight scenarios checks it ([code](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_benchmarks/lib/torture)).
+A story feed with everything production apps need at once takes 50 lines: the same search, infinite scroll, a like that shows at once in the detail and in the list and goes back if the server refuses, likes made offline that are stored and sent when the connection returns (also after the app was killed), and the app reopening where the user left it after the OS killed it. One behavior test of eight scenarios checks it ([code](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_benchmarks/lib/torture)).
 
 ## What it costs
 

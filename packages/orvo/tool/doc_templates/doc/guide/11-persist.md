@@ -83,3 +83,15 @@ A user adds a todo on the train with no connection. The app must not lose it, mu
 - **At least once.** A call leaves the queue only after it succeeded. If the app dies after the server applied a call but before it left the queue, it is sent again on the next start. So make queued actions safe to repeat: create ids on the device, as above.
 - **Start it.** Calls left by an earlier session start when the queue is first read: watch `status` somewhere (the badge above), or read it at startup.
 - **`queued` names the action in storage.** Keep the `id` when you rename the action.
+
+### Showing what a waiting call changes
+
+A call can wait for hours, and the user should see its effect meanwhile. Declare it with `changes`, and every screen that shows the target has it ([ADR-0054](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0054-kuyruktaki-cagrinin-degisikligi.md)):
+
+{{queue_changes}}
+
+- **From `ref.enqueue` until the call leaves the queue**, the change is on top of the server's data, in the order of the calls. Data that arrives meanwhile, a screen opened later and a restart do not lose it.
+- **When the call succeeds**, the target reloads and the change stays until that data arrives. The action does not need to invalidate it. With `reload: false` the change becomes part of the data instead; use that for a `paged` list, whose reload would drop its loaded pages.
+- **While the queue is stopped** on a failed call, its change stays, because the call is still waiting. Show `status.isBlocked`; `ref.discardHead` undoes that call's change only.
+- **Make a change safe to repeat**, as with `ref.optimistic`: data may arrive that has it already. Removing twice is fine; a counter needs a check, such as `s.liked ? s : s.like()`.
+- **After a restart** the changes show once the queue has started, so read its `status` at startup.
