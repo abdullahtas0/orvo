@@ -150,7 +150,8 @@ def page(data):
         '## Frame cost',
         '',
         '1000 cells each show their own value. The time is what one frame '
-        'costs on the UI thread: the writes, then the frame build. Lower is '
+        'costs on the UI thread: the writes, then the frame build, until the '
+        'picture goes to the raster thread. Lower is '
         'better, and the fastest is first.',
     ]
     for workload, title in WORKLOADS.items():

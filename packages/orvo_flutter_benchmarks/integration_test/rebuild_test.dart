@@ -128,8 +128,10 @@ Future<void> _measure(
     update(round);
     await tester.pump();
   }
-  // The build time of every frame, from the engine. The timeline has it too,
-  // but it had only 89 to 102 of bloc's 120 frames.
+  // The build time of every frame, from the engine: until the picture goes to
+  // the raster thread. The timeline's 'Frame' also has what follows, such as
+  // the semantics (RendererBinding.drawFrame), and it had only 89 to 102 of
+  // bloc's 120 frames.
   await _reportedFrames();
   void onTimings(List<FrameTiming> timings) =>
       builds.addAll([for (final t in timings) t.buildDuration.inMicroseconds]);
