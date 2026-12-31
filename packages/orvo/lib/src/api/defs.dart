@@ -838,6 +838,11 @@ abstract interface class Persist {
   /// Whether writing the initial value removes the key instead (ADR-0040).
   bool get deleteWhenInitial;
 
+  /// Combines the stored value with one written before an asynchronous
+  /// store answered. Null: the written value wins. When set, nothing is
+  /// saved until the store has answered (the offline queue, ADR-0030).
+  Object? Function(Object? stored, Object? written)? get merge;
+
   /// Decodes stored text: reads the version header, migrates, decodes.
   /// Throws if it cannot.
   FutureOr<Object?> decode(String stored);

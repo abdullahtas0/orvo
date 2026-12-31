@@ -1007,6 +1007,12 @@ final class OrvoContainer implements Ref {
     }
   }
 
+  /// Completes when the stored value of the persisted [def] has been read;
+  /// null if it has been, or if nothing is being read.
+  @internal
+  Future<void>? restoringOf(StateDef<Object?> def) =>
+      (_node(def).owner as _NodeInfo?)?.persister?.restoring;
+
   Node<Object?> _create(NodeDef<Object?> def) {
     if (_parent != null && !_isLocal(def)) {
       final shared = graph.withoutCatchUp(() => _createShared(def));
@@ -3935,21 +3941,37 @@ final class _Persister {
     Future<Object?>? pending,
     this.initial,
   ) : _latest = node.peek() {
-    pending?.then(
+    restoring = pending?.then(
       (value) {
-        // A write in the meantime wins; restoring is not a change to save.
-        if (_closed || _changed || identical(value, _absent)) return;
-        node.value = value;
-        _latest = value;
+        restoring = null;
+        if (!identical(value, _absent)) _restored(value);
+        if (persist.merge != null) flush();
       },
       onError: (Object error, StackTrace stackTrace) {
-        if (_closed) return;
-        persist.report(
-          PersistError(persist.key, error, saving: false),
-          stackTrace,
-        );
+        restoring = null;
+        if (!_closed || persist.merge != null) {
+          persist.report(
+            PersistError(persist.key, error, saving: false),
+            stackTrace,
+          );
+        }
+        if (persist.merge != null) flush();
       },
     );
+  }
+
+  /// Completes when an asynchronous store has answered (or failed) and the
+  /// value is in the node; null after that, and for a synchronous store.
+  Future<void>? restoring;
+
+  void _restored(Object? stored) {
+    final merge = persist.merge;
+    // A write in the meantime wins, unless the two can be merged. Restoring
+    // is not a change to save.
+    if (_changed && merge == null) return;
+    final value = _changed ? merge!(stored, _latest) : stored;
+    _latest = value;
+    if (!_closed) node.value = value;
   }
 
   final OrvoContainer container;
@@ -3997,6 +4019,9 @@ final class _Persister {
     _timer?.cancel();
     _timer = null;
     if (!_due) return;
+    // Saving now would replace stored items not read yet; saved when the
+    // store answers, also after [close].
+    if (restoring != null && persist.merge != null) return;
     _due = false;
     if (_writing) {
       _dirty = true;

@@ -1,3 +1,8 @@
+## Unreleased
+
+- **Fix:** an `offlineQueue` on a store that reads asynchronously (secure storage, a file) no longer loses the calls an earlier session stored. They were not sent, and a call queued before the store had answered replaced them. Now no call runs until the stored ones are read, and new calls run after them. Issue #119 ([ADR-0030](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0030-offline-kuyruk.md)).
+- **Fix:** queued calls keep the order of `ref.enqueue` when a codec encodes asynchronously. Issue #120.
+
 ## 1.13.0
 
 - `query(refetchIntervalFor: (value) => ...)` chooses the polling interval from the data; null stops the polling, for a job or payment whose result is final. Issue #86 ([ADR-0051](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0051-degere-bagli-polling.md)).

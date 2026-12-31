@@ -26,6 +26,25 @@ final class Server {
   }
 }
 
+/// A store that answers `read` after [delay], like a file or secure storage.
+final class SlowStore implements PersistStore {
+  SlowStore(this.values);
+
+  final Map<String, String> values;
+  final Duration delay = const Duration(milliseconds: 20);
+  Object? failWith;
+
+  @override
+  Future<String?> read(String key) => Future.delayed(delay, () {
+    final error = failWith;
+    if (error != null) throw error;
+    return values[key];
+  });
+
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+}
+
 void main() {
   late Server server;
   late MemoryPersistStore store;
@@ -243,5 +262,167 @@ void main() {
       ),
       throwsArgumentError,
     );
+  });
+
+  group('INV-47: a store that reads asynchronously (#119)', () {
+    late SlowStore slow;
+
+    /// Leaves `add old` and `edit old` in the store, as an earlier session
+    /// would.
+    void leaveCalls(FakeAsync async) {
+      final c = newContainer(isOnline: false)
+        ..enqueue(queue, add, 'old')
+        ..enqueue(queue, edit, 'old');
+      async.flushMicrotasks();
+      c.dispose();
+      async.flushMicrotasks();
+      slow = SlowStore({...store.values});
+    }
+
+    OrvoContainer open() =>
+        OrvoContainer(overrides: [persistStore.overrideWithValue(slow)]);
+
+    List<String> storedCalls() {
+      // What a session on a synchronous store finds.
+      final c = OrvoContainer(
+        overrides: [
+          persistStore.overrideWithValue(MemoryPersistStore(slow.values)),
+        ],
+      )..set(online.to(false));
+      final calls = [
+        for (final p in c.read(queue.status).pending)
+          '${p.action} ${p.argument}',
+      ];
+      c.dispose();
+      return calls;
+    }
+
+    test('stored calls run once they are read', () {
+      fakeAsync((async) {
+        leaveCalls(async);
+        final c = open()..read(queue.status);
+        async.elapse(const Duration(milliseconds: 19));
+        expect(server.received, isEmpty);
+        async.elapse(const Duration(milliseconds: 1));
+        expect(server.received, ['add old', 'edit old']);
+        expect(c.read(queue.status).pending, isEmpty);
+        expect(storedCalls(), isEmpty);
+        c.dispose();
+      });
+    });
+
+    test('offline, the status shows them once they are read', () {
+      fakeAsync((async) {
+        leaveCalls(async);
+        final c = open()..set(online.to(false));
+        final lengths = <int>[];
+        c.listen(queue.status, (_, s) => lengths.add(s.pending.length));
+        async.elapse(const Duration(milliseconds: 20));
+        expect(lengths.last, 2);
+        expect(server.received, isEmpty);
+        c.dispose();
+      });
+    });
+
+    test('calls queued before the read answers run after the stored ones', () {
+      fakeAsync((async) {
+        leaveCalls(async);
+        final c = open();
+        var done = 0;
+        c.enqueue(queue, add, 'new').then((_) => done++);
+        c.enqueue(queue, edit, 'new').then((_) => done++);
+        async.flushMicrotasks();
+        // Shown at once, but neither sent nor reported as stored yet.
+        expect(c.read(queue.status).pending, hasLength(2));
+        expect(server.received, isEmpty);
+        expect(done, 0);
+        expect(storedCalls(), ['add old', 'edit old']);
+        async.elapse(const Duration(milliseconds: 20));
+        expect(done, 2);
+        expect(server.received, ['add old', 'edit old', 'add new', 'edit new']);
+        expect(storedCalls(), isEmpty);
+        c.dispose();
+      });
+    });
+
+    test('a container disposed before the read answers keeps both', () {
+      fakeAsync((async) {
+        leaveCalls(async);
+        final c = open()..enqueue(queue, add, 'new');
+        async.flushMicrotasks();
+        c.dispose();
+        async.elapse(const Duration(milliseconds: 20));
+        expect(storedCalls(), ['add old', 'edit old', 'add new']);
+        expect(server.received, isEmpty);
+      });
+    });
+
+    test('discardHead does nothing before the oldest call is known', () {
+      fakeAsync((async) {
+        leaveCalls(async);
+        final c = open()
+          ..set(online.to(false))
+          ..enqueue(queue, add, 'new');
+        async.flushMicrotasks();
+        c.discardHead(queue);
+        async.elapse(const Duration(milliseconds: 20));
+        expect(storedCalls(), ['add old', 'edit old', 'add new']);
+        c.discardHead(queue);
+        async.flushMicrotasks();
+        expect(storedCalls(), ['edit old', 'add new']);
+        c.dispose();
+      });
+    });
+
+    test('an empty store: a call queued before the answer runs', () {
+      fakeAsync((async) {
+        slow = SlowStore({});
+        final c = open()..enqueue(queue, add, 'new');
+        async.elapse(const Duration(milliseconds: 20));
+        expect(server.received, ['add new']);
+        expect(storedCalls(), isEmpty);
+        c.dispose();
+      });
+    });
+
+    test('a read that fails is reported; new calls still run', () {
+      fakeAsync((async) {
+        slow = SlowStore({})..failWith = Exception('locked');
+        final errors = <Object>[];
+        runZonedGuarded(() {
+          final c = open()..enqueue(queue, add, 'new');
+          async.elapse(const Duration(milliseconds: 20));
+          expect(server.received, ['add new']);
+          c.dispose();
+        }, (e, _) => errors.add(e));
+        expect(errors, [isA<PersistError>()]);
+      });
+    });
+  });
+
+  test('INV-47: a codec that encodes slowly does not change the order', () {
+    fakeAsync((async) {
+      final c0 = PersistCodec<String>(
+        encode: (v) => v == 'slow'
+            ? Future.delayed(const Duration(milliseconds: 10), () => v)
+            : v == 'bad'
+            ? Future.error(const FormatException('bad'))
+            : v,
+        decode: (v) => v,
+      );
+      final q = offlineQueue(
+        key: 'q2',
+        actions: [add.queued(id: 'add', codec: c0)],
+      );
+      final c = newContainer();
+      Object? error;
+      c.enqueue(q, add, 'slow');
+      c.enqueue(q, add, 'bad').catchError((Object e) => error = e);
+      c.enqueue(q, add, 'fast');
+      async.elapse(const Duration(milliseconds: 10));
+      expect(server.received, ['add slow', 'add fast']);
+      expect(error, isFormatException);
+      c.dispose();
+    });
   });
 }

@@ -17,13 +17,43 @@ import 'package:orvo/query.dart';
 import '../support/property.dart';
 
 void main() {
-  property('INV-47: in order, never offline, nothing lost across restarts', (
-    random,
-    _,
-  ) {
+  for (final slow in [false, true]) {
+    _run(slow: slow);
+  }
+}
+
+/// A session's view of the store on disk. With `slow`, `read` answers after
+/// a random time. A session that ended reads and writes nothing more, as a
+/// killed app would not.
+final class _SessionStore implements PersistStore {
+  _SessionStore(this.disk, this.delay);
+
+  final Map<String, String> disk;
+  final Duration? delay;
+  bool killed = false;
+
+  @override
+  FutureOr<String?> read(String key) {
+    final wait = delay;
+    if (wait == null) return disk[key];
+    return Future.delayed(wait, () => disk[key]);
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (!killed) disk[key] = value;
+  }
+}
+
+void _run({required bool slow}) {
+  property('INV-47: in order, never offline, nothing lost across restarts'
+      '${slow ? ' (a store that reads asynchronously)' : ''}', (random, _) {
     final steps = <String>[];
     FakeAsync().run((async) {
-      final store = MemoryPersistStore();
+      final disk = <String, String>{};
+      late _SessionStore store;
+      // Calls whose enqueue has not completed: not promised to survive.
+      final unconfirmed = <int>{};
       var isOnline = true;
       final inFlight = <(int, Completer<void>)>[];
       final succeeded = <int>[];
@@ -56,6 +86,10 @@ void main() {
       );
 
       OrvoContainer open() {
+        store = _SessionStore(
+          disk,
+          slow ? Duration(milliseconds: random.nextInt(1500)) : null,
+        );
         final c = OrvoContainer(
           overrides: [persistStore.overrideWithValue(store)],
         );
@@ -72,7 +106,8 @@ void main() {
             final n = next++;
             enqueued.add(n);
             steps.add('enqueue $n');
-            c.enqueue(queue, send, n);
+            unconfirmed.add(n);
+            c.enqueue(queue, send, n).then((_) => unconfirmed.remove(n));
           case 2:
             isOnline = !isOnline;
             steps.add(isOnline ? 'online' : 'offline');
@@ -95,6 +130,12 @@ void main() {
             // A call in flight is lost with the process: it neither
             // succeeds nor fails here, so it is still queued.
             inFlight.clear();
+            if (!slow && unconfirmed.isNotEmpty) {
+              violations.add('$unconfirmed not stored at once');
+            }
+            enqueued.removeWhere(unconfirmed.contains);
+            unconfirmed.clear();
+            store.killed = true;
             c.dispose();
             async.flushMicrotasks();
             c = open();
@@ -113,7 +154,7 @@ void main() {
           inFlight.removeAt(0).$2.complete();
           continue;
         }
-        if (c.read(queue.status).pending.isEmpty) break;
+        if (c.read(queue.status).pending.isEmpty && i > 1) break;
         async.elapse(const Duration(seconds: 30));
       }
       if (violations.isNotEmpty) throw StateError('$violations; $steps');
