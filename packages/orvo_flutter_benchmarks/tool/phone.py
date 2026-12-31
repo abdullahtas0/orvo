@@ -156,7 +156,9 @@ def build(run, apks):
     subprocess.run(
         ['flutter', 'build', 'apk', '--profile',
          '--target-platform=android-arm64', f'--target={TARGET}',
-         f'--dart-define=BENCH_LIBS={LIBS}', f'--dart-define=BENCH_ROUND={run}'],
+         f'--dart-define=BENCH_LIBS={LIBS}', f'--dart-define=BENCH_ROUND={run}',
+         # The clock of a phone follows the load: see lib/busy.dart.
+         '--dart-define=BENCH_BUSY=true'],
         cwd=PACKAGE, check=True)
     apks.mkdir(parents=True, exist_ok=True)
     shutil.copy(PACKAGE / 'build/app/outputs/flutter-apk/app-profile.apk',

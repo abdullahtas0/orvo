@@ -8,6 +8,7 @@ import 'dart:ui' show FramePhase, FrameTiming;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:orvo_flutter_benchmarks/busy.dart';
 import 'package:orvo_flutter_benchmarks/main.dart';
 import 'package:orvo_flutter_benchmarks/order.dart';
 
@@ -21,6 +22,10 @@ const String _libNames = String.fromEnvironment(
 
 /// Changes the order from run to run (see [balancedOrder]).
 const int _round = int.fromEnvironment('BENCH_ROUND');
+
+/// Keeps the UI thread busy between frames: for a phone, whose clock speed
+/// follows the load (see [BusyThread]).
+const bool _busy = bool.fromEnvironment('BENCH_BUSY');
 
 final List<Lib> _libs = balancedOrder([
   for (final name in _libNames.split(',')) Lib.values.byName(name),
@@ -135,6 +140,8 @@ Future<void> _measure(
   late Update update;
   await tester.pumpWidget(buildBenchApp(lib, workload, (u) => update = u));
   await tester.pumpAndSettle();
+  // From the warm-up on: the clock needs a moment to go up.
+  final busy = _busy ? BusyThread() : null;
   // Warm up.
   for (var round = 1; round <= 20; round++) {
     update(round);
@@ -169,6 +176,7 @@ Future<void> _measure(
     streams: const ['Dart', 'Embedder', 'GC'],
     reportKey: 'rebuild_${workload.name}_${lib.name}',
   );
+  busy?.stop();
   await _reportedFrames(builds);
   binding.removeTimingsCallback(onTimings);
 }
