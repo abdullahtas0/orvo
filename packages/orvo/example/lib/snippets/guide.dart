@@ -148,6 +148,29 @@ final rename = action(
 
 final displayName = state((ref) => '', name: 'displayName');
 
+// #region guide_concurrency_key
+final favorites = state((ref) => const <int>{}, name: 'favorites');
+
+// Two products at the same time; one product's taps in order.
+final sendFavorite = action(
+  (ref, int id) {
+    final on = ref.read(favorites).contains(id); // what the screen shows now
+    return ref.read(payments).track('favorite $id: $on');
+  },
+  concurrency: Concurrency.queue,
+  concurrencyKey: (int id) => id,
+  name: 'sendFavorite',
+);
+
+void tapFavorite(Ref ref, int id) {
+  ref.update(
+    favorites,
+    (ids) => ids.contains(id) ? ({...ids}..remove(id)) : {...ids, id},
+  );
+  ref.run(sendFavorite, id);
+}
+// #endregion guide_concurrency_key
+
 // #region guide_run_or_throw
 Future<void> checkout(BuildContext context, Ref ref) async {
   final messenger = ScaffoldMessenger.of(context);
