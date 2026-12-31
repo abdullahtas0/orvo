@@ -165,26 +165,88 @@ void main() {
     expect(container.read(send).valueOrNull, 'b');
   });
 
-  test('dispose ends the running and the waiting calls of every key', () async {
+  for (final policy in _policies) {
+    test('$policy: dispose ends the calls of every key', () {
+      fakeAsync((async) {
+        final container = OrvoContainer();
+        final started = <int>[];
+        final cancelled = <int>[];
+        final work = action(
+          (ref, int call) {
+            started.add(call);
+            ref.cancelSignal.onCancel(() {
+              cancelled.add(call);
+            });
+            return Completer<int>().future;
+          },
+          concurrency: policy,
+          concurrencyKey: (int call) => call % 2,
+        );
+        final ended = <int>{};
+        void run(int call) => container.run(work, call).then((value) {
+          expect(value, isNull);
+          ended.add(call);
+        });
+
+        for (var i = 0; i < 6; i++) {
+          run(i);
+        }
+        async.elapse(const Duration(seconds: 1));
+        expect({for (final call in started) call % 2}, {0, 1});
+        // Waiting for its debounce time, or behind the running ones.
+        run(6);
+        run(7);
+        async.flushMicrotasks();
+        container.dispose();
+        async.flushMicrotasks();
+        expect(ended, {0, 1, 2, 3, 4, 5, 6, 7});
+        expect(cancelled.toSet(), started.toSet());
+      });
+    });
+  }
+
+  test('restart: a replacement keeps its key when the replaced call ends '
+      'while it is cancelled', () async {
     final container = OrvoContainer();
-    for (final policy in _policies) {
-      final work = action(
-        (ref, int key) => Completer<int>().future,
-        concurrency: policy,
-        concurrencyKey: (int key) => key % 2,
-      );
-      for (var i = 0; i < 6; i++) {
-        unawaited(container.run(work, i));
-      }
-    }
-    final last = action(
-      (ref, int key) => Completer<int>().future,
-      concurrency: Concurrency.queue,
-      concurrencyKey: (int key) => key % 2,
+    addTearDown(container.dispose);
+    final running = <int>{};
+    final work = action(
+      (ref, int call) {
+        running.add(call);
+        // Completes inside cancel(), before the replacement starts.
+        final answer = Completer<int>.sync();
+        ref.cancelSignal.onCancel(() {
+          running.remove(call);
+          answer.complete(call);
+        });
+        return answer.future;
+      },
+      concurrency: Concurrency.restart,
+      concurrencyKey: (int call) => 'same',
     );
-    final calls = [for (var i = 0; i < 6; i++) container.run(last, i)];
-    container.dispose();
-    expect(await Future.wait(calls), everyElement(isNull));
+    for (var call = 0; call < 4; call++) {
+      unawaited(container.run(work, call));
+      expect(running, {call});
+      expect(container.debugActionKeyCount(work), 1);
+    }
+  });
+
+  test('a concurrencyKey that throws fails that call only', () async {
+    final container = OrvoContainer();
+    addTearDown(container.dispose);
+    final answer = Completer<int>();
+    final work = action(
+      (ref, String text) => answer.future,
+      concurrency: Concurrency.restart,
+      concurrencyKey: (String text) => int.parse(text),
+    );
+    final good = container.run(work, '1');
+    expect(await container.run(work, 'x'), isNull);
+    expect(container.read(work).error, isFormatException);
+    await expectLater(container.runOrThrow(work, 'x'), throwsFormatException);
+    expect(container.debugActionKeyCount(work), 1);
+    answer.complete(1);
+    expect(await good, 1, reason: 'not cancelled');
   });
 
   test('a key with nothing left to do is not kept', () async {

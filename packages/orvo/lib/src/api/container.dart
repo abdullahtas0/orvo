@@ -3358,7 +3358,8 @@ final class _Lane<T> {
   /// Bodies that have not finished, also those that were cancelled.
   int running = 0;
 
-  /// Calls that wait for their turn (`queue`).
+  /// Calls that have not started: waiting for their turn (`queue`), or for
+  /// the call they replace to be cancelled (`restart`).
   int waiting = 0;
   CancelSignal? latest;
   Future<void> queueTail = Future<void>.value();
@@ -3402,7 +3403,9 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
   final Map<Object?, _Lane<T>> _lanes = {};
 
   void _releaseIfIdle(Object? key, _Lane<T> lane) {
-    if (_keyOf != null && lane.idle) _lanes.remove(key);
+    if (_keyOf != null && lane.idle && identical(_lanes[key], lane)) {
+      _lanes.remove(key);
+    }
   }
 
   /// Name used in errors.
@@ -3418,7 +3421,17 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
         const _Outcome.cancelled(ActionCancelReason.disposed),
       );
     }
-    final key = _keyOf?.call(argument);
+    final Object? key;
+    try {
+      key = _keyOf?.call(argument);
+    } on Object catch (error, stackTrace) {
+      // As if its body had thrown (ADR-0053); it affects no other call.
+      final previous = _previousData;
+      _generation++;
+      _reportFailure(error, stackTrace);
+      state.value = AsyncError<T>(error, stackTrace, previous: previous);
+      return Future.value(_Outcome<T>.error(error, stackTrace));
+    }
     final lane = _lanes[key] ??= _Lane<T>();
     switch (_concurrency) {
       case Debounce(:final duration):
@@ -3444,7 +3457,11 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
         final previous = lane.latest;
         if (previous != null && _active.containsKey(previous)) {
           _active[previous] = ActionCancelReason.superseded;
+          // The cancelled call may end inside cancel(): the lane is still
+          // in use.
+          lane.waiting++;
           previous.cancel();
+          lane.waiting--;
         }
         return _execute(argument, caller, key, lane);
       case final policy when identical(policy, Concurrency.queue):
@@ -3462,6 +3479,25 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
     }
   }
 
+  /// The data the state shows or kept.
+  AsyncData<T>? get _previousData => switch (state.peek()) {
+    AsyncData<T>() && final data => data,
+    AsyncLoading<T>(:final previous) => previous,
+    AsyncError<T>(:final previous) => previous,
+    AsyncIdle<T>() => null,
+  };
+
+  /// The caller of a failed call gets the error: a real failure (ADR-0047).
+  void _reportFailure(Object error, StackTrace stackTrace) =>
+      container.graph.observer?.onEvent(
+        ComputationFailed(
+          state.ref,
+          error,
+          stackTrace,
+          source: FailureSource.action,
+        ),
+      );
+
   Future<_Outcome<T>> _execute(
     A argument,
     OrvoContainer caller,
@@ -3478,12 +3514,7 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
     final signal = lane.latest = CancelSignal();
     _active[signal] = ActionCancelReason.disposed;
     lane.running++;
-    final previous = switch (state.peek()) {
-      AsyncData<T>() && final data => data,
-      AsyncLoading<T>(:final previous) => previous,
-      AsyncError<T>(:final previous) => previous,
-      AsyncIdle<T>() => null,
-    };
+    final previous = _previousData;
     state.value = AsyncLoading<T>(previous: previous);
     final ref = _ActionRefImpl(this, generation, signal, caller);
     final scoped = !identical(caller, container);
@@ -3514,15 +3545,7 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
           },
           onError: (Object error, StackTrace stackTrace) {
             if (outcome.isCompleted) return;
-            // Its caller gets the error: a real failure (ADR-0047).
-            graph.observer?.onEvent(
-              ComputationFailed(
-                state.ref,
-                error,
-                stackTrace,
-                source: FailureSource.action,
-              ),
-            );
+            _reportFailure(error, stackTrace);
             if (ref.isCurrent) {
               state.value = AsyncError<T>(
                 error,

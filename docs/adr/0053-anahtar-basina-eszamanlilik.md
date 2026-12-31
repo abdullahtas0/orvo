@@ -29,3 +29,4 @@
 - INV-73. `test/api/action_key_test.dart`: rastgele çağrı dizilerinde anahtarlı action, anahtar başına ayrı bir action gibi davranır.
 - `family` hata mesajı `concurrencyKey`'i söyler.
 - Parametrenin tipi yazılmalıdır (`(Note note) => note.id`): Dart onu gövdeden çıkaramaz.
+- `concurrencyKey` hata verirse yalnızca o çağrı başarısız olur: action gövdesi hata vermiş gibi sonuçlanır, hiçbir çağrı iptal edilmez.
