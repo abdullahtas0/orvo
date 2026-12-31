@@ -882,7 +882,7 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
     final method = handler.thisOrAncestorMatching(
       (n) => n is MethodDeclaration || n is FunctionDeclaration,
     );
-    final state = _StateOf(variable);
+    final state = _StateOf(variable, before: handler.offset);
     method?.accept(state);
     return state.isIn(value.condition);
   }
@@ -891,8 +891,11 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
 /// Finds the watched state of [action] in an expression: the `ref.watch`
 /// itself, or a local variable computed from it.
 class _StateOf extends RecursiveAstVisitor<void> {
-  _StateOf(this.action);
+  _StateOf(this.action, {required this.before});
   final PropertyInducingElement action;
+
+  /// Assignments from this offset on do not change the condition any more.
+  final int before;
   final Set<Element> _locals = {};
   bool _found = false;
 
@@ -912,7 +915,7 @@ class _StateOf extends RecursiveAstVisitor<void> {
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
     final local = node.writeElement;
-    if (local is! LocalVariableElement) return;
+    if (local is! LocalVariableElement || node.offset >= before) return;
     if (isIn(node.rightHandSide)) {
       _locals.add(local);
     } else if (node.operator.type == TokenType.EQ) {

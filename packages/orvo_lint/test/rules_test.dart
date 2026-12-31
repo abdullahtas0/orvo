@@ -1062,6 +1062,13 @@ void build(Ref ref, bool valid) {
     return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
   }
 
+  Future<void> test_variable_assigned_after_the_button() => silent(
+    _pay,
+    'var busy = isBusy(ref.watch(pay));\n'
+    '  button(onPressed: busy ? null : () => ref.run(pay, 1));\n'
+    '  busy = !valid;',
+  );
+
   Future<void> test_parenthesized_definition() => reports(
     'final pay = (action((ref, int a) async => send(a)));',
     'button(onPressed: () => ref.run(pay, 1));',
