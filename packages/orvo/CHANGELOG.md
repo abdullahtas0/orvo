@@ -1,7 +1,7 @@
 ## Unreleased
 
-- **Fix:** an `offlineQueue` on a store that reads asynchronously (secure storage, a file) no longer loses the calls an earlier session stored. They were not sent, and a call queued before the store had answered replaced them. Now no call runs until the stored ones are read, and new calls run after them. Issue #119 ([ADR-0030](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0030-offline-kuyruk.md)).
-- **Fix:** queued calls keep the order of `ref.enqueue` when a codec encodes asynchronously. Issue #120.
+- **Fix:** an `offlineQueue` on a store that reads asynchronously (secure storage, a file) no longer loses the calls an earlier session stored. They were not sent, and a call queued before the store had answered replaced them. Now no call runs until the stored ones are read, and new calls run after them. If that read fails, a `PersistError` is reported and the queue goes on with new calls, whose write replaces what could not be read. Issue #119 ([ADR-0030](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0030-offline-kuyruk.md)).
+- **Fix:** queued calls keep the order of `ref.enqueue` when a codec encodes asynchronously. `ref.enqueue` fails with a `DisposedNodeError` instead of completing when the container is disposed before the call is queued. Issue #120.
 
 ## 1.13.0
 

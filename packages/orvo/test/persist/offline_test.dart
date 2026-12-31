@@ -33,16 +33,24 @@ final class SlowStore implements PersistStore {
   final Map<String, String> values;
   final Duration delay = const Duration(milliseconds: 20);
   Object? failWith;
+  Duration writeDelay = Duration.zero;
 
   @override
-  Future<String?> read(String key) => Future.delayed(delay, () {
-    final error = failWith;
-    if (error != null) throw error;
-    return values[key];
-  });
+  Future<String?> read(String key) {
+    // What was there when the read started, whatever is written meanwhile.
+    final value = values[key];
+    return Future.delayed(delay, () {
+      final error = failWith;
+      if (error != null) throw error;
+      return value;
+    });
+  }
 
   @override
-  Future<void> write(String key, String value) async => values[key] = value;
+  Future<void> write(String key, String value) async {
+    if (writeDelay > Duration.zero) await Future<void>.delayed(writeDelay);
+    values[key] = value;
+  }
 }
 
 void main() {
@@ -357,6 +365,35 @@ void main() {
       });
     });
 
+    for (final (name, read, write) in [
+      ('reading', Duration.zero, Duration.zero),
+      ('writing', const Duration(seconds: 1), const Duration(seconds: 1)),
+    ]) {
+      test('a container opened while the last one is still $name gets its '
+          'calls', () {
+        fakeAsync((async) {
+          leaveCalls(async);
+          slow.writeDelay = write;
+          final a = open()..set(online.to(false));
+          if (read > Duration.zero) {
+            a.read(queue.status);
+            async.elapse(read);
+          }
+          a.enqueue(queue, add, 'a');
+          async.flushMicrotasks();
+          a.dispose();
+          final b = open()
+            ..set(online.to(false))
+            ..enqueue(queue, add, 'b');
+          async.elapse(const Duration(seconds: 5));
+          expect(storedCalls(), ['add old', 'edit old', 'add a', 'add b']);
+          expect(b.read(queue.status).pending, hasLength(4));
+          b.dispose();
+          async.elapse(const Duration(seconds: 5));
+        });
+      });
+    }
+
     test('discardHead does nothing before the oldest call is known', () {
       fakeAsync((async) {
         leaveCalls(async);
@@ -397,6 +434,36 @@ void main() {
         }, (e, _) => errors.add(e));
         expect(errors, [isA<PersistError>()]);
       });
+    });
+  });
+
+  test('INV-47: enqueue fails if the container is disposed before the call '
+      'is queued', () {
+    fakeAsync((async) {
+      final q = offlineQueue(
+        key: 'q2',
+        actions: [
+          add.queued(
+            id: 'add',
+            codec: PersistCodec(
+              encode: (v) => v == 'slow'
+                  ? Future.delayed(const Duration(milliseconds: 10), () => v)
+                  : v,
+              decode: (v) => v,
+            ),
+          ),
+        ],
+      );
+      final c = newContainer();
+      final errors = <Object>[];
+      for (final call in ['slow', 'fast']) {
+        c.enqueue(q, add, call).catchError(errors.add);
+      }
+      async.flushMicrotasks();
+      c.dispose();
+      async.elapse(const Duration(milliseconds: 10));
+      expect(errors, [isA<DisposedNodeError>(), isA<DisposedNodeError>()]);
+      expect(store.values, isEmpty);
     });
   });
 

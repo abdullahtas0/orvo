@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
+import '../core/errors.dart' show DisposedNodeError;
 import '../core/observer.dart' show ValueDescriber;
 import 'container.dart';
 import 'defs.dart';
@@ -268,7 +269,8 @@ final class _Engine implements DebugInspectable {
       await before;
     }
     final call = await encoded;
-    if (_disposed) return (done: null);
+    // The call is not stored, and its caller must not think it is.
+    if (_disposed) throw DisposedNodeError(queue.key);
     container.update(queue._calls, (calls) => [...calls, call]);
     final restoring = container.restoringOf(queue._calls);
     _publish();
@@ -391,7 +393,8 @@ extension OfflineQueueing on Ref {
   /// Adds a call of [action] with [argument] to [queue]. Completes once the
   /// call is handed to the store; it runs when the device is online, in
   /// order after the calls queued before it. Throws an [ArgumentError] if
-  /// [queue] does not list [action].
+  /// [queue] does not list [action]. Fails with a [DisposedNodeError] if the
+  /// container is disposed before the call is in the queue.
   Future<void> enqueue<A>(
     OfflineQueue queue,
     ActionDef<A, Object?> action,

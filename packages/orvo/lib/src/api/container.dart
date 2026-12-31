@@ -982,7 +982,12 @@ final class OrvoContainer implements Ref {
       stackTrace,
     );
     try {
-      final raw = store.read(persist.key);
+      final closing = persist.merge == null
+          ? null
+          : _Persister._closing[store]?[persist.key];
+      final raw = closing == null
+          ? store.read(persist.key)
+          : closing.then((_) => store.read(persist.key));
       if (raw is Future<String?>) {
         return (
           restored: false,
@@ -3945,7 +3950,7 @@ final class _Persister {
       (value) {
         restoring = null;
         if (!identical(value, _absent)) _restored(value);
-        if (persist.merge != null) flush();
+        _flushMerged();
       },
       onError: (Object error, StackTrace stackTrace) {
         restoring = null;
@@ -3955,9 +3960,33 @@ final class _Persister {
             stackTrace,
           );
         }
-        if (persist.merge != null) flush();
+        _flushMerged();
       },
     );
+  }
+
+  /// By store and key: persisters that closed while they still had to read
+  /// or write. A container opened right after on the same store reads after
+  /// them, or one would overwrite the calls of the other.
+  static final Expando<Map<String, Future<void>>> _closing = Expando();
+  Completer<void>? _ended;
+
+  void _flushMerged() {
+    if (persist.merge == null) return;
+    flush();
+    _endIfDone();
+  }
+
+  /// After [close]: lets the next persister of the key read.
+  void _endIfDone() {
+    final ended = _ended;
+    if (ended == null || restoring != null || _writing) return;
+    _ended = null;
+    final closing = _closing[store]!;
+    if (identical(closing[persist.key], ended.future)) {
+      closing.remove(persist.key);
+    }
+    ended.complete();
   }
 
   /// Completes when an asynchronous store has answered (or failed) and the
@@ -4063,6 +4092,7 @@ final class _Persister {
       _dirty = false;
       _write();
     }
+    _endIfDone();
   }
 
   /// The node goes away: the pending save starts now, later changes are
@@ -4070,5 +4100,9 @@ final class _Persister {
   void close() {
     flush();
     _closed = true;
+    if (persist.merge != null && (restoring != null || _writing)) {
+      final ended = _ended = Completer<void>();
+      (_closing[store] ??= {})[persist.key] = ended.future;
+    }
   }
 }
