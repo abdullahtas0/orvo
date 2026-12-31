@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:meta/meta.dart';
+
 import '../core/errors.dart';
 import '../core/graph.dart' show Equality;
 import 'container.dart';
@@ -253,8 +255,11 @@ final class _Persist<T> implements Persist {
     required this.store,
     required this.storeRequired,
     this.deleteWhenInitial = false,
+    this.merge,
   });
 
+  @override
+  final Object? Function(Object? stored, Object? written)? merge;
   @override
   final String key;
   @override
@@ -397,6 +402,30 @@ StateDef<T> persisted<T>(
     equals: equals,
   );
 }
+
+/// A [persisted] list, saved at once, to which an asynchronous store's items
+/// are added in front of the ones appended before it answered, instead of
+/// being dropped (the offline queue, ADR-0030).
+@internal
+StateDef<List<T>> persistedLog<T>({
+  required String key,
+  required PersistCodec<List<T>> codec,
+  required String name,
+}) => persistedDef<List<T>>(
+  (ref) => const [],
+  _Persist<List<T>>(
+    key,
+    codec,
+    1,
+    const {},
+    Duration.zero,
+    null,
+    store: persistStore,
+    storeRequired: true,
+    merge: (stored, written) => [...stored! as List<T>, ...written! as List<T>],
+  ),
+  name: name,
+);
 
 /// Where restorable states are kept: the restoration bucket of the
 /// `OrvoScope` with a `restorationId` (ADR-0029). The scope sets it; it

@@ -982,7 +982,12 @@ final class OrvoContainer implements Ref {
       stackTrace,
     );
     try {
-      final raw = store.read(persist.key);
+      final closing = persist.merge == null
+          ? null
+          : _Persister._closing[store]?[persist.key];
+      final raw = closing == null
+          ? store.read(persist.key)
+          : closing.then((_) => store.read(persist.key));
       if (raw is Future<String?>) {
         return (
           restored: false,
@@ -1006,6 +1011,18 @@ final class OrvoContainer implements Ref {
       return (restored: false, value: null, pending: null, store: store);
     }
   }
+
+  /// Completes when the persisted [def] as it is now has been saved; null if
+  /// it has been. For a state made with `persistedLog`.
+  @internal
+  Future<void>? savingOf(StateDef<Object?> def) =>
+      (_node(def).owner as _NodeInfo?)?.persister?.saving;
+
+  /// Completes when the stored value of the persisted [def] has been read;
+  /// null if it has been, or if nothing is being read.
+  @internal
+  Future<void>? restoringOf(StateDef<Object?> def) =>
+      (_node(def).owner as _NodeInfo?)?.persister?.restoring;
 
   Node<Object?> _create(NodeDef<Object?> def) {
     if (_parent != null && !_isLocal(def)) {
@@ -4008,21 +4025,79 @@ final class _Persister {
     Future<Object?>? pending,
     this.initial,
   ) : _latest = node.peek() {
-    pending?.then(
+    restoring = pending?.then(
       (value) {
-        // A write in the meantime wins; restoring is not a change to save.
-        if (_closed || _changed || identical(value, _absent)) return;
-        node.value = value;
-        _latest = value;
+        restoring = null;
+        if (!identical(value, _absent)) _restored(value);
+        _flushMerged();
       },
       onError: (Object error, StackTrace stackTrace) {
-        if (_closed) return;
-        persist.report(
-          PersistError(persist.key, error, saving: false),
-          stackTrace,
-        );
+        restoring = null;
+        if (!_closed || persist.merge != null) {
+          persist.report(
+            PersistError(persist.key, error, saving: false),
+            stackTrace,
+          );
+        }
+        _flushMerged();
       },
     );
+  }
+
+  /// By store and key: persisters that closed while they still had to read
+  /// or write. A container opened right after on the same store reads after
+  /// them, or one would overwrite the calls of the other.
+  static final Expando<Map<String, Future<void>>> _closing = Expando();
+  Completer<void>? _ended;
+
+  /// For who waits for the write that runs, and for the one after it.
+  Completer<void>? _saved;
+  Completer<void>? _savedNext;
+
+  /// Completes when the value as it is now has been saved, or failed to be
+  /// (reported as a [PersistError]); null if nothing is being saved. Does not
+  /// wait for the writes of later changes.
+  Future<void>? get saving {
+    if (restoring != null || _dirty) {
+      return (_savedNext ??= Completer<void>()).future;
+    }
+    return _writing ? (_saved ??= Completer<void>()).future : null;
+  }
+
+  void _flushMerged() {
+    if (persist.merge == null) return;
+    flush();
+    _endIfDone();
+  }
+
+  /// After [close]: lets the next persister of the key read.
+  void _endIfDone() {
+    if (restoring != null || _writing) return;
+    // Asked for while reading, and nothing was left to write.
+    _savedNext?.complete();
+    _savedNext = null;
+    final ended = _ended;
+    if (ended == null) return;
+    _ended = null;
+    final closing = _closing[store]!;
+    if (identical(closing[persist.key], ended.future)) {
+      closing.remove(persist.key);
+    }
+    ended.complete();
+  }
+
+  /// Completes when an asynchronous store has answered (or failed) and the
+  /// value is in the node; null after that, and for a synchronous store.
+  Future<void>? restoring;
+
+  void _restored(Object? stored) {
+    final merge = persist.merge;
+    // A write in the meantime wins, unless the two can be merged. Restoring
+    // is not a change to save.
+    if (_changed && merge == null) return;
+    final value = _changed ? merge!(stored, _latest) : stored;
+    _latest = value;
+    if (!_closed) node.value = value;
   }
 
   final OrvoContainer container;
@@ -4070,6 +4145,9 @@ final class _Persister {
     _timer?.cancel();
     _timer = null;
     if (!_due) return;
+    // Saving now would replace stored items not read yet; saved when the
+    // store answers, also after [close].
+    if (restoring != null && persist.merge != null) return;
     _due = false;
     if (_writing) {
       _dirty = true;
@@ -4080,6 +4158,8 @@ final class _Persister {
 
   void _write() {
     _writing = true;
+    _saved = _savedNext;
+    _savedNext = null;
     final value = _latest;
     final store = this.store;
     Future<void>.sync(() async {
@@ -4107,10 +4187,13 @@ final class _Persister {
 
   void _written() {
     _writing = false;
+    _saved?.complete();
+    _saved = null;
     if (_dirty) {
       _dirty = false;
       _write();
     }
+    _endIfDone();
   }
 
   /// The node goes away: the pending save starts now, later changes are
@@ -4118,5 +4201,9 @@ final class _Persister {
   void close() {
     flush();
     _closed = true;
+    if (persist.merge != null && (restoring != null || _writing)) {
+      final ended = _ended = Completer<void>();
+      (_closing[store] ??= {})[persist.key] = ended.future;
+    }
   }
 }
