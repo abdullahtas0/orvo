@@ -67,7 +67,9 @@ def table(data):
                 text += f"<br><sub>{cell['added']}</sub>"
             cells.append(text)
         out.append(f'| {LIBRARIES[lib]} | ' + ' | '.join(cells) + ' |')
-    out += ['', '<sub>Small: the time added to Flutter alone. '
+    out += ['', '<sub>Small: the time added to Flutter alone, compared within each '
+            'run, then the median. It can differ from the difference of the '
+            'two medians shown. '
             f"{source(data)} ([run]({data['run_url']})).</sub>", '']
     return '\n'.join(out)
 
