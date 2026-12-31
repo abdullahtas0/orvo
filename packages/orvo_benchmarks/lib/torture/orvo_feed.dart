@@ -49,37 +49,30 @@ final feed = paged<int, String>((ref, page) async {
   ], next: rows.length == pageSize ? page + 1 : null);
 }, first: 1);
 
-final sendLike = action((ref, String id) async {
-  await ref.read(storyApi).like(id);
-  ref.invalidate(story(id));
-}, name: 'sendLike');
+final sendLike = action(
+  (ref, String id) => ref.read(storyApi).like(id),
+  name: 'sendLike',
+);
 
+StoryRow liked(StoryRow s) =>
+    s.liked ? s : (id: s.id, likes: s.likes + 1, liked: true);
+
+/// A like in the queue shows on its story, after a restart too.
 final likeQueue = offlineQueue(
   key: 'likes',
-  actions: [sendLike.queued(id: 'like', codec: PersistCodec.string)],
+  actions: [
+    sendLike.queued(
+      id: 'like',
+      codec: PersistCodec.string,
+      changes: (id) => [story(id).change(liked)],
+    ),
+  ],
 );
 
 final likeStory = action((ref, String id) async {
   if (!ref.read(online)) return ref.enqueue(likeQueue, sendLike, id);
-  await ref.optimistic(
-    story(id),
-    (s) => s.liked ? s : (id: s.id, likes: s.likes + 1, liked: true),
-    () => ref.read(storyApi).like(id),
-  );
+  await ref.optimistic(story(id), liked, () => ref.read(storyApi).like(id));
 }, name: 'likeStory');
-
-/// A story as shown: liked too while its like waits in the queue.
-final shown = family(
-  (String id) => derived<StoryRow?>((ref) {
-    final s = ref.watch(story(id)).valueOrNull;
-    final waiting = ref
-        .watch(likeQueue.status)
-        .pending
-        .any((call) => call.argument == id);
-    if (s == null || !waiting || s.liked) return s;
-    return (id: s.id, likes: s.likes + 1, liked: true);
-  }),
-);
 // #endregion feature
 
 /// The device storage as orvo's store.
@@ -134,7 +127,7 @@ final class OrvoFeed implements FeedHarness {
   @override
   void open(String id) {
     _c.set(opened.to(id));
-    _listeners.add(_c.listen(shown(id), (_, _) {}));
+    _listeners.add(_c.listen(story(id), (_, _) {}));
   }
 
   @override
@@ -162,12 +155,12 @@ final class OrvoFeed implements FeedHarness {
       query: _c.read(searchText),
       items: [
         for (final i in page.valueOrNull?.items ?? const <String>[])
-          ?_c.read(shown(i)),
+          ?_c.read(story(i)).valueOrNull,
       ],
       loading:
           page is AsyncLoading || (page.valueOrNull?.isLoadingMore ?? false),
       hasMore: page.valueOrNull?.hasMore ?? false,
-      detail: id.isEmpty ? null : _c.read(shown(id)),
+      detail: id.isEmpty ? null : _c.read(story(id)).valueOrNull,
       likeError: _c.read(likeStory).error,
     );
   }

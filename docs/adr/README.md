@@ -80,3 +80,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0051](0051-degere-bagli-polling.md) | Değere bağlı polling: `refetchIntervalFor` | Kabul |
 | [0052](0052-lint-eszamanlilik-politikasi.md) | Lint: dokunuşla başlayan action'ın eşzamanlılık politikası | Kabul |
 | [0053](0053-anahtar-basina-eszamanlilik.md) | Anahtar başına eşzamanlılık: `concurrencyKey` | Kabul |
+| [0054](0054-kuyruktaki-cagrinin-degisikligi.md) | Kuyruktaki çağrının değişikliği ekranda: `queued(changes:)` | Kabul |

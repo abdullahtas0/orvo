@@ -745,6 +745,7 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 - riverpod and bloc have no offline queue and no state restoration, so those parts are hand-written there: in riverpod as persisted notifiers, in bloc as hydrated cubits.
 - orvo's list holds ids and each row reads the story's `query`, so the detail and the row cannot disagree. The other two keep the rows in the list's state and update them on a like.
 - orvo's `paged` does not reload on reconnect by itself (unlike `query`), so its fetch watches `online`, one line. The other two do the same by hand.
+- **2026-12-31 (#107):** orvo's feature is 50 lines. The queued like declares what it changes (`queued(changes:)`, ADR-0054), so the definition that computed the waiting like by hand is gone. The same eight scenarios pass; the other two are unchanged.
 
 ## Round 16 (2026-12-31): orvo, bloc and riverpod on GitHub's machine
 

@@ -105,4 +105,5 @@ class StoryTitle extends OrvoWidget {
 ```
 - A write that answers with the changed object: `ref.setData(def, (current) => ...)` from `package:orvo/query.dart` puts it in without a reload (a `paged` list keeps its pages). `ref.optimistic(..., reload: false)` keeps a confirmed optimistic change without reloading.
 - One tap changing several server values (list, detail, counter): `ref.optimisticAll([todos.change(...), todo.changeEach(...), count.change(...)], () => api.call())` from `package:orvo/query.dart`; all are undone together on failure. Rows of a `paged` list: `page.withItems(...)`.
+- A write that must survive being offline: `offlineQueue` from `package:orvo/persist.dart`, with `changes: (id) => [todos.change(...)]` in `action.queued(...)` so its effect shows while it waits, also after a restart. Do not build the target's optimistic data from `status.pending`; a badge that counts the waiting calls is fine. Read the queue's `status` at startup.
 - Dio: `ref.cancelSignal.onCancel(token.cancel)`; package:http: `abortTrigger: ref.cancelSignal.whenCancelled`.
