@@ -81,7 +81,7 @@ void main() {
       ('bloc 9.2.3', 'bloc_search.dart'),
     ]) {
       final m = measure(File('lib/simplicity/$file').readAsStringSync());
-      rows.add('| $lib | ${m.lines} | ${m.types} | ${m.imports} |');
+      rows.add('| $lib | ${m.lines} | ${m.types} | ${m.packages.length} |');
     }
     // ignore: avoid_print
     print(
@@ -96,7 +96,7 @@ void main() {
 
 /// Size of the feature region of an implementation file: non-blank,
 /// non-comment lines, classes the user declares, and imported packages besides the library itself and dart: libraries.
-({int lines, int types, int imports}) measure(String source) {
+({int lines, int types, List<String> packages}) measure(String source) {
   final region = source
       .split('// #region feature\n')[1]
       .split('// #endregion feature')[0];
@@ -107,14 +107,14 @@ void main() {
   final types = lines
       .where((l) => RegExp(r'^(final |abstract |sealed )?class ').hasMatch(l))
       .length;
-  final imports = RegExp(r"^import 'package:(\w+)/", multiLine: true)
+  final packages = RegExp(r"^import 'package:(\w+)/", multiLine: true)
       .allMatches(source)
-      .map((m) => m.group(1))
+      .map((m) => m.group(1)!)
       .where(
         (p) =>
             !const {'orvo', 'riverpod', 'bloc', 'orvo_benchmarks'}.contains(p),
       )
       .toSet()
-      .length;
-  return (lines: lines.length, types: types, imports: imports);
+      .toList();
+  return (lines: lines.length, types: types, packages: packages);
 }

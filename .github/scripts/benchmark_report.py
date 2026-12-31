@@ -1,10 +1,11 @@
 """Builds the public benchmark page from the runs of benchmark.yml.
 
-Usage: benchmark_report.py RUNS_DIR OUT_DIR
+Usage: benchmark_report.py RUNS_DIR BEHAVIOR_DIR OUT_DIR
 
 RUNS_DIR/run-<n>/ holds one run's output of packages/orvo_flutter_benchmarks
 (builds_ and writes_<workload>_<library>.json, one time per frame, and
-rebuild_<workload>_<library>.timeline_summary.json). Writes OUT_DIR/README.md and
+rebuild_<workload>_<library>.timeline_summary.json). BEHAVIOR_DIR is described
+in behavior_report.py. Writes OUT_DIR/README.md and
 OUT_DIR/latest.json. A missing result is an error: no page is better than a
 page with a hole. Design: specs/001-public-benchmark.
 """
@@ -17,6 +18,8 @@ import re
 import statistics
 import subprocess
 import sys
+
+import behavior_report
 
 WORKLOADS = {
     'burst': '100 separate writes per frame',
@@ -109,10 +112,10 @@ def page(data):
     repo = f"https://github.com/{data['repository']}"
     versions = data['versions']
     out = [
-        '# orvo, bloc and riverpod: frame cost',
+        '# orvo, bloc and riverpod: behavior, code and frame cost',
         '',
-        'The same Flutter app, written with each library and measured on '
-        "GitHub's machine. This page is written by the "
+        'The same features, written with each library, then tested and '
+        "measured on GitHub's machine. This page is written by the "
         f"[`benchmark` workflow]({repo}/actions/workflows/benchmark.yml), "
         'not by hand.',
         '',
@@ -121,15 +124,21 @@ def page(data):
         f"[`{data['commit'][:7]}`]({repo}/tree/{data['commit']})",
         f"- **Versions:** orvo {versions['orvo']}, flutter_riverpod "
         f"{versions['flutter_riverpod']}, flutter_bloc "
-        f"{versions['flutter_bloc']}, Flutter {data['flutter']}",
+        f"{versions['flutter_bloc']}, Flutter {data['flutter']}; without "
+        f"Flutter, riverpod {versions['riverpod']} and bloc "
+        f"{versions['bloc']}",
         f"- **Machine:** {data['machine']}, Linux desktop, profile mode",
+        '',
+        *behavior_report.section(data['behavior']),
+        '',
+        '## Frame cost',
         '',
         '1000 cells each show their own value. The time is what one frame '
         'costs on the UI thread: the writes, then the frame build. Lower is '
         'better, and the fastest is first.',
     ]
     for workload, title in WORKLOADS.items():
-        out += ['', f'## {title}', '',
+        out += ['', f'### {title}', '',
                 '| Library | Frame | Fastest and slowest run | Slow frames (p90) '
                 '| Added to Flutter | Against orvo |',
                 '|---|---|---|---|---|---|']
@@ -159,7 +168,8 @@ def page(data):
         '',
         '## Limits',
         '',
-        "- The benchmark is written by orvo's author. That is why the code, "
+        "- The features and the benchmark are written by orvo's author. That "
+        'is why the code, '
         'the raw results and the workflow are public.',
         '- It runs on a shared Linux machine, not a phone. Compare the '
         'libraries within one table, not the milliseconds with your device '
@@ -176,6 +186,12 @@ def page(data):
         f"- [The app]({repo}/blob/{data['commit']}/packages/"
         'orvo_flutter_benchmarks/lib/main.dart). If a library can be written '
         'better, a pull request is welcome.',
+        f"- [The story feed]({repo}/tree/{data['commit']}/packages/"
+        'orvo_benchmarks/lib/torture), [its test]'
+        f"({repo}/blob/{data['commit']}/packages/orvo_benchmarks/test/"
+        'torture_test.dart) and [the checks of the reactive core]'
+        f"({repo}/blob/{data['commit']}/packages/orvo_benchmarks/bin/"
+        'correctness.dart).',
         '- The method is the one in '
         "[Flutter's documentation](https://docs.flutter.dev/cookbook/testing/"
         'integration/profiling): an integration test with `traceAction`, in '
@@ -196,7 +212,7 @@ def machine():
 
 
 def main():
-    runs_dir, out_dir = map(pathlib.Path, sys.argv[1:3])
+    runs_dir, behavior_dir, out_dir = map(pathlib.Path, sys.argv[1:4])
     runs = sorted(runs_dir.glob('run-*'))
     env = os.environ
     lock = pathlib.Path('pubspec.lock').read_text()
@@ -220,7 +236,10 @@ def main():
             'orvo': re.search(r'^version: (\S+)', pubspec, re.M)[1],
             'flutter_riverpod': locked(lock, 'flutter_riverpod'),
             'flutter_bloc': locked(lock, 'flutter_bloc'),
+            'riverpod': locked(lock, 'riverpod'),
+            'bloc': locked(lock, 'bloc'),
         },
+        'behavior': behavior_report.collect(behavior_dir),
         'results': collect(runs),
     }
     out_dir.mkdir(parents=True, exist_ok=True)

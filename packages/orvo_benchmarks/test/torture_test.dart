@@ -1,6 +1,9 @@
 // The story feed written with orvo, riverpod and bloc (lib/torture/): the
 // same behavior test against all three, then the size of each
-// implementation. Reported in packages/orvo/benchmark/RESULTS.md.
+// implementation. Reported in packages/orvo/benchmark/RESULTS.md and, by the
+// benchmark workflow, on the public page: with FEED_CODE_JSON set, the sizes
+// are also written to that file.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:orvo_benchmarks/torture/bloc_feed.dart';
@@ -20,6 +23,39 @@ final harnesses = <String, FeedHarness Function()>{
   'orvo': OrvoFeed.new,
   'riverpod': RiverpodFeed.new,
   'bloc': BlocFeed.new,
+};
+
+/// What an implementation contains code for, because it calls neither the
+/// library nor a package for it. Scenario -> library -> what.
+const byHand = {
+  'search is debounced: one request for the final text': {
+    'riverpod': 'a delay, then a check for a newer query',
+  },
+  'a newer query aborts the one in flight; its result never shows': {
+    'riverpod': 'an abort signal completed in `onDispose`',
+    'bloc': 'an abort signal per query',
+  },
+  'infinite scroll: pages, no double load, the end is known': {
+    'riverpod': 'the pages, and the guard against a double load',
+    'bloc': 'the pages',
+  },
+  'a like shows at once in the detail and the list row': {
+    'riverpod': 'an update of both notifiers',
+    'bloc': 'a stream that updates both blocs',
+  },
+  'a refused like goes back in both places, with the error': {
+    'riverpod': 'the rollback',
+    'bloc': 'the rollback',
+  },
+  'offline: the like shows, waits, survives a restart, then is sent': {
+    'orvo': 'showing the waiting like',
+    'riverpod': 'the queue, and showing the waiting like',
+    'bloc': 'the queue, and showing the waiting like',
+  },
+  'after process death: the same query and the same open story': {
+    'riverpod': 'notifiers saved with the experimental `persist`',
+    'bloc': 'JSON of each bloc, saved with `hydrated_bloc`',
+  },
 };
 
 List<String> ids(FeedHarness f) => [for (final r in f.view.items) r.id];
@@ -162,13 +198,19 @@ void main() {
 
   test('size of each implementation (printed for RESULTS.md)', () {
     final rows = <String>[];
+    final libraries = <String, Object>{};
     for (final (lib, file) in [
       ('orvo', 'orvo_feed.dart'),
       ('riverpod 3.5.0', 'riverpod_feed.dart'),
       ('bloc 9.2.3', 'bloc_feed.dart'),
     ]) {
       final m = measure(File('lib/torture/$file').readAsStringSync());
-      rows.add('| $lib | ${m.lines} | ${m.types} | ${m.imports} |');
+      rows.add('| $lib | ${m.lines} | ${m.types} | ${m.packages.length} |');
+      libraries[lib.split(' ').first] = {
+        'lines': m.lines,
+        'types': m.types,
+        'packages': m.packages,
+      };
     }
     // ignore: avoid_print
     print(
@@ -178,5 +220,10 @@ void main() {
         ...rows,
       ].join('\n'),
     );
+    if (Platform.environment['FEED_CODE_JSON'] case final path?) {
+      File(path).writeAsStringSync(
+        jsonEncode({'libraries': libraries, 'byHand': byHand}),
+      );
+    }
   });
 }
