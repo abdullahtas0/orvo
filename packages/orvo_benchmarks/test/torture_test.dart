@@ -48,7 +48,6 @@ const byHand = {
     'bloc': 'the rollback',
   },
   'offline: the like shows, waits, survives a restart, then is sent': {
-    'orvo': 'showing the waiting like',
     'riverpod': 'the queue, and showing the waiting like',
     'bloc': 'the queue, and showing the waiting like',
   },

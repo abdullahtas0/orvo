@@ -23,16 +23,8 @@ class OrvoLintPlugin extends Plugin {
 
   @override
   void register(PluginRegistry registry) {
+    allRules().forEach(registry.registerWarningRule);
     registry
-      ..registerWarningRule(WatchInEventHandler())
-      ..registerWarningRule(DefinitionInBuild())
-      ..registerWarningRule(MissingCancelSignal())
-      ..registerWarningRule(AsyncDataOnlySwitch())
-      ..registerWarningRule(InlineSelect())
-      ..registerWarningRule(RefreshWithoutWait())
-      ..registerWarningRule(SideEffectInDerived())
-      ..registerWarningRule(WatchFieldInLoad())
-      ..registerWarningRule(ActionWithoutPolicy())
       ..registerFixForRule(WatchInEventHandler.code, UseRead.new)
       ..registerFixForRule(MissingCancelSignal.code, PassCancelSignal.new)
       ..registerFixForRule(ActionWithoutPolicy.code, AddPolicy.new)

@@ -29,7 +29,9 @@ typedef ContainerList = ({int protocol, List<ContainerInfo> containers});
 ContainerList parseContainers(Map<String, Object?> json) => (
   protocol: json['protocol'] as int? ?? 0,
   containers: [
-    for (final c in (json['containers'] as List? ?? const []).cast<Map>())
+    for (final c
+        in (json['containers'] as List? ?? const [])
+            .cast<Map<dynamic, dynamic>>())
       ContainerInfo.fromJson(c.cast<String, Object?>()),
   ],
 );
@@ -210,7 +212,8 @@ final class EventData {
 /// dropped because the batch was full.
 (List<EventData>, int) parseBatch(Map<String, Object?> data) => (
   [
-    for (final e in (data['events'] as List? ?? const []).cast<Map>())
+    for (final e
+        in (data['events'] as List? ?? const []).cast<Map<dynamic, dynamic>>())
       EventData.fromJson(e.cast<String, Object?>()),
   ],
   data['dropped'] as int? ?? 0,
@@ -347,7 +350,8 @@ const HistoryData emptyHistory = (cursor: null, entries: <HistoryEntry>[]);
 HistoryData parseHistory(Map<String, Object?> json) => (
   cursor: json['cursor'] as int?,
   entries: [
-    for (final e in (json['entries'] as List? ?? const []).cast<Map>())
+    for (final e
+        in (json['entries'] as List? ?? const []).cast<Map<dynamic, dynamic>>())
       HistoryEntry.fromJson(e.cast<String, Object?>()),
   ],
 );
@@ -419,11 +423,13 @@ const QueriesData emptyQueries = (
 QueriesData parseQueries(Map<String, Object?> json) => (
   online: json['online'] as bool? ?? true,
   queries: [
-    for (final q in (json['queries'] as List? ?? const []).cast<Map>())
+    for (final q
+        in (json['queries'] as List? ?? const []).cast<Map<dynamic, dynamic>>())
       QueryInfo(q.cast<String, Object?>()),
   ],
   tools: [
-    for (final t in (json['tools'] as List? ?? const []).cast<Map>())
+    for (final t
+        in (json['tools'] as List? ?? const []).cast<Map<dynamic, dynamic>>())
       ToolInfo(t.cast<String, Object?>()),
   ],
 );

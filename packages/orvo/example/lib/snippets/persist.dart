@@ -6,6 +6,7 @@ import 'package:orvo/orvo.dart';
 // #region persist_import
 import 'package:orvo/persist.dart';
 // #endregion persist_import
+import 'package:orvo/query.dart';
 import 'package:orvo/restore.dart' show restorable;
 
 class Note {
@@ -155,3 +156,37 @@ class PendingBadge extends OrvoWidget {
   }
 }
 // #endregion offline_queue
+
+typedef Todo = ({String id, String title});
+
+final class TodoListApi extends TodoApi {
+  Future<List<Todo>> list() async => const [];
+}
+
+final todoListApi = state((ref) => TodoListApi(), name: 'todoListApi');
+
+// #region queue_changes
+final todos = query((ref) => ref.watch(todoListApi).list(), name: 'todos');
+
+final removeTodo = action(
+  (ref, String id) => ref.read(todoListApi).delete(id),
+  name: 'removeTodo',
+);
+
+final removals = offlineQueue(
+  key: 'todos.removals',
+  actions: [
+    removeTodo.queued(
+      id: 'removeTodo',
+      codec: PersistCodec.string,
+      changes: (id) => [
+        todos.change((list) => [...list.where((todo) => todo.id != id)]),
+      ],
+    ),
+  ],
+);
+
+// The todo is gone from every screen at once, and stays gone after a restart.
+Future<void> remove(Ref ref, String id) =>
+    ref.enqueue(removals, removeTodo, id);
+// #endregion queue_changes

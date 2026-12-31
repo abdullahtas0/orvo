@@ -209,6 +209,48 @@ class PendingBadge extends OrvoWidget {
 - **`ref.enqueue`** stores the call (in `persistStore`, at once) and returns when it is stored. The call runs when the device is `online`, after every call queued before it.
 - **One at a time, in order.** A failure while offline waits for the connection. A failure while online is retried with the queue's `retry` policy.
 - **When the policy gives up**, the queue stops, because later calls may depend on this one. `status.isBlocked` and `status.lastError` show it; `ref.retryQueue` tries again, `ref.discardHead` drops the call.
+- **Stored calls that cannot be read are kept.** If the store fails, or the stored list cannot be decoded, the queue reads again with its `retry` policy and then stops, with a `PersistError` in `status.lastError`. No call runs before the unread ones, and `await ref.enqueue` waits, so do not block the screen on it. `ref.retryQueue` reads again, as does bringing the app back to the front; `ref.discardHead` gives the unread calls up and goes on with the new ones. (An action's own `codec` that cannot decode one argument is a failure of that call, as above.)
 - **At least once.** A call leaves the queue only after it succeeded. If the app dies after the server applied a call but before it left the queue, it is sent again on the next start. So make queued actions safe to repeat: create ids on the device, as above.
 - **Start it.** Calls left by an earlier session start when the queue is first read: watch `status` somewhere (the badge above), or read it at startup.
 - **`queued` names the action in storage.** Keep the `id` when you rename the action.
+
+### Showing what a waiting call changes
+
+A call can wait for hours, and the user should see its effect meanwhile. Declare it with `changes`, and every screen that shows the target has it ([ADR-0054](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0054-kuyruktaki-cagrinin-degisikligi.md)):
+
+```dart
+import 'package:orvo/query.dart';
+```
+
+```dart
+final todos = query((ref) => ref.watch(todoListApi).list(), name: 'todos');
+
+final removeTodo = action(
+  (ref, String id) => ref.read(todoListApi).delete(id),
+  name: 'removeTodo',
+);
+
+final removals = offlineQueue(
+  key: 'todos.removals',
+  actions: [
+    removeTodo.queued(
+      id: 'removeTodo',
+      codec: PersistCodec.string,
+      changes: (id) => [
+        todos.change((list) => [...list.where((todo) => todo.id != id)]),
+      ],
+    ),
+  ],
+);
+
+// The todo is gone from every screen at once, and stays gone after a restart.
+Future<void> remove(Ref ref, String id) =>
+    ref.enqueue(removals, removeTodo, id);
+```
+
+- **From `ref.enqueue` until the call leaves the queue**, the change is on top of the server's data, in the order of the calls. Data that arrives meanwhile, a screen opened later and a restart do not lose it.
+- **When the call succeeds**, the target reloads and the change stays until that data arrives. The action does not need to invalidate it. With `reload: false` the change becomes part of the data instead; use that for a `paged` list, whose reload would drop its loaded pages.
+- **While the queue is stopped** on a failed call, its change stays, because the call is still waiting. Show `status.isBlocked`; `ref.discardHead` undoes that call's change only.
+- **Make a change safe to repeat**, as with `ref.optimistic`: data may arrive that has it already. Removing twice is fine; a counter needs a check, such as `s.liked ? s : s.like()`.
+- **After a restart** the changes show once the queue has started, so read its `status` at startup.
+- **In a scope**, the change shows on targets the scope shares with the queue's container. A target the scope computes itself, because of an override, does not get it: its data may come from another server.

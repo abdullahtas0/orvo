@@ -48,7 +48,8 @@ jobs:
             echo "published=true" >> "$GITHUB_OUTPUT"
           fi
       - run: dart pub get
-      - run: dart test
+      # The own-code test needs Flutter; it runs in ci.yml.
+      - run: dart test --exclude-tags own-code
       - name: Dry run
         if: steps.pubdev.outputs.published != 'true'
         run: dart pub publish --dry-run

@@ -509,7 +509,7 @@ final results = asyncDerived((ref) async {
 
 That is the whole feature: 13 lines, no class and no extra package, counted by its [behavior test](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo_benchmarks/test/simplicity_test.dart).
 
-A story feed with everything production apps need at once takes 57 lines: the same search, infinite scroll, a like that shows at once in the detail and in the list and goes back if the server refuses, likes made offline that are stored and sent when the connection returns (also after the app was killed), and the app reopening where the user left it after the OS killed it. One behavior test of eight scenarios checks it ([code](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_benchmarks/lib/torture)).
+A story feed with everything production apps need at once takes 50 lines: the same search, infinite scroll, a like that shows at once in the detail and in the list and goes back if the server refuses, likes made offline that are stored and sent when the connection returns (also after the app was killed), and the app reopening where the user left it after the OS killed it. One behavior test of eight scenarios checks it ([code](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_benchmarks/lib/torture)).
 
 ## What it costs
 
@@ -1058,6 +1058,39 @@ debounce     A ┄┄✕                 only the last call of a burst runs,
 | Writes that must keep their order (analytics, sync) | `queue` |
 | Reacting to typing or sliders | `debounce` |
 | Independent work | `concurrent` (the default) |
+
+## A policy per item
+
+A policy applies to all calls of the action together: with `drop`, a tap on one heart in a list is ignored while another one is being sent. `concurrencyKey` applies it per key instead ([INV-73](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)):
+
+```dart
+final favorites = state((ref) => const <int>{}, name: 'favorites');
+
+// Two products at the same time; one product's taps in order.
+final sendFavorite = action(
+  (ref, int id) {
+    final on = ref.read(favorites).contains(id); // what the screen shows now
+    return ref.read(payments).track('favorite $id: $on');
+  },
+  concurrency: Concurrency.queue,
+  concurrencyKey: (int id) => id,
+  name: 'sendFavorite',
+);
+
+void tapFavorite(Ref ref, int id) {
+  ref.update(
+    favorites,
+    (ids) => ids.contains(id) ? ({...ids}..remove(id)) : {...ids, id},
+  );
+  ref.run(sendFavorite, id);
+}
+```
+
+Two quick taps on one heart send "on", then "off", so the server ends with what the screen shows. With `concurrent` the two requests race, and the first tap can win.
+
+- The key is computed from the argument and compared by value. Write the type of its parameter: Dart does not infer it.
+- It works with every policy: `drop` for a "buy" button on each row, `restart` for saving each note, `debounce` for each quantity field.
+- The action still has one state, that of the run started last. If each row shows its own progress, keep the busy ids in a `state`.
 
 ## Running an action
 
@@ -2477,9 +2510,51 @@ class PendingBadge extends OrvoWidget {
 - **`ref.enqueue`** stores the call (in `persistStore`, at once) and returns when it is stored. The call runs when the device is `online`, after every call queued before it.
 - **One at a time, in order.** A failure while offline waits for the connection. A failure while online is retried with the queue's `retry` policy.
 - **When the policy gives up**, the queue stops, because later calls may depend on this one. `status.isBlocked` and `status.lastError` show it; `ref.retryQueue` tries again, `ref.discardHead` drops the call.
+- **Stored calls that cannot be read are kept.** If the store fails, or the stored list cannot be decoded, the queue reads again with its `retry` policy and then stops, with a `PersistError` in `status.lastError`. No call runs before the unread ones, and `await ref.enqueue` waits, so do not block the screen on it. `ref.retryQueue` reads again, as does bringing the app back to the front; `ref.discardHead` gives the unread calls up and goes on with the new ones. (An action's own `codec` that cannot decode one argument is a failure of that call, as above.)
 - **At least once.** A call leaves the queue only after it succeeded. If the app dies after the server applied a call but before it left the queue, it is sent again on the next start. So make queued actions safe to repeat: create ids on the device, as above.
 - **Start it.** Calls left by an earlier session start when the queue is first read: watch `status` somewhere (the badge above), or read it at startup.
 - **`queued` names the action in storage.** Keep the `id` when you rename the action.
+
+### Showing what a waiting call changes
+
+A call can wait for hours, and the user should see its effect meanwhile. Declare it with `changes`, and every screen that shows the target has it ([ADR-0054](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0054-kuyruktaki-cagrinin-degisikligi.md)):
+
+```dart
+import 'package:orvo/query.dart';
+```
+
+```dart
+final todos = query((ref) => ref.watch(todoListApi).list(), name: 'todos');
+
+final removeTodo = action(
+  (ref, String id) => ref.read(todoListApi).delete(id),
+  name: 'removeTodo',
+);
+
+final removals = offlineQueue(
+  key: 'todos.removals',
+  actions: [
+    removeTodo.queued(
+      id: 'removeTodo',
+      codec: PersistCodec.string,
+      changes: (id) => [
+        todos.change((list) => [...list.where((todo) => todo.id != id)]),
+      ],
+    ),
+  ],
+);
+
+// The todo is gone from every screen at once, and stays gone after a restart.
+Future<void> remove(Ref ref, String id) =>
+    ref.enqueue(removals, removeTodo, id);
+```
+
+- **From `ref.enqueue` until the call leaves the queue**, the change is on top of the server's data, in the order of the calls. Data that arrives meanwhile, a screen opened later and a restart do not lose it.
+- **When the call succeeds**, the target reloads and the change stays until that data arrives. The action does not need to invalidate it. With `reload: false` the change becomes part of the data instead; use that for a `paged` list, whose reload would drop its loaded pages.
+- **While the queue is stopped** on a failed call, its change stays, because the call is still waiting. Show `status.isBlocked`; `ref.discardHead` undoes that call's change only.
+- **Make a change safe to repeat**, as with `ref.optimistic`: data may arrive that has it already. Removing twice is fine; a counter needs a check, such as `s.liked ? s : s.like()`.
+- **After a restart** the changes show once the queue has started, so read its `status` at startup.
+- **In a scope**, the change shows on targets the scope shares with the queue's container. A target the scope computes itself, because of an override, does not get it: its data may come from another server.
 
 
 ---
@@ -2845,6 +2920,7 @@ description: >-
   - `Concurrency.restart`: cancel the old run, start the new one (search, save latest).
   - `Concurrency.queue`: run one after another (ordered writes).
   - `Concurrency.debounce(duration)`: run only after calls stop for `duration` (typing).
+- The policy applies to all calls together. For the same button on many items (like, buy, save a row) add `concurrencyKey: (Item item) => item.id` (write the parameter type): items run at the same time, calls for one item follow the policy.
 - Pass `ref.cancelSignal` to I/O so a restarted or disposed run stops its request. Use `ref.cancelSignal.onCancel(...)` to abort immediately, `isCancelled` to check after an `await`.
 - `ref.watch(actionDef)` gives the latest run as an `AsyncValue`; use `.isLoading` to disable a button while saving.
 - `ref.run` never throws, so it is safe in `onPressed` without `await`. It returns the result, or `null` when the run failed (the error is in the action's state) or did not run (dropped, superseded, debounced, disposed). When you need the outcome, use `ref.attempt(action, arg)` and switch on `ActionDone` / `ActionFailed` / `ActionSkipped` (a dropped double tap is skipped, not failed). If the UI changed optimistically before the call, roll back on `ActionFailed() || ActionSkipped()`: a skipped call did not save. `ref.runOrThrow` gives the same outcome as an exception (`ActionCancelled`, OV008, when it did not run).
@@ -3005,6 +3081,7 @@ class StoryTitle extends OrvoWidget {
 ```
 - A write that answers with the changed object: `ref.setData(def, (current) => ...)` from `package:orvo/query.dart` puts it in without a reload (a `paged` list keeps its pages). `ref.optimistic(..., reload: false)` keeps a confirmed optimistic change without reloading.
 - One tap changing several server values (list, detail, counter): `ref.optimisticAll([todos.change(...), todo.changeEach(...), count.change(...)], () => api.call())` from `package:orvo/query.dart`; all are undone together on failure. Rows of a `paged` list: `page.withItems(...)`.
+- A write that must survive being offline: `offlineQueue` from `package:orvo/persist.dart`, with `changes: (id) => [todos.change(...)]` in `action.queued(...)` so its effect shows while it waits, also after a restart. Do not build the target's optimistic data from `status.pending`; a badge that counts the waiting calls is fine. Read the queue's `status` at startup.
 - Dio: `ref.cancelSignal.onCancel(token.cancel)`; package:http: `abortTrigger: ref.cancelSignal.whenCancelled`.
 
 

@@ -31,8 +31,8 @@ abstract interface class Ref {
   T read<T>(NodeDef<T> def);
   void set(StateWrite<Object?> write);
   void update<T>(NodeDef<T> def, T Function(T current) update);
-  Future<T?> run<A, T>(NodeDef<T> action, A argument);
-  Future<T> runOrThrow<A, T>(NodeDef<T> action, A argument);
+  Future<T?> run<A, T>(ActionDef<A, T> action, A argument);
+  Future<T> runOrThrow<A, T>(ActionDef<A, T> action, A argument);
 }
 abstract interface class AsyncRef implements Ref {
   CancelSignal get cancelSignal;
@@ -43,7 +43,7 @@ abstract interface class ActionRef implements Ref {
 Def<T> state<T>(T Function(Ref ref) initial) => Def<T>();
 Def<T> derived<T>(T Function(Ref ref) compute) => Def<T>();
 Def<T> asyncDerived<T>(Future<T> Function(AsyncRef ref) compute) => Def<T>();
-class ActionDef<A, T> extends Def<T> {}
+class ActionDef<A, T> extends Def<AsyncValue<T>> {}
 class Concurrency {
   const Concurrency();
   static const concurrent = Concurrency();
@@ -60,10 +60,10 @@ ActionDef<Null, T> task<T>(
 }) => ActionDef<Null, T>();
 Def<T> query<T>(Future<T> Function(AsyncRef ref) load) => Def<T>();
 extension ActionControls on Ref {
-  Future<T?> trigger<T>(NodeDef<T> action) async => null;
-  Future<T> triggerOrThrow<T>(NodeDef<T> action) => throw StateError('');
-  Future<Object?> attempt<A, T>(NodeDef<T> action, A argument) async => null;
-  Future<Object?> attemptTrigger<T>(NodeDef<T> action) async => null;
+  Future<T?> trigger<T>(ActionDef<Null, T> action) async => null;
+  Future<T> triggerOrThrow<T>(ActionDef<Null, T> action) => throw StateError('');
+  Future<Object?> attempt<A, T>(ActionDef<A, T> action, A argument) async => null;
+  Future<Object?> attemptTrigger<T>(ActionDef<Null, T> action) async => null;
 }
 extension QueryData on Ref {
   bool setData<T>(NodeDef<Object?> def, T Function(T current) update) => false;
@@ -84,6 +84,8 @@ extension NodeDefSelect<T> on NodeDef<T> {
 sealed class AsyncValue<T> {
   const AsyncValue();
   bool get hasValue => false;
+  bool get isLoading => false;
+  Object? get error => null;
   T get requireValue => throw StateError('none');
   T? get valueOrNull => null;
 }
@@ -97,6 +99,7 @@ final class AsyncLoading<T> extends AsyncValue<T> {
 }
 final class AsyncError<T> extends AsyncValue<T> {
   const AsyncError(this.error);
+  @override
   final Object error;
 }
 final class AsyncIdle<T> extends AsyncValue<T> {
@@ -1120,6 +1123,475 @@ void build(Ref ref, bool valid) {
         'final pay = action((ref, int a) async => send(a));',
     'button(onPressed: () => ref.run(pay, 1));',
   );
+
+  Future<void> test_function_passed_as_handler() => reports(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  button(onPressed: start);',
+  );
+
+  Future<void> test_function_passed_under_another_condition() => reports(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  button(onPressed: valid ? start : null);',
+  );
+
+  Future<void> test_function_called_by_a_handler() => reports(
+    _pay,
+    'void start(Ref ref) => ref.run(pay, 1);\n'
+    '  button(onPressed: () => start(ref));',
+  );
+
+  Future<void> test_function_not_started_by_an_event() => silent(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  start();\n'
+    '  button(onCreate: start);',
+  );
+
+  Future<void> test_function_disabled_while_it_runs() => silent(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  button(onPressed: isBusy(ref.watch(pay)) ? null : start);',
+  );
+
+  Future<void> test_function_disabled_at_one_of_two_buttons() => reports(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  button(onPressed: isBusy(ref.watch(pay)) ? null : start);\n'
+    '  button(onPressed: start);',
+  );
+
+  Future<void> test_method_passed_as_handler() {
+    final source =
+        "import 'package:orvo/orvo.dart';\n$_pay\n$_use}\n"
+        'class Page {\n'
+        '  Page(this.ref);\n'
+        '  final Ref ref;\n'
+        '  void _first() => ref.run(pay, 1);\n'
+        '  void _second() => ref.run(pay, 2);\n'
+        '  void other() => ref.run(pay, 3);\n'
+        '  void build() {\n'
+        '    button(onPressed: _first);\n'
+        '    button(onPressed: this._second);\n'
+        '  }\n'
+        '}\n';
+    return assertDiagnostics(source, [
+      lint(at(source, 'pay, 1'), 3),
+      lint(at(source, 'pay, 2'), 3),
+    ]);
+  }
+
+  /// The handler itself does nothing while the action runs.
+  Future<void> test_returns_early_while_it_runs() => silent(
+    _pay,
+    'button(onPressed: () {\n'
+    '    if (isBusy(ref.read(pay))) return;\n'
+    '    ref.run(pay, 1);\n'
+    '  });',
+  );
+
+  Future<void> test_function_returns_early_while_it_runs() => silent(
+    _pay,
+    'void start() {\n'
+    '    final busy = isBusy(ref.read(pay));\n'
+    '    if (busy) return;\n'
+    '    ref.run(pay, 1);\n'
+    '  }\n'
+    '  button(onPressed: start);',
+  );
+
+  Future<void> test_runs_only_when_not_running() => silent(
+    _pay,
+    'button(onPressed: () { if (!isBusy(ref.read(pay))) ref.run(pay, 1); });',
+  );
+
+  Future<void> test_checks_the_state_after_the_start() {
+    const body =
+        'button(onPressed: () {\n'
+        '    ref.run(pay, 1);\n'
+        '    if (isBusy(ref.read(pay))) return;\n'
+        '  });';
+    final source = app(_pay, body);
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  /// [body] of a handler, in which the action does not start twice.
+  Future<void> handlerSilent(String body) =>
+      silent(_pay, 'button(onPressed: () async { $body });');
+
+  /// [body] of a handler, in which it can.
+  Future<void> handlerReports(String body) {
+    final source = app(_pay, 'button(onPressed: () async { $body });');
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  Future<void> test_handler_returns_while_loading() =>
+      handlerSilent('if (ref.read(pay).isLoading) return; ref.run(pay, 1);');
+
+  Future<void> test_handler_starts_if_not_loading() =>
+      handlerSilent('if (!ref.read(pay).isLoading) ref.run(pay, 1);');
+
+  Future<void> test_handler_starts_in_else_of_loading() => handlerSilent(
+    'if (ref.read(pay).isLoading) { send(1); } else { ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_state_in_a_local() => handlerSilent(
+    'final now = ref.read(pay); if (now.isLoading) return; ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_starts_if_idle_and_valid() =>
+      handlerSilent('if (valid && !ref.read(pay).isLoading) ref.run(pay, 1);');
+
+  Future<void> test_handler_returns_if_invalid_or_loading() => handlerSilent(
+    'if (!valid || ref.read(pay).isLoading) return; ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_returns_if_type_is_loading() => handlerSilent(
+    'if (ref.read(pay) is AsyncLoading) return; ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_starts_if_type_is_idle() =>
+      handlerSilent('if (ref.read(pay) is AsyncIdle) ref.run(pay, 1);');
+
+  Future<void> test_handler_waits_before_the_check() => handlerSilent(
+    'await send(1); if (ref.read(pay).isLoading) return; await ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_another_closure_waits() => handlerSilent(
+    'if (ref.read(pay).isLoading) return; void later() async { await send(1); } later(); ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_starts_only_while_loading() =>
+      handlerReports('if (ref.read(pay).isLoading) ref.run(pay, 1);');
+
+  Future<void> test_handler_starts_in_else_of_not_loading() => handlerReports(
+    'if (!ref.read(pay).isLoading) { send(1); } else { ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_checks_another_part_of_the_state() =>
+      handlerReports(
+        'if (ref.read(pay).error != null) return; ref.run(pay, 1);',
+      );
+
+  Future<void> test_handler_starts_if_idle_or_valid() =>
+      handlerReports('if (valid || !ref.read(pay).isLoading) ref.run(pay, 1);');
+
+  Future<void> test_handler_returns_if_invalid_and_loading() => handlerReports(
+    'if (!valid && ref.read(pay).isLoading) return; ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_starts_if_type_is_loading() =>
+      handlerReports('if (ref.read(pay) is AsyncLoading) ref.run(pay, 1);');
+
+  Future<void> test_handler_waits_after_the_check() => handlerReports(
+    'if (ref.read(pay).isLoading) return; await send(1); ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_waits_after_the_read() => handlerReports(
+    'final busy = ref.read(pay).isLoading; await send(1); if (busy) return; ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_waits_in_the_argument() => handlerReports(
+    'if (ref.read(pay).isLoading) return; ref.run(pay, 1 + await Future.value(1));',
+  );
+
+  /// Read when the button was built: the second tap sees the same value.
+  Future<void> test_handler_checks_a_read_of_the_build() {
+    final source = app(
+      _pay,
+      'final busy = ref.read(pay).isLoading;\n'
+      '  button(onPressed: () { if (busy) return; ref.run(pay, 1); });',
+    );
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  /// The watch builds the button again when the action starts.
+  Future<void> test_handler_checks_a_watch_of_the_build() => silent(
+    _pay,
+    'final busy = ref.watch(pay).isLoading;\n'
+    '  button(onPressed: () { if (busy) return; ref.run(pay, 1); });',
+  );
+
+  Future<void> test_handler_starts_later_in_a_callback() => handlerReports(
+    'if (ref.read(pay).isLoading) return; Future.delayed(Duration.zero, () { ref.run(pay, 1); });',
+  );
+
+  Future<void> test_handler_reads_before_a_callback() => handlerReports(
+    'final now = ref.read(pay); Future.delayed(Duration.zero, () { if (now.isLoading) return; ref.run(pay, 1); });',
+  );
+
+  Future<void> test_handler_assigns_the_check_in_a_branch() => handlerReports(
+    'var busy = false; if (valid) busy = ref.read(pay).isLoading; if (busy) return; ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_assigns_from_itself() => handlerReports(
+    'var busy = false; busy = busy || ref.read(pay).isLoading; if (busy) return; ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_checks_in_the_callback() => handlerSilent(
+    'Future.delayed(Duration.zero, () { '
+    'if (ref.read(pay).isLoading) return; ref.run(pay, 1); });',
+  );
+
+  Future<void> test_caller_checks_and_the_function_starts_later() => reports(
+    _pay,
+    'void start(Ref ref) { Future.delayed(Duration.zero, () { '
+    'ref.run(pay, 1); }); }\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(ref);\n'
+    '  });',
+  );
+
+  /// Not in a function declaration, and no handler.
+  Future<void> test_guard_in_a_top_level_callback() => silent(
+    '$_pay\n'
+        'final again = action((ref, bool stop) async {\n'
+        '  if (stop) return;\n'
+        '  await ref.run(pay, 1);\n'
+        '});',
+    '',
+  );
+
+  Future<void> test_handler_starts_again_in_a_loop() => handlerReports(
+    'final busy = ref.read(pay).isLoading; '
+    'for (var i = 0; i < 2; i++) { if (busy) return; ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_checks_in_the_loop() => handlerSilent(
+    'for (var i = 0; i < 2; i++) { '
+    'if (ref.read(pay).isLoading) return; ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_checks_a_watch_of_the_build_and_waits() {
+    final source = app(
+      _pay,
+      'final busy = ref.watch(pay).isLoading;\n'
+      '  button(onPressed: () async {\n'
+      '    await send(1); if (busy) return; ref.run(pay, 1);\n'
+      '  });',
+    );
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  static const _jobs =
+      'class Job { final pay = action((ref, int a) async => send(a)); }\n'
+      'final left = Job();\nfinal right = Job();';
+
+  Future<void> test_handler_checks_the_action_of_another_object() {
+    final source = app(
+      _jobs,
+      'button(onPressed: () {\n'
+      '    if (ref.read(left.pay).isLoading) return;\n'
+      '    ref.run(right.pay, 1);\n'
+      '  });',
+    );
+    return assertDiagnostics(source, [lint(at(source, 'right.pay, 1'), 9)]);
+  }
+
+  Future<void> test_handler_checks_the_action_of_the_object() => silent(
+    _jobs,
+    'button(onPressed: () {\n'
+    '    if (ref.read(left.pay).isLoading) return;\n'
+    '    ref.run(left.pay, 1);\n'
+    '  });',
+  );
+
+  Future<void> test_handler_checks_through_another_ref() {
+    final source = app(
+      _pay,
+      'final Ref other = ref;\n'
+      '  button(onPressed: () {\n'
+      '    if (other.read(pay).isLoading) return;\n'
+      '    ref.run(pay, 1);\n'
+      '  });',
+    );
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  Future<void> test_caller_gives_the_ref_it_checked() => silent(
+    _pay,
+    'void start(Ref r) => r.run(pay, 1);\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(ref);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_checks_the_second_ref_it_gives() => silent(
+    _pay,
+    'void start(Ref a, Ref b) => b.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(other, ref);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_checks_a_ref_that_does_not_start_it() => reports(
+    _pay,
+    'void start(Ref a, Ref b) => b.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (other.read(pay).isLoading) return;\n'
+    '    start(other, ref);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_checks_the_named_ref_it_gives() => silent(
+    _pay,
+    'void start(Ref a, {required Ref b}) => b.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(other, b: ref);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_checks_another_than_the_named_ref() => reports(
+    _pay,
+    'void start(Ref a, {required Ref b}) => b.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (other.read(pay).isLoading) return;\n'
+    '    start(other, b: ref);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_checks_the_ref_the_function_captured() => silent(
+    _pay,
+    'void start(Ref a) => ref.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(other);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_gives_a_ref_the_function_does_not_start_with() =>
+      reports(
+        _pay,
+        'void start(Ref a) => ref.run(pay, 1);\n'
+        '  final Ref other = ref;\n'
+        '  button(onPressed: () {\n'
+        '    if (other.read(pay).isLoading) return;\n'
+        '    start(other);\n'
+        '  });',
+      );
+
+  Future<void> test_handler_names_the_ref_in_two_ways() => silent(
+    '$_pay\n'
+        'class Screen {\n'
+        '  Screen(this.ref);\n'
+        '  final Ref ref;\n'
+        '  void build() => button(onPressed: () {\n'
+        '    if ((this.ref).read(pay).isLoading) return;\n'
+        '    ref.run(pay, 1);\n'
+        '  });\n'
+        '}',
+    '',
+  );
+
+  Future<void> test_handler_waits_and_starts_in_finally() => handlerReports(
+    'if (ref.read(pay).isLoading) return; '
+    'try { if (valid) { await send(1); return; } } '
+    'finally { ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_waits_and_starts_in_catch() => handlerReports(
+    'if (ref.read(pay).isLoading) return; '
+    'try { if (valid) { await send(1); return; } } '
+    'catch (_) { ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_waits_and_starts_after_a_catch() => handlerReports(
+    'if (ref.read(pay).isLoading) return; '
+    'try { if (valid) { await send(1); return; } } catch (_) {} '
+    'ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_returns_in_the_try_that_starts() => handlerSilent(
+    'if (ref.read(pay).isLoading) return; '
+    'try { if (valid) { await send(1); return; } ref.run(pay, 1); } '
+    'catch (_) {}',
+  );
+
+  Future<void> test_handler_starts_twice_after_one_check() {
+    final source = app(
+      _pay,
+      'button(onPressed: () {\n'
+      '    if (ref.read(pay).isLoading) return;\n'
+      '    ref.run(pay, 1);\n'
+      '    ref.run(pay, 2);\n'
+      '  });',
+    );
+    return assertDiagnostics(source, [lint(at(source, 'pay, 2'), 3)]);
+  }
+
+  Future<void> test_caller_calls_twice_after_one_check() => reports(
+    _pay,
+    'void start(Ref ref) => ref.run(pay, 1);\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(ref);\n'
+    '    start(ref);\n'
+    '  });',
+  );
+
+  Future<void> test_handler_checks_before_each_start() => handlerSilent(
+    'if (ref.read(pay).isLoading) return; ref.run(pay, 1); '
+    'if (ref.read(pay).isLoading) return; ref.run(pay, 2);',
+  );
+
+  Future<void> test_handler_starts_in_one_of_two_branches() => handlerSilent(
+    'if (ref.read(pay).isLoading) return; '
+    'if (valid) { ref.run(pay, 1); } else { ref.run(pay, 2); }',
+  );
+
+  Future<void> test_handler_starts_or_waits_in_a_branch_that_returns() =>
+      handlerSilent(
+        'if (ref.read(pay).isLoading) return; '
+        'if (valid) { await send(1); ref.read(pay); return; } '
+        'ref.run(pay, 2);',
+      );
+
+  Future<void> test_caller_checks_before_it_calls() => silent(
+    _pay,
+    'void start(Ref ref) => ref.run(pay, 1);\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(ref);\n'
+    '  });',
+  );
+
+  Future<void> test_one_of_two_callers_checks() => reports(
+    _pay,
+    'void start(Ref ref) => ref.run(pay, 1);\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(ref);\n'
+    '  });\n'
+    '  button(onPressed: () => start(ref));',
+  );
+
+  Future<void> test_caller_checks_and_the_function_waits() => reports(
+    _pay,
+    'Future<void> start(Ref ref) async { await send(1); ref.run(pay, 1); }\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(ref);\n'
+    '  });',
+  );
+
+  /// Not reactive: the button does not turn off when the action starts.
+  Future<void> test_button_condition_only_reads() {
+    const body =
+        'button(onPressed: isBusy(ref.read(pay)) ? null : '
+        '() => ref.run(pay, 1));';
+    final source = app(_pay, body);
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
 
   Future<void> test_definition_in_another_file() async {
     newFile('$testPackageLibPath/actions.dart', '''

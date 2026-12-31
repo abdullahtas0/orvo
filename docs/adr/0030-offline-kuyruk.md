@@ -59,6 +59,19 @@ Uygulama, bekleyen sayıyı gösteren bir widget'la ya da açılışta bir `read
 - Kuyruk `persisted` makinesiyle tek bir anahtar altında saklanır.
 - Debounce yok: bir kayıt eklenince ya da çıkınca hemen yazılır. Bağlantı yokken eklenen bir çağrı, uygulama hemen ardından öldürülse de kaybolmamalı.
 - Sürüm ve migrasyon `persisted` ile aynı.
+- **Eşzamansız depo** (#119): `persisted`'da depo cevap vermeden yazılan değer kazanır. Bu bir ayar için doğru, kuyruk için veri kaybıdır. Kuyruk bu yüzden iki listeyi birleştirir: önce depodakiler, sonra bu oturumda eklenenler.
+  - Depo cevap verene kadar hiçbir çağrı başlamaz, hiçbir şey yazılmaz ve `discardHead` bir şey yapmaz: en eski çağrı henüz bilinmiyor.
+  - Yeni çağrı `status`'ta hemen görünür. `enqueue`'nun future'ı ise okuma ve yazma bitince tamamlanır.
+  - Yazma hata verirse `PersistError` bildirilir ve future yine tamamlanır: çağrı kuyruktadır, çalışır ve bir sonraki değişiklikte yeniden yazılır.
+  - Container bu arada kapanırsa birleştirme ve yazma yine yapılır. Aynı depoyu hemen ardından açan container, bu iş bitince okur; yoksa biri diğerinin çağrısını silerdi. Aynı anahtarı aynı anda kullanan iki açık container desteklenmez.
+- **Kayıt okunamıyorsa** (#124): `persisted`'da yeni değer okunamayan kaydın yerine geçer. Kuyrukta bu, kullanıcının gönderilmemiş işini siler. Kilitli bir keychain ya da geçici bir G/Ç hatası bir an sonra geçebilir; çözülemeyen bir kaydı da uygulamanın sonraki sürümü okuyabilir. Kuyruk bu yüzden, çalışmayan bir çağrıda (madde 3) ne yapıyorsa onu yapar:
+  - Kayıt kuyruğun `retry` politikasıyla yeniden okunur. Politika vazgeçerse kuyruk durur: `isBlocked` true, `lastError` bir `PersistError`. Depo hatası, saklanan listenin çözülememesi ve migrasyon hatası aynı yolu izler. Tek bir çağrının argümanını action'ın codec'i çözemezse bu, o çağrının hatasıdır (madde 3).
+  - Bu sürede hiçbir çağrı başlamaz ve hiçbir şey yazılmaz. Yeni çağrılar `status`'ta görünür, `enqueue`'nun future'ı bekler: çağrı henüz depoda değildir.
+  - `ref.retryQueue` yeniden okur. Uygulama yeniden görünür olunca duran kuyruk da yeniden okur: kilitli depo çoğunlukla o anda açılmıştır.
+  - `ref.discardHead`, okuma yüzünden duran kuyrukta okunamayan kaydı bırakır ve yeni çağrılarla devam eder. Kaydın üstüne yalnızca bu istekle yazılır.
+  - Hata, okuma başarılı olana kadar bir kez bildirilir.
+  - Container bu durumda kapanırsa ve yeni çağrı varsa kayıt bir kez daha okunur. Yine okunamazsa yeni çağrılar kaybolur ve `enqueue` `DisposedNodeError` ile biter; depodakiler durur.
+- **Eşzamansız codec** (#120): sıra, kodlamanın bittiği değil `enqueue`'nun çağrıldığı sıradır. Kodlanamayan çağrı arkasındakileri bekletmez; hatası onu ekleyene gider. Çağrı kuyruğa giremeden container kapanırsa `enqueue` `DisposedNodeError` ile biter.
 
 ## Değişmez (INV-47)
 **Kuyruk sırayı bozmaz, çağrı kaybetmez, bağlantı yokken göndermez.**
@@ -68,6 +81,7 @@ Uygulama, bekleyen sayıyı gösteren bir widget'la ya da açılışta bir `read
 
 ## Reddedilen seçenekler
 - **`action(..., offline: true)`:** `ActionDef`'e alan eklemek gerekir. Kalıcı kimlik ve codec de action tanımını şişirir. Kuyruk ayrı bir tanım olarak hangi action'ların oynatılabileceğini açıkça listeler.
+- **Okunamayan kaydı başka bir anahtara taşıyıp devam etmek:** kuyruk durmazdı, ama kullanıcının işi kimsenin bakmadığı bir anahtarda kalırdı ve sonraki çağrılar öncekiler olmadan giderdi. Çözülemeyen tek bir argüman da kuyruğu durdurur; iki durumun kuralı aynı olmalı.
 - **Başarısız çağrıyı atlayıp devam etmek:** sonraki çağrılar ona bağlı olabilir (ekle, sonra düzenle). Atlamak sessiz veri kaybı. Kullanıcı `discardHead` ile bilerek atlar.
 - **Her action için ayrı kuyruk:** farklı action'lar arasındaki sıra kaybolur (ekle bir kuyrukta, düzenle başka birinde).
 - **Tam bir kez vaadi:** istemci, sunucunun bir çağrıyı uygulayıp uygulamadığını, cevap gelmeden ölürse bilemez.

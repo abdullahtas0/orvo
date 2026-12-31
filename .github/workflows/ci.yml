@@ -78,6 +78,10 @@ jobs:
         run: flutter analyze --fatal-infos --no-plugins
       - name: Analyze our own apps and snippets with orvo_lint
         run: python3 .github/scripts/lint_own_code.py
+      # dart analyze hides a rule that throws (see the test).
+      - name: No orvo_lint rule throws on our own code
+        run: dart test test/own_code_test.dart
+        working-directory: packages/orvo_lint
       - name: Analyze with lowest allowed dependency versions
         run: |
           flutter pub downgrade
