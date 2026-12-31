@@ -1121,6 +1121,107 @@ void build(Ref ref, bool valid) {
     'button(onPressed: () => ref.run(pay, 1));',
   );
 
+  Future<void> test_function_passed_as_handler() => reports(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  button(onPressed: start);',
+  );
+
+  Future<void> test_function_passed_under_another_condition() => reports(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  button(onPressed: valid ? start : null);',
+  );
+
+  Future<void> test_function_called_by_a_handler() => reports(
+    _pay,
+    'void start(Ref ref) => ref.run(pay, 1);\n'
+    '  button(onPressed: () => start(ref));',
+  );
+
+  Future<void> test_function_not_started_by_an_event() => silent(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  start();\n'
+    '  button(onCreate: start);',
+  );
+
+  Future<void> test_function_disabled_while_it_runs() => silent(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  button(onPressed: isBusy(ref.watch(pay)) ? null : start);',
+  );
+
+  Future<void> test_function_disabled_at_one_of_two_buttons() => reports(
+    _pay,
+    'void start() { ref.run(pay, 1); }\n'
+    '  button(onPressed: isBusy(ref.watch(pay)) ? null : start);\n'
+    '  button(onPressed: start);',
+  );
+
+  Future<void> test_method_passed_as_handler() {
+    final source =
+        "import 'package:orvo/orvo.dart';\n$_pay\n$_use}\n"
+        'class Page {\n'
+        '  Page(this.ref);\n'
+        '  final Ref ref;\n'
+        '  void _first() => ref.run(pay, 1);\n'
+        '  void _second() => ref.run(pay, 2);\n'
+        '  void other() => ref.run(pay, 3);\n'
+        '  void build() {\n'
+        '    button(onPressed: _first);\n'
+        '    button(onPressed: this._second);\n'
+        '  }\n'
+        '}\n';
+    return assertDiagnostics(source, [
+      lint(at(source, 'pay, 1'), 3),
+      lint(at(source, 'pay, 2'), 3),
+    ]);
+  }
+
+  /// The handler itself does nothing while the action runs.
+  Future<void> test_returns_early_while_it_runs() => silent(
+    _pay,
+    'button(onPressed: () {\n'
+    '    if (isBusy(ref.read(pay))) return;\n'
+    '    ref.run(pay, 1);\n'
+    '  });',
+  );
+
+  Future<void> test_function_returns_early_while_it_runs() => silent(
+    _pay,
+    'void start() {\n'
+    '    final busy = isBusy(ref.read(pay));\n'
+    '    if (busy) return;\n'
+    '    ref.run(pay, 1);\n'
+    '  }\n'
+    '  button(onPressed: start);',
+  );
+
+  Future<void> test_runs_only_when_not_running() => silent(
+    _pay,
+    'button(onPressed: () { if (!isBusy(ref.read(pay))) ref.run(pay, 1); });',
+  );
+
+  Future<void> test_checks_the_state_after_the_start() {
+    const body =
+        'button(onPressed: () {\n'
+        '    ref.run(pay, 1);\n'
+        '    if (isBusy(ref.read(pay))) return;\n'
+        '  });';
+    final source = app(_pay, body);
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  /// Not reactive: the button does not turn off when the action starts.
+  Future<void> test_button_condition_only_reads() {
+    const body =
+        'button(onPressed: isBusy(ref.read(pay)) ? null : '
+        '() => ref.run(pay, 1));';
+    final source = app(_pay, body);
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
   Future<void> test_definition_in_another_file() async {
     newFile('$testPackageLibPath/actions.dart', '''
 import 'package:orvo/orvo.dart' as orvo;

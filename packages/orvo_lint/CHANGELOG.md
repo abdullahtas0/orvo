@@ -1,3 +1,8 @@
+## Unreleased
+
+- `orvo_action_without_policy` also reports an action that a method of the same file starts, when the method is the event handler (`onPressed: _pay`) or is called by one (`onPressed: () => _pay(ref)`). It no longer reports a handler that checks the action before it starts it, such as `if (ref.read(pay).isLoading) return;` (orvo issue #106).
+- README: when the plugin does not run although it is set up (orvo issue #105).
+
 ## 1.5.0
 
 - `orvo_action_without_policy`: an `action` or `task` with asynchronous work that an event handler (`onPressed`, `onTap`, ...) starts, and whose definition names no `concurrency:` policy. A double tap runs it twice. The quick fix adds `Concurrency.drop` where the action is defined, also in another file, or `Concurrency.restart` for `onChanged`. If running twice is fine, write `Concurrency.concurrent`. It is a hint, on by default (orvo issue #98).

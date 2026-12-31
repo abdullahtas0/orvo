@@ -730,24 +730,52 @@ class ActionWithoutPolicy extends AnalysisRule {
   static NamedArgument? eventHandler(AstNode node) {
     for (AstNode? n = node.parent; n != null; n = n.parent) {
       if (n is FunctionExpression) {
-        AstNode? value = n.parent;
-        while (value is ConditionalExpression ||
-            value is ParenthesizedExpression) {
-          value = value!.parent;
-        }
-        if (value is NamedArgument &&
-            RegExp(r'^on[A-Z]').hasMatch(value.name.lexeme) &&
-            !_setup.contains(value.name.lexeme)) {
-          return value;
-        }
+        if (argumentOf(n) case final argument?) return argument;
       }
       if (n is MethodDeclaration || n is FunctionDeclaration) return null;
     }
     return null;
   }
 
+  /// The `on...` arguments that run [start], a call that starts an action:
+  /// the one whose closure contains it, or those that are given the function
+  /// it is in (`onPressed: _pay`), or call it, in the same file.
+  static List<NamedArgument> eventHandlers(AstNode start) {
+    final direct = eventHandler(start);
+    if (direct != null) return [direct];
+    final function = start.thisOrAncestorMatching(
+      (n) => n is MethodDeclaration || n is FunctionDeclaration,
+    );
+    final element = switch (function) {
+      MethodDeclaration(:final declaredFragment?) => declaredFragment.element,
+      FunctionDeclaration(:final declaredFragment?) => declaredFragment.element,
+      _ => null,
+    };
+    if (element == null) return const [];
+    final uses = _HandlerUses(element);
+    function!.root.accept(uses);
+    return uses.handlers;
+  }
+
+  /// The `on...` argument that [value] is given to, also as one side of a
+  /// condition, or null.
+  static NamedArgument? argumentOf(Expression value) {
+    AstNode node = value;
+    var parent = node.parent;
+    while (parent is ParenthesizedExpression ||
+        parent is ConditionalExpression && parent.condition != node) {
+      node = parent!;
+      parent = node.parent;
+    }
+    return parent is NamedArgument &&
+            RegExp(r'^on[A-Z]').hasMatch(parent.name.lexeme) &&
+            !_setup.contains(parent.name.lexeme)
+        ? parent
+        : null;
+  }
+
   /// The variable an action is declared as, or null for anything else (a
-  /// member of a family, a parameter).
+  /// parameter).
   static PropertyInducingElement? variable(Expression action) {
     final element = switch (action) {
       SimpleIdentifier(:final element) => element,
@@ -831,6 +859,28 @@ class ActionWithoutPolicy extends AnalysisRule {
   }
 }
 
+/// Where [function] is given to an `on...` argument, or called by one.
+class _HandlerUses extends RecursiveAstVisitor<void> {
+  _HandlerUses(this.function);
+  final Element function;
+  final List<NamedArgument> handlers = [];
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.element?.baseElement != function) return;
+    final parent = node.parent;
+    final handler = switch (parent) {
+      MethodInvocation(:final methodName) when methodName == node =>
+        ActionWithoutPolicy.eventHandler(parent),
+      // this._pay
+      PropertyAccess() => ActionWithoutPolicy.argumentOf(parent),
+      PrefixedIdentifier() => ActionWithoutPolicy.argumentOf(parent),
+      _ => ActionWithoutPolicy.argumentOf(node),
+    };
+    if (handler != null) handlers.add(handler);
+  }
+}
+
 /// What a function returns, leaving out the functions inside it.
 class _Returned extends RecursiveAstVisitor<void> {
   final List<Expression> values = [];
@@ -859,16 +909,71 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
     if (!isOrvoRef(node.realTarget?.staticType)) return;
     final action = node.argumentList.arguments.firstOrNull;
     if (action is! Expression) return;
-    final handler = ActionWithoutPolicy.eventHandler(node);
-    if (handler == null) return;
     final variable = ActionWithoutPolicy.variable(action);
     if (variable == null || !isActionDef(variable.type)) return;
-    if (_disabledWhileRunning(handler, variable)) return;
+    final handlers = ActionWithoutPolicy.eventHandlers(node);
+    if (handlers.every((h) => _disabledWhileRunning(h, variable))) return;
+    if (_checkedBefore(node, variable)) return;
     final definition = ActionWithoutPolicy.definition(variable);
     if (definition == null || ActionWithoutPolicy.hasPolicy(definition)) return;
     if (!ActionWithoutPolicy.canOverlap(definition)) return;
     rule.reportAtNode(action, arguments: [variable.name ?? action.toSource()]);
   }
+
+  /// Whether the function that contains [start] looks at the state of
+  /// [variable] before: `if (ref.read(pay).isLoading) return;`.
+  bool _checkedBefore(
+    MethodInvocation start,
+    PropertyInducingElement variable,
+  ) {
+    for (AstNode? n = start; n != null; n = n.parent) {
+      // A closure around the call belongs to the handler; the build method
+      // around the handler does not.
+      if (n is FunctionExpression &&
+          ActionWithoutPolicy.argumentOf(n) != null) {
+        return false;
+      }
+      final parent = n.parent;
+      if (parent is IfStatement && parent.expression != n ||
+          parent is ConditionalExpression && parent.condition != n) {
+        final condition = parent is IfStatement
+            ? parent.expression
+            : (parent as ConditionalExpression).condition;
+        if (_reads(condition, variable, start)) return true;
+      }
+      if (parent is Block) {
+        for (final statement in parent.statements) {
+          if (statement == n) break;
+          if (statement is IfStatement &&
+              _leaves(statement.thenStatement) &&
+              _reads(statement.expression, variable, start)) {
+            return true;
+          }
+        }
+      }
+      if (n is MethodDeclaration || n is FunctionDeclaration) return false;
+    }
+    return false;
+  }
+
+  bool _reads(
+    Expression condition,
+    PropertyInducingElement variable,
+    AstNode start,
+  ) {
+    final function = start.thisOrAncestorMatching(
+      (n) => n is MethodDeclaration || n is FunctionDeclaration,
+    );
+    final state = _StateOf(variable, before: condition.end, orRead: true);
+    function?.accept(state);
+    return state.isIn(condition);
+  }
+
+  static bool _leaves(Statement statement) => switch (statement) {
+    ReturnStatement() => true,
+    Block(:final statements) => statements.any(_leaves),
+    _ => false,
+  };
 
   /// Whether [handler] is given under a condition that depends on the
   /// watched state of [variable], as in `busy ? null : () => ...`: the button
@@ -891,8 +996,12 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
 /// Finds the watched state of [action] in an expression: the `ref.watch`
 /// itself, or a local variable computed from it.
 class _StateOf extends RecursiveAstVisitor<void> {
-  _StateOf(this.action, {required this.before});
+  _StateOf(this.action, {required this.before, this.orRead = false});
   final PropertyInducingElement action;
+
+  /// Whether `ref.read` counts too: in a handler it has the state of now, in
+  /// `build` it does not follow it.
+  final bool orRead;
 
   /// Assignments from this offset on do not change the condition any more.
   final int before;
@@ -931,7 +1040,8 @@ class _StateOf extends RecursiveAstVisitor<void> {
   @override
   void visitMethodInvocation(MethodInvocation node) {
     final watched = node.argumentList.arguments.firstOrNull;
-    if (node.methodName.name == 'watch' &&
+    final name = node.methodName.name;
+    if ((name == 'watch' || orRead && name == 'read') &&
         isOrvoRef(node.realTarget?.staticType) &&
         watched is Expression &&
         ActionWithoutPolicy.variable(watched) == action) {

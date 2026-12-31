@@ -11,9 +11,9 @@
 ## Karar
 **`orvo_action_without_policy`**: olay işleyicisinin başlattığı, zaman uyumsuz iş yapan ve tanımında `concurrency:` yazmayan action'ı bildirir.
 1. **Nerede bildirilir.** Başlatan yerde (`ref.run(pay, ...)`), çünkü sorun ancak bir olayla başlatılınca doğar. Hızlı düzeltme tanımı değiştirir, tanım başka dosyada olsa da. `Concurrency` o dosyada görünmüyorsa (`show task`) düzeltme sunulmaz.
-2. **Olay işleyicisi.** `on...` argümanına verilen kapanış. `onCreate` ve `onInit` hariç: kullanıcı başlatmaz, bir kez çalışır.
+2. **Olay işleyicisi.** `on...` argümanına verilen kapanış; aynı dosyada bu argümana verilen (`onPressed: _pay`) ya da işleyicinin çağırdığı metot ve fonksiyon (#106, bir düzey). `onCreate` ve `onInit` hariç: kullanıcı başlatmaz, bir kez çalışır.
 3. **Yalnızca üst üste binebilen iş.** Gövde `async` ise ya da düz bir yazma (`ref.set`, `ref.update`, ...) dışında bir değer döndürüyorsa. Yalnızca durum yazan action dönünce bitmiştir.
-4. **Zaten korunan düğme bildirilmez.** İşleyici koşullu (`busy ? null : ...`) ve koşul o action'ın izlenen durumundan geliyorsa (`ref.watch(pay)` ya da ondan hesaplanan bir yerel değişken). Koşul başka bir şeyse (form geçerli mi) bildirilir.
+4. **Zaten korunan düğme bildirilmez.** İşleyici koşullu (`busy ? null : ...`) ve koşul o action'ın izlenen durumundan geliyorsa (`ref.watch(pay)` ya da ondan hesaplanan bir yerel değişken). Koşul başka bir şeyse (form geçerli mi) bildirilir. İşleyici başlatmadan önce action'ın durumuna bakıyorsa da bildirilmez (`if (ref.read(pay).isLoading) return;`, #106).
 5. **Susturmak.** `concurrency:` yazmak yeter; `Concurrency.concurrent` da açık bir seçimdir.
 6. **Hızlı düzeltmenin politikası.** `drop`; `onChanged` için `restart`, çünkü yazarken son değer geçerli olmalı.
 7. **Varsayılan açık, düzeyi ipucu (`INFO`).** Kural çift çalışmanın zararlı olup olmadığını bilemez; bu yüzden uyarı değil.
@@ -26,10 +26,10 @@ Orvo news, örnek uygulama, belge örnekleri ve DevTools uzantısında ilk sür�
 - `signOut` (belge örneği): haklı, çift dokunuş iki çıkış isteği gönderiyordu. Örnek düzeltildi.
 - `restoreSession` (`onCreate`): gereksiz. 2. maddedeki istisna bundan geldi.
 
-Son hâlinde gereksiz uyarı kalmadı. Örneklem küçük ve hepsi orvo'yu bilen birinin kodu; başka uygulamalardan gelen gereksiz uyarılar kuralın kapsamını yeniden açar.
+Son hâlinde gereksiz uyarı kalmadı. #106'nın eklediği metotlar aynı kodda yeni bir yer bildirmedi. DevTools uzantısı kök ayarları almıyordu, eklenti orada çalışmıyordu; artık `.github/scripts/lint_own_code.py` üç uygulamayı da denetliyor. Örneklem küçük ve hepsi orvo'yu bilen birinin kodu; başka uygulamalardan gelen gereksiz uyarılar kuralın kapsamını yeniden açar.
 
 ## Bilinen sınırlar
-Bildirilmeyenler: metot olarak verilen işleyici (`onPressed: _pay`), `family` üyesi action, parametreyle gelen action. Bunlar gürültü değil, kaçırılan durumlardır; #106 izliyor.
+Bildirilmeyenler: başka dosyanın işleyici olarak verdiği metot ve parametreyle gelen action. Bunlar gürültü değil, kaçırılan durumlardır. `family` üyesi action diye bir durum yok: `family()` action kurmaz, çalışırken hata verir (#113).
 
 ## Reddedilenler
 - **Tanımda bildirmek.** Tanım kimin başlattığını bilmez; arka planda çalışan her action bildirilirdi.
