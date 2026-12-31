@@ -965,19 +965,44 @@ class _Guards {
   late final Expression _written =
       _run.argumentList.arguments.first as Expression;
 
-  /// The ref that starts it, as [start] names it: another one can belong to
-  /// another container, with a state of its own.
-  late final String? _ref =
-      switch (start) {
-        MethodInvocation(:final argumentList) when start != _run =>
-          argumentList.arguments
-              .whereType<Expression>()
-              .where((a) => isOrvoRef(a.staticType))
-              .firstOrNull
-              ?.toSource(),
-        _ => null,
-      } ??
-      _run.realTarget?.toSource();
+  /// The ref that starts it, as the function with [start] knows it: another
+  /// one can belong to another container, with a state of its own. Null when
+  /// that is not known.
+  late final Object? _ref = _startingRef();
+
+  Object? _startingRef() {
+    final target = _run.realTarget?.unParenthesized;
+    final call = start;
+    if (target is! SimpleIdentifier ||
+        call is! MethodInvocation ||
+        call == _run) {
+      return _identity(target);
+    }
+    final parameter = target.element?.baseElement;
+    if (parameter is! FormalParameterElement ||
+        parameter.enclosingElement != call.methodName.element?.baseElement) {
+      return _identity(target);
+    }
+    // A parameter of the called function: what the call gives for it.
+    for (final argument in call.argumentList.arguments) {
+      if (argument.correspondingParameter?.baseElement == parameter) {
+        return _identity(argument.argumentExpression);
+      }
+    }
+    return null;
+  }
+
+  /// The same for two expressions that name the same ref: `ref`, `(ref)` and
+  /// `this.ref`.
+  static Object? _identity(Expression? ref) {
+    final e = ref?.unParenthesized;
+    return switch (e) {
+      SimpleIdentifier() => e.element?.baseElement,
+      PropertyAccess(target: ThisExpression()) =>
+        e.propertyName.element?.baseElement,
+      _ => e?.toSource(),
+    };
+  }
 
   /// The call that starts the action, or that calls the function that does.
   final AstNode start;
@@ -1088,7 +1113,8 @@ class _Guards {
     }
     if (e is! MethodInvocation ||
         !isOrvoRef(e.realTarget?.staticType) ||
-        e.realTarget?.toSource() != _ref) {
+        _ref == null ||
+        _identity(e.realTarget) != _ref) {
       return false;
     }
     final read = e.argumentList.arguments.firstOrNull;
@@ -1190,7 +1216,26 @@ class _Outdated extends RecursiveAstVisitor<void> {
             ? parent.elseStatement
             : parent.thenStatement;
         if (other != null && _Guards._contains(other, call)) return true;
-        if (n is Statement && _Guards._leaves(n)) return true;
+        if (n is Statement && _Guards._leaves(n) && !_runsAnyway(parent)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Whether the call can still run after [node] returned or failed: in a
+  /// `finally`, or where a `catch` goes on.
+  bool _runsAnyway(AstNode node) {
+    for (AstNode n = node; n != function; n = n.parent!) {
+      final parent = n.parent;
+      if (parent is! TryStatement || n == parent.finallyBlock) continue;
+      final last = parent.finallyBlock;
+      if (last != null && _Guards._contains(last, call)) return true;
+      if (n == parent.body &&
+          parent.catchClauses.isNotEmpty &&
+          !_Guards._contains(n, call)) {
+        return true;
       }
     }
     return false;

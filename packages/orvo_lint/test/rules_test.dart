@@ -1419,6 +1419,104 @@ void build(Ref ref, bool valid) {
     '  });',
   );
 
+  Future<void> test_caller_checks_the_second_ref_it_gives() => silent(
+    _pay,
+    'void start(Ref a, Ref b) => b.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(other, ref);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_checks_a_ref_that_does_not_start_it() => reports(
+    _pay,
+    'void start(Ref a, Ref b) => b.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (other.read(pay).isLoading) return;\n'
+    '    start(other, ref);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_checks_the_named_ref_it_gives() => silent(
+    _pay,
+    'void start(Ref a, {required Ref b}) => b.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(other, b: ref);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_checks_another_than_the_named_ref() => reports(
+    _pay,
+    'void start(Ref a, {required Ref b}) => b.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (other.read(pay).isLoading) return;\n'
+    '    start(other, b: ref);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_checks_the_ref_the_function_captured() => silent(
+    _pay,
+    'void start(Ref a) => ref.run(pay, 1);\n'
+    '  final Ref other = ref;\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(other);\n'
+    '  });',
+  );
+
+  Future<void> test_caller_gives_a_ref_the_function_does_not_start_with() =>
+      reports(
+        _pay,
+        'void start(Ref a) => ref.run(pay, 1);\n'
+        '  final Ref other = ref;\n'
+        '  button(onPressed: () {\n'
+        '    if (other.read(pay).isLoading) return;\n'
+        '    start(other);\n'
+        '  });',
+      );
+
+  Future<void> test_handler_names_the_ref_in_two_ways() => silent(
+    '$_pay\n'
+        'class Screen {\n'
+        '  Screen(this.ref);\n'
+        '  final Ref ref;\n'
+        '  void build() => button(onPressed: () {\n'
+        '    if ((this.ref).read(pay).isLoading) return;\n'
+        '    ref.run(pay, 1);\n'
+        '  });\n'
+        '}',
+    '',
+  );
+
+  Future<void> test_handler_waits_and_starts_in_finally() => handlerReports(
+    'if (ref.read(pay).isLoading) return; '
+    'try { if (valid) { await send(1); return; } } '
+    'finally { ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_waits_and_starts_in_catch() => handlerReports(
+    'if (ref.read(pay).isLoading) return; '
+    'try { if (valid) { await send(1); return; } } '
+    'catch (_) { ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_waits_and_starts_after_a_catch() => handlerReports(
+    'if (ref.read(pay).isLoading) return; '
+    'try { if (valid) { await send(1); return; } } catch (_) {} '
+    'ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_returns_in_the_try_that_starts() => handlerSilent(
+    'if (ref.read(pay).isLoading) return; '
+    'try { if (valid) { await send(1); return; } ref.run(pay, 1); } '
+    'catch (_) {}',
+  );
+
   Future<void> test_handler_starts_twice_after_one_check() {
     final source = app(
       _pay,
