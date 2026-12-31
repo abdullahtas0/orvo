@@ -882,7 +882,7 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
     final method = handler.thisOrAncestorMatching(
       (n) => n is MethodDeclaration || n is FunctionDeclaration,
     );
-    final state = _StateOf(variable, before: handler.offset);
+    final state = _StateOf(variable, before: value.condition.end);
     method?.accept(state);
     return state.isIn(value.condition);
   }

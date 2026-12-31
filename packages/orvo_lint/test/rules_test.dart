@@ -1069,6 +1069,14 @@ void build(Ref ref, bool valid) {
     '  busy = !valid;',
   );
 
+  Future<void> test_variable_assigned_in_the_condition() => silent(
+    _pay,
+    'var busy = false;\n'
+    '  button(onPressed: (busy = isBusy(ref.watch(pay))) ? null : '
+    '() => ref.run(pay, 1));\n'
+    '  isBusy(busy);',
+  );
+
   Future<void> test_parenthesized_definition() => reports(
     'final pay = (action((ref, int a) async => send(a)));',
     'button(onPressed: () => ref.run(pay, 1));',
