@@ -26,6 +26,9 @@ Details: [CHANGELOG](../packages/orvo/CHANGELOG.md).
 ## Next
 
 - More `orvo_lint` rules, as real projects show which mistakes are common.
+- Correct behavior made visible: the behavior comparison on the public benchmark page (#97), a README that leads with it (#96).
+- A lint for an action started from a tap without a concurrency policy (#98).
+- Measuring whether coding agents write correct code with orvo (#99).
 
 ## Staying current with Flutter and Dart
 

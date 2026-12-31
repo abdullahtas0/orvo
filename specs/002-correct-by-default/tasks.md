@@ -1,0 +1,35 @@
+# Görevler: Hızla değil, doğru davranışla öne çıkmak
+
+**Girdi**: [spec.md](spec.md), [plan.md](plan.md). `[P]`: diğerlerini beklemeden yapılabilir.
+
+## Senaryo 1: README (P1), #96
+- [ ] T001 [P] [S1] `frame_chart.py` 16. turun verisini ve yeni yazımları okur
+- [ ] T002 [S1] README şablonunda sıra ve hız bölümü (FR-001), belgeler yeniden üretilir
+
+## Senaryo 2: Davranış sayfası (P1), #97
+- [ ] T003 [P] [S2] `benchmark_report_test.py`: davranış tablosunun testleri
+- [ ] T004 [S2] `correctness.dart` ve `torture_test.dart` JSON yazar (FR-002)
+- [ ] T005 [S2] `benchmark.yml` ve `benchmark_report.py` sayfaya ekler
+
+## Senaryo 3: Lint (P2), #98
+- [ ] T006 [P] [S3] Deneme: eklenti başka dosyadaki tanımın argümanını okuyabiliyor mu
+- [ ] T007 [S3] ADR: kapsam ve varsayılan (FR-003)
+- [ ] T008 [S3] Kural testleri, sonra kural ve hızlı düzeltme
+- [ ] T009 [S3] orvo news ve örnekte uyarıların değerlendirilmesi (FR-004)
+
+## Senaryo 4: Yapay zekâ ölçümü (P2), #99
+- [ ] T010 [P] [S4] Görevler ve gizli testler; testler doğru ve hatalı örnek kodla denenir
+- [ ] T011 [S4] Çalıştırıcı: model, sürüm ve koşu sayısı kayda girer (FR-005)
+- [ ] T012 [S4] Repo sahibinin bütçe onayından sonra ölçüm; sonuç RESULTS.md'ye
+
+## Senaryo 5: Telefon (P3), #100
+- [ ] T013 [P] [S5] Platform klasörleri ve ölçüm betiği
+- [ ] T014 [S5] Fiziksel cihazda ölçüm; sonuç RESULTS.md'ye
+
+## Senaryo 6: Lint yayını (P3), #101
+- [ ] T015 [P] [S6] Yayın iş akışı ve PR'da deneme
+- [ ] T016 [S6] Repo sahibi pub.dev'de otomatik yayını açar; ilk sürüm etiketle çıkar
+
+## Bağımlılıklar
+- T005, T003 ve T004'ü bekler. T008, T006 ve T007'yi bekler.
+- #101'in #98'den önce bitmesi iyi olur: yeni kural etiketle yayınlanır.
