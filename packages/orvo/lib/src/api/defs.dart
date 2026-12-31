@@ -340,14 +340,23 @@ abstract interface class ActionRef implements Ref {
 /// gives its latest outcome as an [AsyncValue]: idle until first run, then
 /// loading, data or error.
 final class ActionDef<A, T> extends NodeDef<AsyncValue<T>> {
-  ActionDef._(this.body, this.concurrency, String? name, bool sensitive)
-    : super._(name, null, sensitive);
+  ActionDef._(
+    this.body,
+    this.concurrency,
+    String? name,
+    bool sensitive, [
+    this.concurrencyKey,
+  ]) : super._(name, null, sensitive);
 
   /// The work, given the argument passed to `run`.
   final FutureOr<T> Function(ActionRef ref, A argument) body;
 
   /// What happens when it is run while a run is in progress.
   final Concurrency concurrency;
+
+  /// What calls must have in common to affect each other through
+  /// [concurrency]; null if every call does.
+  final Object? Function(A argument)? concurrencyKey;
 
   /// Replaces the work in one container (tests, scopes).
   Override overrideWith(FutureOr<T> Function(ActionRef ref, A argument) body) =>
@@ -453,12 +462,29 @@ AsyncDerivedDef<T> asyncDerived<T>(
 ///   concurrency: Concurrency.restart,
 /// );
 /// ```
+///
+/// [concurrency] applies to all calls together. With [concurrencyKey] it
+/// applies per key (ADR-0053): two notes are saved at the same time, and
+/// saving one note again replaces only its own save.
+///
+/// ```dart
+/// final save = action(
+///   (ref, Note note) => api.save(note, cancel: ref.cancelSignal),
+///   concurrency: Concurrency.restart,
+///   concurrencyKey: (Note note) => note.id,
+/// );
+/// ```
+///
+/// Write the type of its parameter. Keys must compare by value, like the keys
+/// of a [family]. The action has one state for all keys: that of the run
+/// started last.
 ActionDef<A, T> action<A, T>(
   FutureOr<T> Function(ActionRef ref, A argument) body, {
   Concurrency concurrency = Concurrency.concurrent,
+  Object? Function(A argument)? concurrencyKey,
   String? name,
   bool sensitive = false,
-}) => ActionDef<A, T>._(body, concurrency, name, sensitive);
+}) => ActionDef<A, T>._(body, concurrency, name, sensitive, concurrencyKey);
 
 /// Watching one part of a value (ADR-0043).
 extension NodeDefSelect<T> on NodeDef<T> {
@@ -631,7 +657,9 @@ NodeDef<Object?> buildMember(
   if (def is ActionDef) {
     throw ArgumentError(
       'family() cannot build an action: an action already takes an '
-      'argument, so pass the key as the argument instead.',
+      'argument, so pass the key as the argument instead. If only calls '
+      "with the same key may affect each other, give the action a "
+      "'concurrencyKey'.",
     );
   }
   def._member = _Member(family, key);
@@ -837,6 +865,11 @@ abstract interface class Persist {
 
   /// Whether writing the initial value removes the key instead (ADR-0040).
   bool get deleteWhenInitial;
+
+  /// Combines the stored value with one written before an asynchronous
+  /// store answered. Null: the written value wins. When set, nothing is
+  /// saved until the store has answered (the offline queue, ADR-0030).
+  Object? Function(Object? stored, Object? written)? get merge;
 
   /// Decodes stored text: reads the version header, migrates, decodes.
   /// Throws if it cannot.

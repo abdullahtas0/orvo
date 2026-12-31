@@ -59,6 +59,13 @@ Uygulama, bekleyen sayıyı gösteren bir widget'la ya da açılışta bir `read
 - Kuyruk `persisted` makinesiyle tek bir anahtar altında saklanır.
 - Debounce yok: bir kayıt eklenince ya da çıkınca hemen yazılır. Bağlantı yokken eklenen bir çağrı, uygulama hemen ardından öldürülse de kaybolmamalı.
 - Sürüm ve migrasyon `persisted` ile aynı.
+- **Eşzamansız depo** (#119): `persisted`'da depo cevap vermeden yazılan değer kazanır. Bu bir ayar için doğru, kuyruk için veri kaybıdır. Kuyruk bu yüzden iki listeyi birleştirir: önce depodakiler, sonra bu oturumda eklenenler.
+  - Depo cevap verene kadar hiçbir çağrı başlamaz, hiçbir şey yazılmaz ve `discardHead` bir şey yapmaz: en eski çağrı henüz bilinmiyor.
+  - Yeni çağrı `status`'ta hemen görünür. `enqueue`'nun future'ı ise okuma ve yazma bitince tamamlanır.
+  - Yazma hata verirse `PersistError` bildirilir ve future yine tamamlanır: çağrı kuyruktadır, çalışır ve bir sonraki değişiklikte yeniden yazılır.
+  - Container bu arada kapanırsa birleştirme ve yazma yine yapılır. Aynı depoyu hemen ardından açan container, bu iş bitince okur; yoksa biri diğerinin çağrısını silerdi. Aynı anahtarı aynı anda kullanan iki açık container desteklenmez.
+  - Okuma hata verirse `PersistError` bildirilir ve kuyruk yeni çağrılarla devam eder (`persisted` ile aynı). Bu yazma, okunamayan kaydın yerine geçer.
+- **Eşzamansız codec** (#120): sıra, kodlamanın bittiği değil `enqueue`'nun çağrıldığı sıradır. Kodlanamayan çağrı arkasındakileri bekletmez; hatası onu ekleyene gider. Çağrı kuyruğa giremeden container kapanırsa `enqueue` `DisposedNodeError` ile biter.
 
 ## Değişmez (INV-47)
 **Kuyruk sırayı bozmaz, çağrı kaybetmez, bağlantı yokken göndermez.**

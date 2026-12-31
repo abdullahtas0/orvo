@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
+import '../core/errors.dart' show DisposedNodeError, PersistError;
 import '../core/observer.dart' show ValueDescriber;
 import 'container.dart';
 import 'defs.dart';
@@ -24,7 +25,8 @@ final class QueuedAction<A> {
   /// Turns its argument into text and back.
   final PersistCodec<A> codec;
 
-  Future<String> _encode(Object? argument) async => codec.encode(argument as A);
+  Future<PendingCall> _encode(Object? argument) async =>
+      PendingCall(id, await codec.encode(argument as A));
 
   Future<void> _run(Ref ref, String argument) async {
     final decoded = await codec.decode(argument);
@@ -122,8 +124,10 @@ final class OfflineQueue {
   final Map<String, QueuedAction<Object?>> _byId;
   final Map<ActionDef<Object?, Object?>, QueuedAction<Object?>> _byAction;
 
-  late final StateDef<List<PendingCall>> _calls = persisted<List<PendingCall>>(
-    (ref) => const [],
+  late final StateDef<List<PendingCall>> _calls = persistedLog<PendingCall>(
+    // A call queued while offline must survive the app being killed right
+    // after: a log is stored at once, and never replaces stored calls that
+    // are still being read (ADR-0030).
     key: key,
     codec: PersistCodec.json(
       (calls) => [
@@ -134,9 +138,6 @@ final class OfflineQueue {
           PendingCall(c['a']! as String, c['x']! as String),
       ],
     ),
-    // A call queued while offline must survive the app being killed right
-    // after: stored at once (ADR-0030).
-    debounce: Duration.zero,
     name: '$key (calls)',
   );
 
@@ -189,7 +190,9 @@ final class OfflineQueue {
 ///   actions safe to repeat (for example, with ids the client creates).
 /// - [actions] lists what the queue can replay. [QueuedAction.id] names an
 ///   action in storage, so keep it when the action is renamed.
-/// - The queue is stored with [persistStore] under [key].
+/// - The queue is stored with [persistStore] under [key]. With a store that
+///   reads asynchronously, no call runs until the stored ones are read; calls
+///   queued meanwhile run after them.
 OfflineQueue offlineQueue({
   required String key,
   required List<QueuedAction<Object?>> actions,
@@ -220,6 +223,12 @@ final class _Engine implements DebugInspectable {
   Object? _lastError;
   Timer? _retryTimer;
 
+  /// The store is still being read: the oldest call is not known yet.
+  bool _restoring = false;
+
+  /// Done when every call given to [enqueue] so far is in the queue.
+  Future<void>? _adding;
+
   List<PendingCall> get _calls => container.read(queue._calls);
 
   void _publish() {
@@ -236,20 +245,51 @@ final class _Engine implements DebugInspectable {
     );
   }
 
-  Future<void> enqueue(QueuedAction<Object?> action, Object? argument) async {
-    final text = await action._encode(argument);
-    if (_disposed) return;
-    container.update(
-      queue._calls,
-      (calls) => [...calls, PendingCall(action.id, text)],
-    );
+  Future<void> enqueue(QueuedAction<Object?> action, Object? argument) {
+    final added = _add(_adding, action._encode(argument));
+    // A call that cannot be encoded does not hold up the next.
+    final done = added.then<void>((_) {}, onError: (Object _) {});
+    _adding = done;
+    done.then((_) {
+      if (identical(_adding, done)) _adding = null;
+    });
+    return added.then((stored) => stored.done);
+  }
+
+  /// Appends a call after the ones [before] it. `done` completes when the
+  /// call is in the store.
+  Future<({Future<void>? done})> _add(
+    Future<void>? before,
+    Future<PendingCall> encoded,
+  ) async {
+    if (before != null) {
+      // Its error is for the caller, after the calls before it.
+      encoded.ignore();
+      await before;
+    }
+    final call = await encoded;
+    // The call is not stored, and its caller must not think it is.
+    if (_disposed) throw DisposedNodeError(queue.key);
+    container.update(queue._calls, (calls) => [...calls, call]);
+    final saving = container.savingOf(queue._calls);
     _publish();
     _pump();
+    return (done: saving);
   }
 
   void _pump() {
     if (_disposed || _running || _blocked) return;
     _publish();
+    if (_restoring) return;
+    final restoring = container.restoringOf(queue._calls);
+    if (restoring != null) {
+      _restoring = true;
+      restoring.then((_) {
+        _restoring = false;
+        _pump();
+      });
+      return;
+    }
     final calls = _calls;
     if (calls.isEmpty || !container.read(online)) return;
     final head = calls.first;
@@ -309,7 +349,7 @@ final class _Engine implements DebugInspectable {
   }
 
   void discardHead() {
-    if (_running) return;
+    if (_running || container.restoringOf(queue._calls) != null) return;
     final calls = _calls;
     if (calls.isNotEmpty) container.set(queue._calls.to(calls.sublist(1)));
     _blocked = false;
@@ -349,10 +389,16 @@ final class _Engine implements DebugInspectable {
 
 /// Runs actions through an [OfflineQueue] (ADR-0030).
 extension OfflineQueueing on Ref {
-  /// Adds a call of [action] with [argument] to [queue]. Completes once the
-  /// call is handed to the store; it runs when the device is online, in
-  /// order after the calls queued before it. Throws an [ArgumentError] if
-  /// [queue] does not list [action].
+  /// Adds a call of [action] with [argument] to [queue]. It runs when the
+  /// device is online, in order after the calls queued before it.
+  ///
+  /// Completes once the store has saved the call. A save that fails is
+  /// reported as a [PersistError] and tried again with the next change; the
+  /// call is in the queue all the same.
+  ///
+  /// Throws an [ArgumentError] if [queue] does not list [action]. Fails with
+  /// a [DisposedNodeError] if the container is disposed before the call is in
+  /// the queue.
   Future<void> enqueue<A>(
     OfflineQueue queue,
     ActionDef<A, Object?> action,
@@ -374,7 +420,8 @@ extension OfflineQueueing on Ref {
   void retryQueue(OfflineQueue queue) => container.read(queue._engine).retry();
 
   /// Drops the oldest call (for example one the server rejects for good)
-  /// and goes on with the next. Does nothing while that call is running.
+  /// and goes on with the next. Does nothing while that call is running, or
+  /// while the stored calls are still being read.
   void discardHead(OfflineQueue queue) =>
       container.read(queue._engine).discardHead();
 }

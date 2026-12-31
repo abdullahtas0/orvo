@@ -55,6 +55,39 @@ debounce     A ┄┄✕                 only the last call of a burst runs,
 | Reacting to typing or sliders | `debounce` |
 | Independent work | `concurrent` (the default) |
 
+## A policy per item
+
+A policy applies to all calls of the action together: with `drop`, a tap on one heart in a list is ignored while another one is being sent. `concurrencyKey` applies it per key instead ([INV-73](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)):
+
+```dart
+final favorites = state((ref) => const <int>{}, name: 'favorites');
+
+// Two products at the same time; one product's taps in order.
+final sendFavorite = action(
+  (ref, int id) {
+    final on = ref.read(favorites).contains(id); // what the screen shows now
+    return ref.read(payments).track('favorite $id: $on');
+  },
+  concurrency: Concurrency.queue,
+  concurrencyKey: (int id) => id,
+  name: 'sendFavorite',
+);
+
+void tapFavorite(Ref ref, int id) {
+  ref.update(
+    favorites,
+    (ids) => ids.contains(id) ? ({...ids}..remove(id)) : {...ids, id},
+  );
+  ref.run(sendFavorite, id);
+}
+```
+
+Two quick taps on one heart send "on", then "off", so the server ends with what the screen shows. With `concurrent` the two requests race, and the first tap can win.
+
+- The key is computed from the argument and compared by value. Write the type of its parameter: Dart does not infer it.
+- It works with every policy: `drop` for a "buy" button on each row, `restart` for saving each note, `debounce` for each quantity field.
+- The action still has one state, that of the run started last. If each row shows its own progress, keep the busy ids in a `state`.
+
 ## Running an action
 
 `ref.run(action, argument)` returns a `Future<T?>` and **never throws**: an error goes into the action's state, and a call that did not run (dropped, superseded, debounced, or the container is gone) completes with `null`. That makes it safe to call from `onPressed` without `await`.
