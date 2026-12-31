@@ -209,6 +209,7 @@ class PendingBadge extends OrvoWidget {
 - **`ref.enqueue`** stores the call (in `persistStore`, at once) and returns when it is stored. The call runs when the device is `online`, after every call queued before it.
 - **One at a time, in order.** A failure while offline waits for the connection. A failure while online is retried with the queue's `retry` policy.
 - **When the policy gives up**, the queue stops, because later calls may depend on this one. `status.isBlocked` and `status.lastError` show it; `ref.retryQueue` tries again, `ref.discardHead` drops the call.
+- **Stored calls that cannot be read are kept.** If the store or a codec fails, the queue reads again with its `retry` policy and then stops, with a `PersistError` in `status.lastError`. No call runs before the unread ones, and `await ref.enqueue` waits, so do not block the screen on it. `ref.retryQueue` reads again, as does bringing the app back to the front; `ref.discardHead` gives the unread calls up and goes on with the new ones.
 - **At least once.** A call leaves the queue only after it succeeded. If the app dies after the server applied a call but before it left the queue, it is sent again on the next start. So make queued actions safe to repeat: create ids on the device, as above.
 - **Start it.** Calls left by an earlier session start when the queue is first read: watch `status` somewhere (the badge above), or read it at startup.
 - **`queued` names the action in storage.** Keep the `id` when you rename the action.

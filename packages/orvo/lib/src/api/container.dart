@@ -1007,6 +1007,11 @@ final class OrvoContainer implements Ref {
       }
       return (restored: true, value: decoded, pending: null, store: store);
     } on Object catch (error, stackTrace) {
+      if (persist.merge != null) {
+        // Not to be written over: handled like an asynchronous failure.
+        final failed = Future<Object?>.error(error, stackTrace);
+        return (restored: false, value: null, pending: failed, store: store);
+      }
       fail(error, stackTrace);
       return (restored: false, value: null, pending: null, store: store);
     }
@@ -1069,8 +1074,24 @@ final class OrvoContainer implements Ref {
     });
   }
 
-  /// Completes when the stored value of the persisted [def] has been read;
-  /// null if it has been, or if nothing is being read.
+  /// Why the stored items of [def], made with `persistedLog`, could not be
+  /// read; null if they are known.
+  @internal
+  PersistError? unreadOf(StateDef<Object?> def) =>
+      (_node(def).owner as _NodeInfo?)?.persister?.unread;
+
+  /// Reads the items of [unreadOf] again.
+  @internal
+  void readAgain(StateDef<Object?> def) =>
+      (_node(def).owner as _NodeInfo?)?.persister?.readAgain();
+
+  /// Gives the items of [unreadOf] up: what [def] holds replaces them.
+  @internal
+  void discardUnread(StateDef<Object?> def) =>
+      (_node(def).owner as _NodeInfo?)?.persister?.discardUnread();
+
+  /// Completes when the stored value of the persisted [def] has been read,
+  /// or failed to be; null if nothing is being read.
   @internal
   Future<void>? restoringOf(StateDef<Object?> def) =>
       (_node(def).owner as _NodeInfo?)?.persister?.restoring;
@@ -4172,23 +4193,67 @@ final class _Persister {
     Future<Object?>? pending,
     this.initial,
   ) : _latest = node.peek() {
-    restoring = pending?.then(
+    if (pending != null) _awaitRead(pending);
+  }
+
+  void _awaitRead(Future<Object?> read) {
+    restoring = read.then(
       (value) {
         restoring = null;
+        unread = null;
         if (!identical(value, _absent)) _restored(value);
         _flushMerged();
       },
       onError: (Object error, StackTrace stackTrace) {
         restoring = null;
-        if (!_closed || persist.merge != null) {
-          persist.report(
-            PersistError(persist.key, error, saving: false),
-            stackTrace,
-          );
-        }
-        _flushMerged();
+        final isMerged = persist.merge != null;
+        if (!isMerged && _closed) return;
+        final failure = PersistError(persist.key, error, saving: false);
+        // Once, however often it is tried again.
+        if (unread == null) persist.report(failure, stackTrace);
+        if (!isMerged) return;
+        unread = failure;
+        if (_closed) _readOnceMore();
       },
     );
+  }
+
+  /// Why the stored items are not known; null once they are read. They are
+  /// not written over until then (ADR-0030). Only with [Persist.merge].
+  PersistError? unread;
+
+  /// Reads again what could not be read.
+  void readAgain() {
+    if (unread == null || restoring != null) return;
+    _awaitRead(
+      Future.sync(() async {
+        final text = await store.read(persist.key);
+        return text == null ? _absent : await persist.decode(text);
+      }),
+    );
+  }
+
+  /// Gives up what could not be read: the value as it is now replaces it.
+  void discardUnread() {
+    if (unread == null || restoring != null) return;
+    unread = null;
+    _due = true;
+    flush();
+  }
+
+  bool _isLastRead = false;
+
+  /// After [close], for items that are not stored yet. If this read fails
+  /// too they are lost, and who waits for them is told.
+  void _readOnceMore() {
+    if (_due && !_isLastRead) {
+      _isLastRead = true;
+      readAgain();
+      return;
+    }
+    _savedNext?.completeError(DisposedNodeError(persist.key));
+    _savedNext = null;
+    _endIfDone();
   }
 
   /// By store and key: persisters that closed while they still had to read
@@ -4205,7 +4270,7 @@ final class _Persister {
   /// (reported as a [PersistError]); null if nothing is being saved. Does not
   /// wait for the writes of later changes.
   Future<void>? get saving {
-    if (restoring != null || _dirty) {
+    if (restoring != null || unread != null || _dirty) {
       return (_savedNext ??= Completer<void>()).future;
     }
     return _writing ? (_saved ??= Completer<void>()).future : null;
@@ -4294,7 +4359,7 @@ final class _Persister {
     if (!_due) return;
     // Saving now would replace stored items not read yet; saved when the
     // store answers, also after [close].
-    if (restoring != null && persist.merge != null) return;
+    if ((restoring != null || unread != null) && persist.merge != null) return;
     _due = false;
     if (_writing) {
       _dirty = true;
@@ -4348,6 +4413,7 @@ final class _Persister {
   void close() {
     flush();
     _closed = true;
+    if (unread != null && restoring == null) _readOnceMore();
     if (persist.merge != null && (restoring != null || _writing)) {
       final ended = _ended = Completer<void>();
       (_closing[store] ??= {})[persist.key] = ended.future;

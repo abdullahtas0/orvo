@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:meta/meta.dart';
 
 import '../core/errors.dart' show DisposedNodeError, PersistError;
+import '../core/lifecycle.dart' show LifecycleHook, LifecycleTransition;
 import '../core/observer.dart' show ValueDescriber;
 import 'container.dart';
 import 'defs.dart';
@@ -141,9 +142,13 @@ final class QueueStatus {
 
   /// Whether the queue stopped after its retry policy gave up on the oldest
   /// call. `ref.retryQueue` tries it again; `ref.discardHead` drops it.
+  ///
+  /// Also when it gave up on reading the calls an earlier session stored:
+  /// [lastError] is a [PersistError] then, and [pending] does not have them.
   final bool isBlocked;
 
-  /// The last failure of the oldest call, or null.
+  /// The last failure of the oldest call, or of reading the stored calls (a
+  /// [PersistError]); or null.
   final Object? lastError;
 
   @override
@@ -246,7 +251,9 @@ final class OfflineQueue {
 ///   action in storage, so keep it when the action is renamed.
 /// - The queue is stored with [persistStore] under [key]. With a store that
 ///   reads asynchronously, no call runs until the stored ones are read; calls
-///   queued meanwhile run after them.
+///   queued meanwhile run after them. Stored calls that cannot be read are
+///   never written over: reading is retried with [retry], and when it gives
+///   up the queue stops as for a call that fails.
 OfflineQueue offlineQueue({
   required String key,
   required List<QueuedAction<Object?>> actions,
@@ -259,6 +266,10 @@ final class _Engine implements DebugInspectable {
     _stopOnline = container.listen<bool>(online, (previous, next) {
       if (next) _pump();
     });
+    // A store that was locked in the background can be read now.
+    _visible = container.lifecycle.on(LifecycleTransition.visible, () {
+      if (_blocked && container.unreadOf(queue._calls) != null) retry();
+    });
     container
       ..addDisposer(_dispose)
       ..addInspectable(this);
@@ -270,6 +281,7 @@ final class _Engine implements DebugInspectable {
   final OrvoContainer container;
   final OfflineQueue queue;
   late final void Function() _stopOnline;
+  late final LifecycleHook _visible;
   bool _running = false;
   bool _blocked = false;
   bool _disposed = false;
@@ -411,12 +423,17 @@ final class _Engine implements DebugInspectable {
     if (_disposed || _running || _blocked) return;
     _publish();
     if (_restoring) return;
+    if (container.unreadOf(queue._calls) != null) {
+      // Waiting to read again.
+      if (_retryTimer != null) return;
+      container.readAgain(queue._calls);
+    }
     final restoring = container.restoringOf(queue._calls);
     if (restoring != null) {
       _restoring = true;
       restoring.then((_) {
         _restoring = false;
-        _pump();
+        if (!_disposed) _read();
       });
       return;
     }
@@ -480,6 +497,32 @@ final class _Engine implements DebugInspectable {
     );
   }
 
+  /// The store has answered. Calls it could not read are retried like a
+  /// call that failed: none runs before them.
+  void _read() {
+    final unread = container.unreadOf(queue._calls);
+    if (unread == null) {
+      if (_lastError is PersistError) {
+        _lastError = null;
+        _attempt = 0;
+      }
+      _pump();
+      return;
+    }
+    _lastError = unread;
+    final delay = queue.retry.delayFor(_attempt, unread.cause);
+    if (delay == null) {
+      _blocked = true;
+    } else {
+      _attempt++;
+      _retryTimer = Timer(delay, () {
+        _retryTimer = null;
+        _pump();
+      });
+    }
+    _publish();
+  }
+
   void retry() {
     _blocked = false;
     _attempt = 0;
@@ -490,8 +533,14 @@ final class _Engine implements DebugInspectable {
 
   void discardHead() {
     if (_running || container.restoringOf(queue._calls) != null) return;
-    final calls = _calls;
-    if (calls.isNotEmpty) container.set(queue._calls.to(calls.sublist(1)));
+    if (container.unreadOf(queue._calls) != null) {
+      // Only once the queue stopped: until then they may still be read.
+      if (!_blocked) return;
+      container.discardUnread(queue._calls);
+    } else {
+      final calls = _calls;
+      if (calls.isNotEmpty) container.set(queue._calls.to(calls.sublist(1)));
+    }
     _blocked = false;
     _attempt = 0;
     _lastError = null;
@@ -524,6 +573,7 @@ final class _Engine implements DebugInspectable {
     _disposed = true;
     _retryTimer?.cancel();
     _stopOnline();
+    _visible.cancel();
   }
 }
 
@@ -532,13 +582,14 @@ extension OfflineQueueing on Ref {
   /// Adds a call of [action] with [argument] to [queue]. It runs when the
   /// device is online, in order after the calls queued before it.
   ///
-  /// Completes once the store has saved the call. A save that fails is
+  /// Completes once the store has saved the call, which waits until the calls
+  /// an earlier session stored can be read. A save that fails is
   /// reported as a [PersistError] and tried again with the next change; the
   /// call is in the queue all the same.
   ///
   /// Throws an [ArgumentError] if [queue] does not list [action]. Fails with
   /// a [DisposedNodeError] if the container is disposed before the call is in
-  /// the queue.
+  /// the queue, or while the stored calls cannot be read.
   Future<void> enqueue<A>(
     OfflineQueue queue,
     ActionDef<A, Object?> action,
@@ -556,12 +607,15 @@ extension OfflineQueueing on Ref {
   }
 
   /// After the queue stopped on a call its retry policy gave up on, tries
-  /// that call again.
+  /// that call again. Reads the stored calls again if they could not be read.
   void retryQueue(OfflineQueue queue) => container.read(queue._engine).retry();
 
   /// Drops the oldest call (for example one the server rejects for good)
   /// and goes on with the next. Does nothing while that call is running, or
   /// while the stored calls are still being read.
+  ///
+  /// If the queue stopped because the stored calls could not be read, gives
+  /// those up instead and goes on with the ones queued since.
   void discardHead(OfflineQueue queue) =>
       container.read(queue._engine).discardHead();
 }

@@ -55,6 +55,21 @@ final class SlowStore implements PersistStore {
   }
 }
 
+/// A synchronous store whose next [failures] reads fail.
+final class _FlakyStore implements PersistStore {
+  final Map<String, String> values = {};
+  int failures = 0;
+
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+
+  @override
+  String? read(String key) {
+    if (failures-- > 0) throw Exception('locked');
+    return values[key];
+  }
+}
+
 void main() {
   late Server server;
   late MemoryPersistStore store;
@@ -490,16 +505,193 @@ void main() {
       });
     });
 
-    test('a read that fails is reported; new calls still run', () {
-      fakeAsync((async) {
-        slow = SlowStore({})..failWith = Exception('locked');
-        final errors = <Object>[];
-        runZonedGuarded(() {
+    group('a read that fails', () {
+      late List<Object> errors;
+      setUp(() => errors = []);
+
+      /// Runs [body] with calls left in the store, and collects what is
+      /// reported.
+      void failing(void Function(FakeAsync async) body) => fakeAsync((async) {
+        leaveCalls(async);
+        slow.failWith = Exception('locked');
+        runZonedGuarded(() => body(async), (e, _) => errors.add(e));
+      });
+
+      test('is tried again; nothing is lost, sent or written meanwhile', () {
+        failing((async) {
+          final c = open();
+          var done = 0;
+          c.enqueue(queue, add, 'new').then((_) => done++);
+          async.elapse(const Duration(milliseconds: 100));
+          expect(c.read(queue.status).lastError, isA<PersistError>());
+          expect(c.read(queue.status).isBlocked, isFalse);
+          // Neither goes past the calls that are not known yet.
+          c.enqueue(queue, edit, 'new').then((_) => done++);
+          c
+            ..set(online.to(false))
+            ..set(online.to(true));
+          async.elapse(const Duration(milliseconds: 100));
+          expect(server.received, isEmpty);
+          expect(storedCalls(), ['add old', 'edit old']);
+          expect(c.read(queue.status).pending, hasLength(2));
+          expect(done, 0);
+          slow.failWith = null;
+          async.elapse(const Duration(seconds: 1));
+          expect(server.received, [
+            'add old',
+            'edit old',
+            'add new',
+            'edit new',
+          ]);
+          expect(done, 2);
+          expect(storedCalls(), isEmpty);
+          expect(c.read(queue.status).lastError, isNull);
+          c.dispose();
+        });
+        expect(errors, [isA<PersistError>()]);
+      });
+
+      test('stops the queue when the policy gives up; retryQueue reads', () {
+        failing((async) {
           final c = open()..enqueue(queue, add, 'new');
+          async.elapse(const Duration(minutes: 1));
+          expect(c.read(queue.status).isBlocked, isTrue);
+          expect(c.read(queue.status).lastError, isA<PersistError>());
+          c.enqueue(queue, edit, 'new');
+          async.elapse(const Duration(minutes: 1));
+          expect(storedCalls(), ['add old', 'edit old']);
+          expect(server.received, isEmpty);
+          slow.failWith = null;
+          c.retryQueue(queue);
           async.elapse(const Duration(milliseconds: 20));
+          expect(server.received, hasLength(4));
+          expect(c.read(queue.status).isBlocked, isFalse);
+          c.dispose();
+        });
+        expect(errors, [isA<PersistError>()]);
+      });
+
+      test('is tried again when the app is visible again', () {
+        failing((async) {
+          final c = open()..read(queue.status);
+          async.elapse(const Duration(minutes: 1));
+          expect(c.read(queue.status).isBlocked, isTrue);
+          c.lifecycle.handle(RawLifecycleState.hidden);
+          slow.failWith = null;
+          c.lifecycle.handle(RawLifecycleState.resumed);
+          async.elapse(const Duration(milliseconds: 20));
+          expect(server.received, ['add old', 'edit old']);
+          c.dispose();
+        });
+      });
+
+      test('discardHead gives the unread calls up, only when stopped', () {
+        failing((async) {
+          final c = open()
+            ..set(online.to(false))
+            ..enqueue(queue, add, 'new');
+          async.elapse(const Duration(milliseconds: 100));
+          c.discardHead(queue);
+          async.flushMicrotasks();
+          expect(storedCalls(), ['add old', 'edit old']);
+          async.elapse(const Duration(minutes: 1));
+          c.discardHead(queue);
+          async.flushMicrotasks();
+          expect(storedCalls(), ['add new']);
+          expect(c.read(queue.status).pending, hasLength(1));
+          expect(c.read(queue.status).isBlocked, isFalse);
+          c.set(online.to(true));
+          async.flushMicrotasks();
           expect(server.received, ['add new']);
           c.dispose();
-        }, (e, _) => errors.add(e));
+        });
+      });
+
+      test('discardHead with no new calls leaves an empty queue', () {
+        failing((async) {
+          final c = open()..read(queue.status);
+          async.elapse(const Duration(minutes: 1));
+          c.discardHead(queue);
+          async.flushMicrotasks();
+          expect(storedCalls(), isEmpty);
+          c.dispose();
+        });
+      });
+
+      for (final after in [Duration.zero, const Duration(minutes: 1)]) {
+        test('a container disposed ${after.inMinutes} min later reads once '
+            'more', () {
+          failing((async) {
+            final c = open()..enqueue(queue, add, 'new');
+            async.elapse(after);
+            c.dispose();
+            if (after == Duration.zero) {
+              async.elapse(const Duration(milliseconds: 20));
+            }
+            slow.failWith = null;
+            final next = open()
+              ..set(online.to(false))
+              ..read(queue.status);
+            async.elapse(const Duration(milliseconds: 60));
+            expect(storedCalls(), ['add old', 'edit old', 'add new']);
+            expect(next.read(queue.status).pending, hasLength(3));
+            next.dispose();
+          });
+          expect(errors, [isA<PersistError>()]);
+        });
+      }
+
+      test('enqueue fails if the container is disposed and it still fails', () {
+        Object? error;
+        failing((async) {
+          final c = open();
+          c.enqueue(queue, add, 'new').catchError((Object e) => error = e);
+          async.elapse(const Duration(seconds: 1));
+          c.dispose();
+          async.elapse(const Duration(seconds: 1));
+          expect(storedCalls(), ['add old', 'edit old']);
+        });
+        expect(error, isA<DisposedNodeError>());
+        expect(errors, [isA<PersistError>()]);
+      });
+
+      test('of a synchronous store is tried again too', () {
+        fakeAsync((async) {
+          final flaky = _FlakyStore();
+          final a = OrvoContainer(
+            overrides: [persistStore.overrideWithValue(flaky)],
+          )..set(online.to(false));
+          a.enqueue(queue, add, 'old');
+          async.flushMicrotasks();
+          a.dispose();
+          flaky.failures = 1;
+          runZonedGuarded(() {
+            final c = OrvoContainer(
+              overrides: [persistStore.overrideWithValue(flaky)],
+            )..enqueue(queue, add, 'new');
+            async.elapse(const Duration(seconds: 2));
+            expect(server.received, ['add old', 'add new']);
+            c.dispose();
+          }, (e, _) => errors.add(e));
+        });
+        expect(errors, [isA<PersistError>()]);
+      });
+
+      test('because the text is broken stops the queue and keeps it', () {
+        fakeAsync((async) {
+          slow = SlowStore({'q': 'orvo:v1\nnot json'});
+          runZonedGuarded(() {
+            final c = open()..enqueue(queue, add, 'new');
+            async.elapse(const Duration(minutes: 1));
+            expect(c.read(queue.status).isBlocked, isTrue);
+            expect(slow.values['q'], 'orvo:v1\nnot json');
+            expect(server.received, isEmpty);
+            c.discardHead(queue);
+            async.flushMicrotasks();
+            expect(server.received, ['add new']);
+            c.dispose();
+          }, (e, _) => errors.add(e));
+        });
         expect(errors, [isA<PersistError>()]);
       });
     });
