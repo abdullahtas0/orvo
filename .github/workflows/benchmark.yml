@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      RUNS: ${{ github.event_name == 'pull_request' && 2 || 5 }}
+      RUNS: ${{ github.event_name == 'pull_request' && 2 || 10 }} # 10 balance the order
     steps:
       - uses: actions/checkout@v7
       - name: Install Linux desktop dependencies
@@ -44,6 +44,9 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Test the order
+        working-directory: packages/orvo_flutter_benchmarks
+        run: flutter test
       - name: Measure
         working-directory: packages/orvo_flutter_benchmarks
         run: |
@@ -53,11 +56,12 @@ jobs:
             xvfb-run -a flutter drive --profile -d linux \
               --driver=test_driver/perf_driver.dart \
               --target=integration_test/rebuild_test.dart \
-              --dart-define=BENCH_LIBS=orvo,riverpodNotifier,bloc,blocPerCell \
+              --dart-define=BENCH_LIBS=plain,orvo,riverpodNotifier,bloc,blocPerCell \
               --dart-define=BENCH_ROUND="$run"
-            mkdir -p "$RUNNER_TEMP/runs/run-$run"
-            cp build/*.timeline_summary.json build/writes_*.json \
-              "$RUNNER_TEMP/runs/run-$run/"
+            dir="$RUNNER_TEMP/runs/run-$(printf %02d "$run")"
+            mkdir -p "$dir"
+            cp build/*.timeline_summary.json build/writes_*.json build/builds_*.json \
+              "$dir/"
             echo "::endgroup::"
           done
       - name: Write the page

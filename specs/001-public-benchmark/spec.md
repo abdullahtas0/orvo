@@ -16,7 +16,7 @@ Paket seçen bir Flutter geliştiricisi, orvo, bloc ve riverpod'un aynı uygulam
 **Kabul**:
 1. **Verilen** bitmiş bir ölçüm, **ne zaman** sayfa açılırsa, **o zaman** her iş yükü için her kütüphanenin medyanı, en düşük ve en yüksek koşusu, sürümleri, makine, commit ve koşunun bağlantısı görünür.
 2. **Verilen** orvo'nun daha yavaş olduğu bir iş yükü, **ne zaman** tablo üretilirse, **o zaman** orvo hızına göre sıralanan yerinde durur; satır gizlenmez.
-3. **Verilen** koşu aralıkları kesişen iki kütüphane, **ne zaman** tablo üretilirse, **o zaman** fark "no clear difference" diye yazılır.
+3. **Verilen** her koşuda aynı kütüphanenin hızlı olmadığı iki kütüphane, **ne zaman** tablo üretilirse, **o zaman** fark "no clear difference" diye yazılır.
 
 ### Senaryo 2: Ölçümü tekrarlamak (P2)
 Sonuca güvenmeyen biri repoyu fork'lar ve aynı ölçümü kendi hesabında çalıştırır.
@@ -42,13 +42,15 @@ Sayfa her hafta ve her `orvo` sürümünde elle iş yapılmadan yenilenir. Eski 
 ## Gereksinimler
 - **FR-001**: Üç kütüphane aynı uygulamayı, aynı işte, aynı makinede çalıştırmalı.
 - **FR-002**: Ölçüm Flutter'ın belgelediği yöntemi kullanmalı: integration test, `traceAction`, profil modu.
-- **FR-003**: Varsayılan 5 ayrı koşu yapılmalı ve kütüphanelerin sırası her koşuda değişmeli.
+- **FR-003**: Varsayılan 10 ayrı koşu yapılmalı. Sıra dengeli olmalı: her kütüphane her sırada ve her diğerinin hemen ardından eşit sayıda çalışmalı.
 - **FR-004**: bloc iki yazımla ölçülmeli: listeyi tutan tek `Cubit` ve hücre başına bir `Cubit`. riverpod güncel `Notifier` API'siyle ölçülmeli.
-- **FR-005**: Sonuç medyan ve koşu aralığıyla verilmeli. Aralıklar kesişiyorsa hız iddiası yazılmamalı.
+- **FR-005**: Kütüphaneler aynı koşu içinde karşılaştırılmalı. Hız iddiası ancak en az 8 koşunun hepsinde aynı kütüphane hızlıysa yazılmalı.
 - **FR-006**: Satırlar hıza göre sıralanmalı; geride kalınan iş yükleri de gösterilmeli.
 - **FR-007**: Sayfa, testi orvo'nun yazarının yazdığını ve sınırları açıkça söylemeli.
 - **FR-008**: Ham sonuçlar indirilebilir olmalı.
 - **FR-009**: Sayfa İngilizce olmalı ve README'den bağlanmalı.
+- **FR-010**: Paketsiz Flutter sürümü de ölçülmeli ve her kütüphanenin ona eklediği süre yazılmalı.
+- **FR-011**: Ortalamanın yanında yavaş kareler (p90) gösterilmeli. Eksik kare varsa ölçüm sayılmamalı.
 
 ## Başarı ölçütleri
 - **SC-001**: README'den bir tıkla son sonuca ulaşılır.

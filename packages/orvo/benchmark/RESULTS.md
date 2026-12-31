@@ -578,7 +578,7 @@ Each test has 20 warm-up frames, then 120 traced frames.
   - 16% below riverpod, whose 1000 unbatched writes cost 2 ms.
 - **one:** no meaningful difference except bloc. orvo, riverpod and signals are within each other's run-to-run spread. bloc pays 0.7 ms per write: it copies the 1000-item list and runs all 1000 selectors.
 - **100 writes:** here the update model shows:
-  - **bloc:** 2.2× orvo's time. Each emit copies the list, and every `BlocSelector` runs its selector in its stream listener for every state (`flutter_bloc@9.1.2:lib/src/bloc_selector.dart:116-118`): 100 × 1000 selector calls per frame. bloc also drew 102 frames instead of 120 in every run; the cause was not investigated.
+  - **bloc:** 2.2× orvo's time. Each emit copies the list, and every `BlocSelector` runs its selector in its stream listener for every state (`flutter_bloc@9.1.2:lib/src/bloc_selector.dart:116-118`): 100 × 1000 selector calls per frame. The timeline had 102 of bloc's 120 frames in every run. bloc did draw all 120: the engine's `FrameTiming` reports every one (checked on 2026-12-31, `benchmark.yml`), so the timeline lost them.
   - **provider:** writes are cheap, but each notification makes every `Selector` element rebuild and rerun its selector (`provider@6.1.5+1:lib/src/selector.dart:75`), so its build is 22% above orvo's.
   - **riverpod:** 17% above orvo.
 - **The limits:**
