@@ -11,6 +11,10 @@ that mistake is not reported.
 
 Every directory has its own run: with several in one run, `dart analyze` ended
 before all reports of the plugin had arrived (Dart 3.14.4).
+
+A rule that throws is not seen here: the server drops what the plugin found in
+that library, and says nothing. packages/orvo_lint/test/own_code_test.dart
+finds it.
 """
 import pathlib
 import subprocess
