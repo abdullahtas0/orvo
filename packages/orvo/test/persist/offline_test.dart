@@ -641,6 +641,28 @@ void main() {
         });
       }
 
+      test('whose report disposes the container keeps the stored calls', () {
+        fakeAsync((async) {
+          leaveCalls(async);
+          slow.failWith = Exception('locked');
+          late OrvoContainer c;
+          runZonedGuarded(
+            () {
+              c = open()..enqueue(queue, add, 'new');
+              async.elapse(const Duration(milliseconds: 20));
+            },
+            (e, _) {
+              errors.add(e);
+              slow.failWith = null;
+              c.dispose();
+            },
+          );
+          async.elapse(const Duration(milliseconds: 20));
+          expect(storedCalls(), ['add old', 'edit old', 'add new']);
+        });
+        expect(errors, [isA<PersistError>()]);
+      });
+
       test('enqueue fails if the container is disposed and it still fails', () {
         Object? error;
         failing((async) {

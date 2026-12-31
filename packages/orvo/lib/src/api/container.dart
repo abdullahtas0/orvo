@@ -4210,10 +4210,14 @@ final class _Persister {
         if (!isMerged && _closed) return;
         final failure = PersistError(persist.key, error, saving: false);
         // Once, however often it is tried again.
-        if (unread == null) persist.report(failure, stackTrace);
-        if (!isMerged) return;
-        unread = failure;
-        if (_closed) _readOnceMore();
+        final isFirst = unread == null;
+        // Before the report: its handler may dispose the container, and
+        // [close] must not write over what was not read.
+        if (isMerged) {
+          unread = failure;
+          if (_closed) _readOnceMore();
+        }
+        if (isFirst) persist.report(failure, stackTrace);
       },
     );
   }
