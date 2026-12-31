@@ -14,6 +14,9 @@ Before the measurement: unlock the phone, turn off battery saving, close other
 apps, and let it cool down. The screen stays on by itself. A run starts only
 when the battery is below --max-temperature.
 
+--resume goes on where a measurement stopped, for example because the cable
+came loose: finished runs in OUT_DIR are kept, the one cut off is made again.
+
 --clock also records the clock speed of every CPU to OUT_DIR/runs/run-*/clock.txt
 and prints it next to the build times (issue #114). Recording is a load of its
 own, so use it to explain a measurement, not to publish one.
@@ -206,6 +209,18 @@ def measure(phone, apk, target, clock=False):
             shutil.copy(file, target)
 
 
+def finished_runs(folder):
+    """The numbers of the runs in [folder] that ended; the results are copied
+    there last. What a run that was cut off left is removed."""
+    done = set()
+    for run in sorted(folder.glob('run-*')):
+        if (run / 'temperature.txt').exists():
+            done.add(int(run.name.removeprefix('run-')))
+        else:
+            shutil.rmtree(run)
+    return done
+
+
 def drive(phone, apk):
     subprocess.run(
         ['flutter', 'drive', '--profile', '-d', phone.serial, '--no-pub',
@@ -226,6 +241,8 @@ def main():
     args.add_argument('--apks', type=pathlib.Path)
     args.add_argument('--build-only', action='store_true',
                       help='build the APKs into OUT_DIR and stop')
+    args.add_argument('--resume', action='store_true',
+                      help='keep the finished runs in OUT_DIR')
     args.add_argument('--clock', action='store_true',
                       help='also record the clock speed of the CPUs')
     args.add_argument('--max-temperature', type=float, default=35)
@@ -242,8 +259,9 @@ def main():
 
     if not args.name:
         sys.exit('--name is needed: the report names the phone')
-    if (out / 'runs').exists():
-        sys.exit(f'{out}/runs exists already')
+    if (out / 'runs').exists() and not args.resume:
+        sys.exit(f'{out}/runs exists already: --resume goes on with it')
+    done = finished_runs(out / 'runs')
     phone = Phone(args.device)
     apks = given_apks or out / 'apks'
     if not args.apks:
@@ -256,15 +274,18 @@ def main():
     if not (apks / 'versions.json').exists():
         sys.exit(f'{apks}/versions.json is missing: build the APKs again')
 
-    temperatures = []
     stay_on = phone.shell('settings', 'get', 'global', 'stay_on_while_plugged_in')
     phone.shell('svc', 'power', 'stayon', 'true')
     try:
         for run in runs:
-            temperatures.append(phone.cool_down(args.max_temperature))
-            print(f'run {run} of {args.runs}, {temperatures[-1]} °C', flush=True)
+            if run in done:
+                continue
+            temperature = phone.cool_down(args.max_temperature)
+            print(f'run {run} of {args.runs}, {temperature} °C', flush=True)
             measure(phone, apks / f'run-{run:02}.apk',
                     out / 'runs' / f'run-{run:02}', args.clock)
+            (out / 'runs' / f'run-{run:02}' / 'temperature.txt').write_text(
+                str(temperature))
     finally:
         restore(phone, stay_on)
 
@@ -280,7 +301,8 @@ def main():
         'run_count': len(measured),
         'machine': args.name,
         'platform': f"Android {phone.shell('getprop', 'ro.build.version.release')}",
-        'temperatures': temperatures,
+        'temperatures': [float((run / 'temperature.txt').read_text())
+                         for run in measured],
         # Measurements made again because the phone dropped a frame.
         'repeats': sum(json.loads(file.read_text()) for run in measured
                        for file in run.glob('repeats_*.json')),

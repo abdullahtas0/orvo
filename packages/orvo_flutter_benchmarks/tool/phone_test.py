@@ -71,5 +71,20 @@ class ClockTest(unittest.TestCase):
                 time.sleep(2)
 
 
+class ResumeTest(unittest.TestCase):
+    def test_finished_runs_are_kept_and_one_cut_off_is_removed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            for name in ('run-01', 'run-02', 'run-10'):
+                (folder / name).mkdir()
+                (folder / name / 'clock.txt').write_text('')
+            for name in ('run-01', 'run-10'):
+                (folder / name / 'temperature.txt').write_text('28.0')
+            self.assertEqual(phone.finished_runs(folder), {1, 10})
+            self.assertEqual(sorted(f.name for f in folder.iterdir()),
+                             ['run-01', 'run-10'])
+            self.assertEqual(phone.finished_runs(folder / 'none'), set())
+
+
 if __name__ == '__main__':
     unittest.main()
