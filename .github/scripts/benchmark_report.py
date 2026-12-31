@@ -3,8 +3,8 @@
 Usage: benchmark_report.py RUNS_DIR OUT_DIR
 
 RUNS_DIR/run-<n>/ holds one run's output of packages/orvo_flutter_benchmarks
-(rebuild_<workload>_<library>.timeline_summary.json and
-writes_<workload>_<library>.json). Writes OUT_DIR/README.md and
+(builds_ and writes_<workload>_<library>.json, one time per frame, and
+rebuild_<workload>_<library>.timeline_summary.json). Writes OUT_DIR/README.md and
 OUT_DIR/latest.json. A missing result is an error: no page is better than a
 page with a hole. Design: specs/001-public-benchmark.
 """
@@ -24,6 +24,7 @@ WORKLOADS = {
     'all': 'Every cell written per frame',
 }
 LIBRARIES = {
+    'plain': 'Flutter alone (a `ValueNotifier` per cell)',
     'orvo': 'orvo (a `state` per cell)',
     'riverpodNotifier': 'riverpod (a `Notifier` per cell)',
     'bloc': 'bloc (one `Cubit` with the list, `BlocSelector`)',
@@ -31,47 +32,70 @@ LIBRARIES = {
 }
 
 
+# A difference counts when one library won every run. By chance that happens
+# in fewer than 1 of 100 comparisons from 8 runs on (2 / 2^8).
+MIN_RUNS = 8
+
+
 def collect(runs):
-    """workload -> library -> median, min, max and every run, in ms."""
+    """workload -> library -> the time of a frame (writes + build), in ms."""
     if not runs:
         sys.exit('no runs')
     results = {}
     for workload in WORKLOADS:
         for lib in LIBRARIES:
-            totals, frames = [], []
+            means, p90s, collections = [], [], []
             for run in runs:
                 name = f'{workload}_{lib}'
-                summary = json.loads(
-                    (run / f'rebuild_{name}.timeline_summary.json').read_text())
+                builds = json.loads((run / f'builds_{name}.json').read_text())
                 writes = json.loads((run / f'writes_{name}.json').read_text())
-                if not summary['frame_count'] or not writes:
-                    sys.exit(f'{run.name}: no frames for {name}')
-                totals.append(statistics.mean(writes) / 1000
-                              + summary['average_frame_build_time_millis'])
-                frames.append(summary['frame_count'])
+                if not builds or len(builds) != len(writes):
+                    sys.exit(f'{run.name}: {len(builds)} frames of '
+                             f'{len(writes)} for {name}')
+                frames = [(b + w) / 1000 for b, w in zip(builds, writes)]
+                means.append(round(statistics.mean(frames), 3))
+                p90s.append(statistics.quantiles(
+                    frames, n=10, method='inclusive')[-1])
+                collections.append(json.loads(
+                    (run / f'rebuild_{name}.timeline_summary.json')
+                    .read_text())['new_gen_gc_count'])
             results.setdefault(workload, {})[lib] = {
-                'median': round(statistics.median(totals), 3),
-                'min': round(min(totals), 3),
-                'max': round(max(totals), 3),
-                'runs': [round(t, 3) for t in totals],
-                'frames': frames,
+                'median': round(statistics.median(means), 3),
+                'min': min(means),
+                'max': max(means),
+                'p90': round(statistics.median(p90s), 3),
+                'collections': statistics.median(collections),
+                'runs': means,
             }
     return results
 
 
 def rows(cells):
-    """(library, cell, comparison with orvo), fastest first."""
-    orvo = cells['orvo']
+    """(library, cell, cost over plain Flutter, comparison with orvo),
+    fastest first. Libraries are compared within each run, so a machine that
+    is slow for a whole run does not count against anyone."""
+    def over_plain(lib):
+        if lib == 'plain':
+            return '–'
+        extra = statistics.median(
+            a - b for a, b in zip(cells[lib]['runs'], cells['plain']['runs']))
+        return f'{extra:+.2f} ms'
 
-    def note(lib, cell):
+    def against_orvo(lib):
         if lib == 'orvo':
             return '1×'
-        apart = cell['min'] > orvo['max'] or cell['max'] < orvo['min']
-        if len(cell['runs']) < 2 or not apart:
-            return 'no clear difference'
-        return f"{cell['median'] / orvo['median']:.2f}×"
+        pairs = list(zip(cells[lib]['runs'], cells['orvo']['runs']))
+        slower = sum(a > b for a, b in pairs)
+        faster = sum(a < b for a, b in pairs)
+        won = max(slower, faster)
+        count = (f"{'slower' if slower >= faster else 'faster'} "
+                 f'in {won} of {len(pairs)}')
+        if len(pairs) < MIN_RUNS or won < len(pairs):
+            return f'no clear difference ({count})'
+        ratio = statistics.median(a / b for a, b in pairs)
+        return f'{ratio:.2f}× ({count})'
 
-    return [(lib, cell, note(lib, cell)) for lib, cell in
+    return [(lib, cell, over_plain(lib), against_orvo(lib)) for lib, cell in
             sorted(cells.items(), key=lambda item: item[1]['median'])]
 
 
@@ -106,20 +130,25 @@ def page(data):
     ]
     for workload, title in WORKLOADS.items():
         out += ['', f'## {title}', '',
-                '| Library | Median | Slowest and fastest run | Against orvo |',
-                '|---|---|---|---|']
-        for lib, cell, note in rows(data['results'][workload]):
+                '| Library | Frame | Slow frames (p90) | Added to Flutter '
+                '| Against orvo |',
+                '|---|---|---|---|---|']
+        for lib, cell, over, note in rows(data['results'][workload]):
             out.append(f"| {LIBRARIES[lib]} | {cell['median']:.2f} ms "
-                       f"| {cell['max']:.2f} and {cell['min']:.2f} ms "
-                       f'| {note} |')
+                       f"| {cell['p90']:.2f} ms | {over} | {note} |")
     out += [
         '',
         '## How to read it',
         '',
-        '- "2×" means twice the time of orvo. "No clear difference" means '
-        'that the runs of the two overlap.',
-        '- Every run is a new process, and the order of the libraries changes '
-        'from run to run.',
+        '- **Frame:** the mean of 120 frames, then the median of the runs. '
+        '**Slow frames:** one frame in ten takes longer than this.',
+        '- **Added to Flutter:** the time on top of the same app without a '
+        'package. This is what the library itself costs.',
+        '- **Against orvo:** "2×" means twice the time of orvo. A ratio is '
+        'given only if the same library was faster in every run, and in at '
+        f'least {MIN_RUNS} runs. Otherwise there is no clear difference.',
+        '- Every run is a new process. Over 10 runs each library takes every '
+        'place in the order twice, and follows every other one twice.',
         '- bloc is measured in two ways. One `Cubit` with the whole list '
         'copies it on every change and runs every `BlocSelector`; a `Cubit` '
         'per cell does not.',

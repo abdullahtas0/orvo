@@ -13,8 +13,10 @@
 // bloc and provider keep a collection in one model and select from it; the
 // others give each cell its own state. Each is how its docs model a list.
 //
-// The public benchmark (.github/workflows/benchmark.yml) adds two:
+// The public benchmark (.github/workflows/benchmark.yml) adds three:
 //
+// - plain: no package, a `ValueNotifier` per cell with a
+//   `ValueListenableBuilder`. The cost every library is compared with.
 // - riverpodNotifier: a `NotifierProvider` per cell, riverpod's current API.
 // - blocPerCell: a `Cubit<int>` per cell with a `BlocBuilder`, which avoids
 //   the list copy and the selectors.
@@ -38,6 +40,7 @@ enum Lib {
   provider,
   riverpodNotifier,
   blocPerCell,
+  plain,
 }
 
 enum Workload {
@@ -154,6 +157,51 @@ class _CubitPerCellState extends State<_CubitPerCell> {
     (i) => bloc.BlocBuilder<CellCubit, int>(
       bloc: cubits[i],
       builder: (context, value) => _text(value),
+    ),
+  );
+}
+
+/// Flutter alone: owns a [ValueNotifier] per cell.
+class _PlainCells extends StatefulWidget {
+  const _PlainCells({required this.onReady});
+
+  final void Function(Writes writes) onReady;
+
+  @override
+  State<_PlainCells> createState() => _PlainCellsState();
+}
+
+class _PlainCellsState extends State<_PlainCells> {
+  final List<ValueNotifier<int>> cells = [
+    for (var i = 0; i < cellCount; i++) ValueNotifier(0),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onReady((
+      setAll: (value) {
+        for (final cell in cells) {
+          cell.value = value;
+        }
+      },
+      setOne: (index, value) => cells[index].value = value,
+    ));
+  }
+
+  @override
+  void dispose() {
+    for (final cell in cells) {
+      cell.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _grid(
+    (i) => ValueListenableBuilder<int>(
+      valueListenable: cells[i],
+      builder: (context, value, _) => _text(value),
     ),
   );
 }
@@ -280,6 +328,8 @@ Widget buildBenchApp(
           },
         ),
       );
+    case Lib.plain:
+      return _PlainCells(onReady: ready);
     case Lib.blocPerCell:
       return _CubitPerCell(onReady: ready);
     case Lib.riverpodNotifier:

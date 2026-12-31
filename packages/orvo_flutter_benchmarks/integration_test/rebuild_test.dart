@@ -3,10 +3,13 @@
 //   flutter drive --profile -d macos \
 //     --driver=test_driver/perf_driver.dart \
 //     --target=integration_test/rebuild_test.dart
+import 'dart:ui' show FrameTiming;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:orvo_flutter_benchmarks/main.dart';
+import 'package:orvo_flutter_benchmarks/order.dart';
 
 const int frames = 120;
 
@@ -16,14 +19,17 @@ const String _libNames = String.fromEnvironment(
   defaultValue: 'orvo,riverpod,signals,bloc,provider',
 );
 
-/// Rotates the order, so that no library runs first in every run.
+/// Changes the order from run to run (see [balancedOrder]).
 const int _round = int.fromEnvironment('BENCH_ROUND');
 
-List<Lib> get _libs {
-  final libs = [for (final n in _libNames.split(',')) Lib.values.byName(n)];
-  final first = _round % libs.length;
-  return [...libs.skip(first), ...libs.take(first)];
-}
+final List<Lib> _libs = balancedOrder([
+  for (final name in _libNames.split(',')) Lib.values.byName(name),
+], _round);
+
+/// Waits until the engine has reported the frames drawn so far: it sends
+/// them in batches, at most 100 ms apart in profile mode.
+Future<void> _reportedFrames() =>
+    Future<void>.delayed(const Duration(milliseconds: 500));
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -65,6 +71,14 @@ void main() {
           update(round);
           await tester.pump();
         }
+        // The build time of every frame, from the engine. The timeline has
+        // it too, but it had only 89 to 102 of bloc's 120 frames.
+        await _reportedFrames();
+        final builds = <int>[];
+        void onTimings(List<FrameTiming> timings) => builds.addAll([
+          for (final t in timings) t.buildDuration.inMicroseconds,
+        ]);
+        binding.addTimingsCallback(onTimings);
         // The writes run before each frame, outside the traced frame build,
         // so they are timed separately: the update call and the microtasks
         // it queued (bloc delivers state changes in a microtask).
@@ -88,7 +102,11 @@ void main() {
           streams: const ['Dart', 'Embedder', 'GC'],
           reportKey: 'rebuild_${workload.name}_${lib.name}',
         );
+        await _reportedFrames();
+        binding.removeTimingsCallback(onTimings);
+        expect(builds, hasLength(frames));
         binding.reportData!['writes_${workload.name}_${lib.name}'] = writes;
+        binding.reportData!['builds_${workload.name}_${lib.name}'] = builds;
         final last = (100 + frames - 1).toString();
         switch (workload) {
           case Workload.all:

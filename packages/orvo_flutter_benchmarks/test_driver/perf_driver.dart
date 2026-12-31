@@ -1,6 +1,7 @@
 // Writes a timeline summary per workload and library to
-// build/<key>.timeline_summary.json, and the timed writes to
-// build/<key>.json (keys starting with `writes_`).
+// build/<key>.timeline_summary.json, and the times of the writes and of the
+// frame builds, in microseconds, to build/<key>.json (keys starting with
+// `writes_` and `builds_`).
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,7 +12,7 @@ Future<void> main() => integrationDriver(
   responseDataCallback: (data) async {
     if (data == null) return;
     for (final MapEntry(:key, :value) in data.entries) {
-      if (key.startsWith('writes_')) {
+      if (key.startsWith('writes_') || key.startsWith('builds_')) {
         await File('build/$key.json').writeAsString(jsonEncode(value));
         continue;
       }

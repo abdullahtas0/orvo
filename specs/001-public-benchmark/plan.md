@@ -3,7 +3,7 @@
 **Dal**: `001-public-benchmark` | **Tarih**: 2026-12-31 | **Spec**: [spec.md](spec.md)
 
 ## Özet
-Var olan `orvo_flutter_benchmarks` uygulaması iki yeni yazımla genişler. Yeni `benchmark.yml` onu 5 kez çalıştırır, bir betik koşulardan sayfayı üretir, sayfa `benchmark-results` dalına yazılır.
+Var olan `orvo_flutter_benchmarks` uygulaması iki yeni yazımla genişler. Yeni `benchmark.yml` onu 10 kez çalıştırır, bir betik koşulardan sayfayı üretir, sayfa `benchmark-results` dalına yazılır.
 
 ## Teknik bağlam
 - **Dil**: Dart/Flutter (güncel stabil), Python 3 (standart kütüphane)
@@ -22,11 +22,13 @@ Var olan `orvo_flutter_benchmarks` uygulaması iki yeni yazımla genişler. Yeni
 
 ## Araştırma ve kararlar
 1. **Yöntem.** Flutter'ın [performans tarifi](https://docs.flutter.dev/cookbook/testing/integration/profiling) `traceAction`, `TimelineSummary` ve `flutter drive --profile` öneriyor. Uygulama zaten böyle ölçüyor. `benchmark_harness` saf Dart içindir; widget maliyetini ölçmez.
-2. **Ayrı süreçler, dönen sıra.** Koşular ayrı süreçlerdir, tek sürecin heap'i sonrakini etkilemez. `BENCH_ROUND` sırayı döndürür, ilk çalışan hep aynı kütüphane olmaz.
+2. **Ayrı süreçler, dengeli sıra.** Koşular ayrı süreçlerdir. `BENCH_ROUND` sırayı bir Williams düzeninden seçer (`lib/order.dart`). İlk sürüm sırayı yalnızca döndürüyordu; hücre başına `Cubit` hep çok çöp üreten tek listeli bloc'un ardından çalışıyordu. Beş yazım için denge 10 koşu ister.
 3. **bloc'un iki yazımı.** Tek listeli `Cubit`, her değişiklikte listeyi kopyalar ve bütün `BlocSelector`'ları çalıştırır. Hücre başına `Cubit` bu maliyeti taşımaz. Yalnızca birincisini göstermek bloc'a haksızlık olur.
 4. **Var olan ölçüm bozulmaz.** `BENCH_LIBS` verilmezse eski beş kütüphane koşar; `ci.yml` ve RESULTS.md tabloları karşılaştırılabilir kalır.
-5. **"Fark var" ölçütü.** Koşuların [en düşük, en yüksek] aralıkları kesişmiyorsa fark yazılır. Basit ve okurun gözle denetleyebileceği bir kural.
-6. **Yayın yeri.** `benchmark-results` dalı. Koşu özeti ve artifact'lar süreyle silinir, `main` korumalıdır, GitHub Pages ek ayar ister. Dalı GitHub doğrudan sayfa olarak gösterir ve fork'ta da çalışır.
+5. **"Fark var" ölçütü.** Kütüphaneler aynı koşu içinde karşılaştırılır; aynı kütüphane en az 8 koşunun hepsinde hızlıysa fark yazılır. Bunun rastlantıyla olma olasılığı 8 koşuda 1/128, 10 koşuda 1/512. İlk sürüm koşu aralıklarına bakıyordu: 2 koşuda kolayca "fark" diyordu, çok koşuda ise makinenin bir koşudaki yavaşlığı gerçek farkı gizlerdi.
+6. **Taban çizgisi.** Paketsiz sürüm (`ValueNotifier` + `ValueListenableBuilder`) aynı işi yapar. Kare süresinin çoğu Flutter'ın yerleşimi; paketin payı ancak bu farkla görünür.
+7. **Kare süreleri motordan.** Zaman çizelgesinde bloc'un 120 karesinden 89-102'si vardı. `FrameTiming` her kareyi verir; yazma süresiyle kare kare eşleşir, p90 bütün karenin olur.
+8. **Yayın yeri.** `benchmark-results` dalı. Koşu özeti ve artifact'lar süreyle silinir, `main` korumalıdır, GitHub Pages ek ayar ister. Dalı GitHub doğrudan sayfa olarak gösterir ve fork'ta da çalışır.
 
 ## Yapı
 ```text
