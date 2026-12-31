@@ -9,8 +9,7 @@ packages/orvo:
 - benchmark/latest/*.json      the results the pages are built from
 - doc/benchmarks/overview-{light,dark}.{svg,png}   the overview chart
 - benchmark/README.md          the benchmark page (GitHub)
-- benchmark/latest/summary.md  the short version the package README
-                               includes (pub.dev)
+- benchmark/latest/summary.md  a short version of it
 
 Chart design (dataviz method): small multiples, one panel per workload, each
 with its own linear scale; horizontal bars, lower is better; emphasis

@@ -33,8 +33,6 @@ debounce     A ┄┄✕                 only the last call of a burst runs,
 | Reacting to typing or sliders | `debounce` |
 | Independent work | `concurrent` (the default) |
 
-bloc offers similar policies for events through bloc_concurrency, but not for Cubit methods, and its `restartable()` cannot abort the superseded handler's I/O. riverpod's mutations have no policy at all. These differences are tested side by side in [async_scenarios_test.dart](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo_benchmarks/test/async_scenarios_test.dart).
-
 ## Running an action
 
 `ref.run(action, argument)` returns a `Future<T?>` and **never throws**: an error goes into the action's state, and a call that did not run (dropped, superseded, debounced, or the container is gone) completes with `null`. That makes it safe to call from `onPressed` without `await`.

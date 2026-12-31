@@ -45,8 +45,6 @@ The first time the history is used: watching `canUndo` or `canRedo`, or calling 
 
 After any sequence of changes, undos and redos, the states have exactly the values a model undo stack gives. A property test runs random sequences, with the synchronous and the deferred scheduler, against that model ([INV-52](https://github.com/abdullahtas0/orvo/blob/main/docs/INVARIANTS.md)).
 
-## Compared with replay_bloc
-
-replay_bloc gives a `Bloc` or `Cubit` undo and redo. `history` works on any `state`, several at once, without changing how the state is defined. While debugging, the DevTools **History** tab travels through every state write of the app ([DevTools](07-devtools.md#time-travel)).
+While debugging, the DevTools **History** tab travels through every state write of the app ([DevTools](07-devtools.md#time-travel)).
 
 Next: [Widgets](14-widgets.md).

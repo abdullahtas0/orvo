@@ -133,13 +133,4 @@ Tests usually want a failure to show at once. Turn retries off for the whole con
 
 `OrvoScope(retry: RetryPolicy.none, ...)` does the same in widget tests. Freshness follows the container's `clock`, so a `FakeClock` (or `fake_async` with `clock: () => start.add(async.elapsed)`) moves it without waiting.
 
-## Compared with the alternatives
-
-The same six scenarios run against riverpod 3.5.0, cached_query 3.7.1 and fquery_core 3.1.0 ([results, with sources](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo/benchmark/RESULTS.md)):
-
-- riverpod has no stale time ([#1664](https://github.com/rrousselGit/riverpod/issues/1664)) and no reconnect trigger ([#1038](https://github.com/rrousselGit/riverpod/issues/1038)).
-- fquery has no visible or reconnect trigger.
-- cached_query has both, and keeps retrying after the last listener left.
-- cached_query and fquery compute freshness with `DateTime.now()`, so tests cannot move it with a fake clock.
-
 Next: [Recipes](08-recipes.md).

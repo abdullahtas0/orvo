@@ -475,9 +475,9 @@ void saveDraftOnHide(OrvoContainer container, void Function(String) persist) {
 
 The lifecycle is normalized across platforms, because the platforms do not agree. `paused` never arrives on desktop or the web; `detached` is not guaranteed anywhere. `hidden` is the one signal that arrives everywhere before the app can disappear, so that is where saving belongs ([the platform contract, with sources](https://github.com/abdullahtas0/orvo/blob/main/docs/PLATFORMS.md)).
 
-## Less code, same behavior
+## A whole feature
 
-The same feature, a debounced search where a newer query aborts the request in flight, written with each library in the idiom its own documentation recommends, and checked by **one behavior test that runs against all three**:
+A debounced search where a newer query aborts the request in flight:
 
 ```dart
 final searchApi = state((ref) => FakeSearchApi());
@@ -497,66 +497,22 @@ final results = asyncDerived((ref) async {
 });
 ```
 
-| | Lines | Types you write | Extra packages |
-|---|---|---|---|
-| **orvo** | **13** | **0** | **0** |
-| riverpod 3.5.0 | 22 | 1 | 0 |
-| bloc 9.2.3 | 41 | 3 | 1 |
+That is the whole feature: 13 lines, no class and no extra package, counted by its [behavior test](https://github.com/abdullahtas0/orvo/blob/main/packages/orvo_benchmarks/test/simplicity_test.dart).
 
-Counted by the test on 2026-12-31. The two other implementations follow riverpod's debounce recipe and bloc's search example, both cited by commit. The comparison, its limits, and the code: [benchmark/RESULTS.md](packages/orvo/benchmark/RESULTS.md#simplicity-one-feature-in-three-libraries-2026-12-02).
-
-### A whole feature from a real app
-
-A story feed with everything production apps need at once: debounced search where a newer query aborts the one in flight, infinite scroll, a like that shows at once in the detail and in the list and goes back if the server refuses, likes made offline that are stored and sent when the connection returns (also after the app was killed), and the app reopening where the user left it after the OS killed it. Written three times, each in its library's documented idiom, and checked by **one behavior test of eight scenarios that runs against all three**; all three pass:
-
-| | Lines | Types you write | Extra packages |
-|---|---|---|---|
-| **orvo** | **57** | **0** | **0** |
-| riverpod 3.5.0 | 181 | 7 | 0 |
-| bloc 9.2.3 | 223 | 12 | 3 (`hydrated_bloc`, `bloc_concurrency`, `stream_transform`) |
-
-Counted by the test on 2026-12-31. The offline queue and "where the user was" exist in neither riverpod nor bloc, so those parts are written by hand there; in orvo they are `offlineQueue` and `restorable`. The code: [`orvo_benchmarks/lib/torture`](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_benchmarks/lib/torture).
+A story feed with everything production apps need at once takes 57 lines: the same search, infinite scroll, a like that shows at once in the detail and in the list and goes back if the server refuses, likes made offline that are stored and sent when the connection returns (also after the app was killed), and the app reopening where the user left it after the OS killed it. One behavior test of eight scenarios checks it ([code](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_benchmarks/lib/torture)).
 
 ## What it costs
 
-Speed is not the reason to choose orvo; the behavior above is. This is what it costs. Every number comes from a benchmark in this repository, on the machine and date given with it.
+Speed is not the reason to choose orvo; the behavior above is. This is what orvo adds to a frame of the same app written with Flutter alone, a `ValueNotifier` per cell. The app has 1000 cells that each show their own value:
 
-The same Flutter app, 1000 cells that each show their own value, on GitHub's machine:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-dark.png">
-  <img alt="Time per frame: Flutter alone, orvo, bloc written in two ways, and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-light.png" width="100%">
-</picture>
-
-| Time per frame | 100 separate writes per frame | One cell written per frame | Every cell written per frame |
+| Added per frame | 100 cells written | One cell written | Every cell written |
 |---|---|---|---|
-| Flutter alone (a `ValueNotifier` per cell) | 6.07 ms | 3.64 ms | 19.82 ms |
-| orvo (a `state` per cell) | 6.22 ms<br><sub>+0.17 ms</sub> | 3.63 ms<br><sub>-0.01 ms</sub> | 20.89 ms<br><sub>+1.00 ms</sub> |
-| bloc (a `Cubit` per cell, `BlocBuilder`) | 6.18 ms<br><sub>+0.14 ms</sub> | 3.55 ms<br><sub>-0.08 ms</sub> | 20.88 ms<br><sub>+1.26 ms</sub> |
-| riverpod (a `Notifier` per cell) | 6.64 ms<br><sub>+0.54 ms</sub> | 3.66 ms<br><sub>+0.04 ms</sub> | 25.36 ms<br><sub>+5.66 ms</sub> |
-| bloc (one `Cubit` with the list, `BlocSelector`) | 16.54 ms<br><sub>+10.28 ms</sub> | 5.35 ms<br><sub>+1.77 ms</sub> | 22.77 ms<br><sub>+2.73 ms</sub> |
+| Linux desktop, AMD EPYC 9V74 | +0.17 ms | -0.01 ms | +1.00 ms on 19.82 ms |
+| Huawei P40 Pro, Android 10 | -0.06 ms | +0.14 ms | +0.53 ms on 37.84 ms |
 
-<sub>Small: the time added to Flutter alone, compared within each run, then the median. It can differ from the difference of the two medians shown. AMD EPYC 9V74 80-Core Processor (4 cores), Linux desktop, profile mode, Flutter 3.50.4, orvo 1.13.0, flutter_bloc 9.1.4, flutter_riverpod 3.5.0, median of 10 runs, 2026-12-31 ([run](https://github.com/abdullahtas0/orvo/actions/runs/52947156957)).</sub>
+<sub>orvo 1.13.0, Flutter 3.50.4, profile mode, 2026-12-31. The difference within each run, then the median of 10 runs; a value near zero, also a negative one, is within the noise.</sub>
 
-- **orvo and bloc with a `Cubit` per cell are level.** One `Cubit` that holds the whole list costs more: every change copies the list and runs every `BlocSelector`.
-- **riverpod** takes longer when every cell changes at once. With 100 cells per frame it was about half a millisecond slower, in 9 of these 10 runs and in all 10 of [the next measurement](https://github.com/abdullahtas0/orvo/actions/runs/52959893167). With one cell there is no clear difference.
-- **On a phone** (Huawei P40 Pro, Android 10) every cell at once gives the same picture: orvo adds 0.5 ms to a frame of 38 ms, bloc 1.1 ms with a `Cubit` per cell and 3.1 ms with one list, riverpod 5.1 ms. [All phone results](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark/phone).
-
-[The latest measurement](https://github.com/abdullahtas0/orvo/tree/benchmark-results) is repeated every week, with every run and the steps to repeat it in your own fork.
-
-Without Flutter, the reactive core next to other Dart libraries:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-dark.png">
-  <img alt="Benchmark overview: orvo next to preact_signals, MobX and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-light.png" width="100%">
-</picture>
-
-- **Write + read against preact_signals**: diamond 1.24× faster, chain of 1000 level (1.00× its time); 3.1–4.1× faster than MobX, 28–30× faster than riverpod.
-- **Keyed data**: releasing 10k watched keys takes 3.83 ms, 47× less than riverpod; a chain of three async values that wait for each other updates 2.2× faster.
-
-<sub>Apple M1 (8 cores), Version 27.0.1 (Build 26A434), Dart 3.14.0, AOT, median of 7 rounds after a warm-up, 2026-12-04. All tables, the method and how to reproduce them: [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark).</sub>
-
-Every pull request that changes orvo runs the benchmarks again, and CI fails if orvo falls far behind preact_signals or riverpod measured on the same machine.
+The [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark) has every table and the method, also next to other libraries, and [the latest measurement](https://github.com/abdullahtas0/orvo/tree/benchmark-results) is repeated every week.
 
 ## Tested like it matters
 
