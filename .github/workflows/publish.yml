@@ -2,16 +2,25 @@
 # (the release steps). Works only after the package exists on pub.dev and its
 # owner has enabled automated publishing from this repository with the tag
 # pattern v{{version}}; the first version is published by hand.
+#
+# A pull request that changes this file or the package's pubspecs runs the same
+# steps up to the dry run and publishes nothing.
 name: publish
 
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  pull_request:
+    paths:
+      - .github/workflows/publish.yml
+      - packages/orvo/pubspec.yaml
+      - packages/orvo/.pubignore
+      - packages/orvo/example/pubspec.yaml
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    environment: pub.dev
+    environment: ${{ github.ref_type == 'tag' && 'pub.dev' || '' }}
     permissions:
       id-token: write # OIDC token for pub.dev
     steps:
@@ -20,6 +29,7 @@ jobs:
       # that Flutter's dart (installed next) comes first on PATH: the
       # package depends on the Flutter SDK.
       - uses: dart-lang/setup-dart@v1
+        if: github.ref_type == 'tag'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -31,24 +41,38 @@ jobs:
           dart run devtools_extensions build_and_copy --source=. --dest=../orvo/extension/devtools
           dart run devtools_extensions validate --package=../orvo
       - name: Check the tag matches the package version
+        if: github.ref_type == 'tag'
         working-directory: packages/orvo
         run: |
           version=$(sed -n 's/^version: //p' pubspec.yaml)
           test "v$version" = "$GITHUB_REF_NAME" || {
             echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
-      - name: Publish (skipped if this version is already on pub.dev)
+      - name: Check whether this version is already on pub.dev
+        id: pubdev
+        if: github.ref_type == 'tag'
         working-directory: packages/orvo
         run: |
           version=$(sed -n 's/^version: //p' pubspec.yaml)
           if curl -sf "https://pub.dev/api/packages/orvo/versions/$version" > /dev/null; then
             echo "orvo $version is already on pub.dev (published by hand); nothing to do."
-            exit 0
+            echo "published=true" >> "$GITHUB_OUTPUT"
           fi
-          # The workspace marker means nothing outside this repository: the
-          # published pubspec goes without it (issue #32). The package then
-          # resolves on its own, as it will for users.
-          sed -i '/^resolution: workspace$/d' pubspec.yaml
-          ! grep -q '^resolution:' pubspec.yaml
+      # The workspace marker means nothing outside this repository: the
+      # published pubspecs go without it (issue #32). The copy is outside the
+      # repository, because pub refuses a workspace member without the marker,
+      # and `flutter pub get` resolves the example too.
+      - name: Validate a standalone copy
+        if: steps.pubdev.outputs.published != 'true'
+        run: |
+          cp -r packages/orvo "$RUNNER_TEMP/orvo"
+          cd "$RUNNER_TEMP/orvo"
+          sed -i '/^resolution: workspace$/d' pubspec.yaml example/pubspec.yaml
+          ! grep -q '^resolution:' pubspec.yaml example/pubspec.yaml
+          test -f extension/devtools/build/index.html
           flutter pub get
           dart pub publish --dry-run
+      - name: Publish
+        if: github.ref_type == 'tag' && steps.pubdev.outputs.published != 'true'
+        run: |
+          cd "$RUNNER_TEMP/orvo"
           dart pub publish --force
