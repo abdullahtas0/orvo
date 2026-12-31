@@ -213,7 +213,8 @@ class TodoTitle extends OrvoWidget {
 
   @override
   Widget build(BuildContext context, Ref ref) => switch (ref.watch(todo(id))) {
-    AsyncData(:final value) => Text(value.title),
+    // Also while it reloads, and when a reload failed.
+    AsyncValue(hasValue: true, :final requireValue) => Text(requireValue.title),
     AsyncLoading(retryCount: > 0) => const Text('Reconnecting…'),
     AsyncError(:final error) => Text('Could not load: $error'),
     _ => const Text('…'),
@@ -1868,7 +1869,8 @@ class TodoTitle extends OrvoWidget {
 
   @override
   Widget build(BuildContext context, Ref ref) => switch (ref.watch(todo(id))) {
-    AsyncData(:final value) => Text(value.title),
+    // Also while it reloads, and when a reload failed.
+    AsyncValue(hasValue: true, :final requireValue) => Text(requireValue.title),
     AsyncLoading(retryCount: > 0) => const Text('Reconnecting…'),
     AsyncError(:final error) => Text('Could not load: $error'),
     _ => const Text('…'),

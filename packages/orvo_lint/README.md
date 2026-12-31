@@ -37,6 +37,8 @@ plugins:
       orvo_definition_in_build: false
 ```
 
+**Packages outside the workspace.** When you analyze a directory that also holds a package which is not in the `workspace:` list and has its own `analysis_options.yaml` without this plugin, the analysis server runs the plugin nowhere, and says nothing (seen with Dart 3.14.4). Name the directories instead, one run each: `dart analyze apps/shop`. To be sure that the rules run in CI, let a file with a known mistake prove it, as [this repository does](https://github.com/abdullahtas0/orvo/blob/main/.github/scripts/lint_own_code.py).
+
 ## Assist
 
 **Convert to OrvoWidget:** on the header of a `StatelessWidget`, or of riverpod's `ConsumerWidget` when you migrate, it changes the superclass to `OrvoWidget`, the `build` method to `build(BuildContext context, Ref ref)`, and adds the orvo import.

@@ -72,6 +72,8 @@ jobs:
         run: dart format --output=none --set-exit-if-changed packages apps
       - name: Analyze
         run: flutter analyze --fatal-infos
+      - name: Analyze our own apps and snippets with orvo_lint
+        run: python3 .github/scripts/lint_own_code.py
       - name: Analyze with lowest allowed dependency versions
         run: |
           flutter pub downgrade

@@ -25,3 +25,9 @@ linter:
     - unnecessary_lambdas
     - unnecessary_statements
     - use_super_parameters
+
+# The rules of this repository. An analysis of the root does not run them
+# (.github/scripts/lint_own_code.py says why, and does run them).
+plugins:
+  orvo_lint:
+    path: packages/orvo_lint
