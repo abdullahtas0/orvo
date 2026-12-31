@@ -44,20 +44,24 @@ Peak resident memory of a process that builds and reads 10k sources and 10k deri
 
 Through each library's public API: orvo's `family` and `def.future`, riverpod's `Provider.autoDispose.family` and `FutureProvider` with `ref.watch(provider.future)`. preact_signals and MobX have no equivalent of either. riverpod recomputes lazily, so its update step also reads every key.
 
-## In a Flutter app: bloc and provider
+## In a Flutter app: bloc and riverpod
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-dark.png">
-  <img alt="Flutter benchmark: orvo next to riverpod, bloc, provider and signals" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-light.png" width="100%">
+  <img alt="Time per frame: Flutter alone, orvo, bloc written in two ways, and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-light.png" width="100%">
 </picture>
 
-| Workload | orvo | riverpod | bloc | provider | signals |
-|---|---|---|---|---|---|
-| 100 separate writes per frame | 6.40 ms<br><sub>writes 0.05 · build 6.36</sub> | 7.47 ms<br><sub>writes 0.29 · build 7.18</sub> | 14.33 ms<br><sub>writes 6.18 · build 8.13</sub> | 7.79 ms<br><sub>writes 0.03 · build 7.76</sub> | 6.72 ms<br><sub>writes 0.06 · build 6.65</sub> |
-| Every cell written per frame | 32.23 ms<br><sub>writes 0.31 · build 31.90</sub> | 37.40 ms<br><sub>writes 2.09 · build 35.26</sub> | 34.70 ms<br><sub>writes 0.52 · build 34.07</sub> | 33.06 ms<br><sub>writes 0.05 · build 33.00</sub> | 32.59 ms<br><sub>writes 0.34 · build 32.25</sub> |
-| One cell written per frame | 4.28 ms<br><sub>writes 0.03 · build 4.25</sub> | 4.19 ms<br><sub>writes 0.03 · build 4.16</sub> | 4.82 ms<br><sub>writes 0.69 · build 4.11</sub> | 4.59 ms<br><sub>writes 0.02 · build 4.57</sub> | 4.21 ms<br><sub>writes 0.02 · build 4.19</sub> |
+| Time per frame | 100 separate writes per frame | One cell written per frame | Every cell written per frame |
+|---|---|---|---|
+| Flutter alone (a `ValueNotifier` per cell) | 6.07 ms | 3.64 ms | 19.82 ms |
+| orvo (a `state` per cell) | 6.22 ms<br><sub>+0.17 ms</sub> | 3.63 ms<br><sub>-0.01 ms</sub> | 20.89 ms<br><sub>+1.00 ms</sub> |
+| bloc (a `Cubit` per cell, `BlocBuilder`) | 6.18 ms<br><sub>+0.14 ms</sub> | 3.55 ms<br><sub>-0.08 ms</sub> | 20.88 ms<br><sub>+1.26 ms</sub> |
+| riverpod (a `Notifier` per cell) | 6.64 ms<br><sub>+0.54 ms</sub> | 3.66 ms<br><sub>+0.04 ms</sub> | 25.36 ms<br><sub>+5.66 ms</sub> |
+| bloc (one `Cubit` with the list, `BlocSelector`) | 16.54 ms<br><sub>+10.28 ms</sub> | 5.35 ms<br><sub>+1.77 ms</sub> | 22.77 ms<br><sub>+2.73 ms</sub> |
 
-1000 cells, each library written the way its docs model a list: orvo, riverpod and signals give each cell its own state; bloc keeps one `Cubit<List<int>>` with a `BlocSelector` per cell, provider one `ChangeNotifier` with a `Selector` per cell. Writes: the update call and the microtasks it queued, before each frame. Build: the frame build on the UI thread. Apple M1, macOS, profile mode, median of 3 runs, 2026-12-03. Method and analysis: [RESULTS.md, round 8](RESULTS.md#round-8-2026-12-03-flutter-widgets-with-bloc-and-provider); code: `packages/orvo_flutter_benchmarks`; chart: `tool/frame_chart.py`.
+<sub>Small: the time added to Flutter alone. AMD EPYC 9V74 80-Core Processor (4 cores), Linux desktop, profile mode, Flutter 3.50.4, orvo 1.13.0, flutter_bloc 9.1.4, flutter_riverpod 3.5.0, median of 10 runs, 2026-12-31 ([run](https://github.com/abdullahtas0/orvo/actions/runs/52947156957)).</sub>
+
+1000 cells each show their own value. bloc is written in two ways: one `Cubit` with the whole list, which copies it on every change and runs every `BlocSelector`, and a `Cubit` per cell. Time per frame: the writes, then the frame build on the UI thread. The [public benchmark](https://github.com/abdullahtas0/orvo/tree/benchmark-results) measures this again every week. Method and analysis: [RESULTS.md, round 16](RESULTS.md#round-16-2026-12-31-orvo-bloc-and-riverpod-on-githubs-machine); provider and signals: [round 8](RESULTS.md#round-8-2026-12-03-flutter-widgets-with-bloc-and-provider); code: `packages/orvo_flutter_benchmarks`; chart: `tool/frame_chart.py`.
 
 ## Fairness
 

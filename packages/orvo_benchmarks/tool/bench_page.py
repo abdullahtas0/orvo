@@ -161,9 +161,12 @@ def svg(theme, data, subtitle, title='orvo next to the alternatives',
 
 
 def render_png(svg_path, png_path, width, height):
-    chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-    if not os.path.exists(chrome):
-        chrome = shutil.which('google-chrome') or shutil.which('chromium')
+    mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    chrome = (os.environ.get('CHROME')
+              or (mac if os.path.exists(mac) else None)
+              or shutil.which('google-chrome') or shutil.which('chromium'))
+    if not chrome:
+        raise SystemExit('No Chrome found. Set CHROME to its executable.')
     with tempfile.TemporaryDirectory() as tmp:
         html = pathlib.Path(tmp) / 'page.html'
         html.write_text(
@@ -256,33 +259,22 @@ def page(compare, keyed, memory, date, machine):
     env_line = f'{machine}, {env["os"]}, Dart {env["dart"]}, AOT, median of {compare["rounds"]} rounds after a warm-up, {date}'
 
     def flutter_section():
-        # From benchmark/latest/frames.json, written by tool/frame_chart.py.
-        path = PKG / 'benchmark' / 'latest' / 'frames.json'
+        # Written by tool/frame_chart.py.
+        path = PKG / 'benchmark' / 'latest' / 'flutter.md'
         if not path.exists():
             return ''
-        f = json.loads(path.read_text())
-        libs = ['orvo', 'riverpod', 'bloc', 'provider', 'signals']
-        names = {'burst': '100 separate writes per frame', 'all': 'Every cell written per frame', 'one': 'One cell written per frame'}
-        rows = ['| Workload | ' + ' | '.join(libs) + ' |', '|---|' + '---|' * len(libs)]
-        for w in ['burst', 'all', 'one']:
-            cells = []
-            for lib in libs:
-                v = f['results'][w][lib]
-                text = f'{v["total_ms"]:.2f} ms<br><sub>writes {v["writes_ms"]:.2f} · build {v["build_ms"]:.2f}</sub>'
-                cells.append(text)
-            rows.append(f'| {names[w]} | ' + ' | '.join(cells) + ' |')
         return (
-            '## In a Flutter app: bloc and provider\n\n'
+            '## In a Flutter app: bloc and riverpod\n\n'
             '<picture>\n'
             f'  <source media="(prefers-color-scheme: dark)" srcset="{REPO_RAW}/doc/benchmarks/flutter-dark.png">\n'
-            f'  <img alt="Flutter benchmark: orvo next to riverpod, bloc, provider and signals" src="{REPO_RAW}/doc/benchmarks/flutter-light.png" width="100%">\n'
+            f'  <img alt="Time per frame: Flutter alone, orvo, bloc written in two ways, and riverpod" src="{REPO_RAW}/doc/benchmarks/flutter-light.png" width="100%">\n'
             '</picture>\n\n'
-            + '\n'.join(rows) + '\n\n'
-            f'{f["cells"]} cells, each library written the way its docs model a list: orvo, riverpod and signals give each cell its own state; '
-            'bloc keeps one `Cubit<List<int>>` with a `BlocSelector` per cell, provider one `ChangeNotifier` with a `Selector` per cell. '
-            'Writes: the update call and the microtasks it queued, before each frame. Build: the frame build on the UI thread. '
-            f'{f["machine"]}, median of {f["results"]["burst"]["orvo"]["runs"]} runs, {f["date"]}. '
-            'Method and analysis: [RESULTS.md, round 8](RESULTS.md#round-8-2026-12-03-flutter-widgets-with-bloc-and-provider); '
+            + path.read_text() + '\n'
+            '1000 cells each show their own value. bloc is written in two ways: one `Cubit` with the whole list, which copies it on every change and runs every `BlocSelector`, and a `Cubit` per cell. '
+            'Time per frame: the writes, then the frame build on the UI thread. '
+            'The [public benchmark](https://github.com/abdullahtas0/orvo/tree/benchmark-results) measures this again every week. '
+            'Method and analysis: [RESULTS.md, round 16](RESULTS.md#round-16-2026-12-31-orvo-bloc-and-riverpod-on-githubs-machine); '
+            'provider and signals: [round 8](RESULTS.md#round-8-2026-12-03-flutter-widgets-with-bloc-and-provider); '
             'code: `packages/orvo_flutter_benchmarks`; chart: `tool/frame_chart.py`.\n\n'
         )
 

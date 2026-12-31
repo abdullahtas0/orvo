@@ -160,9 +160,9 @@ The same feature, a debounced search where a newer query aborts the request in f
 |---|---|---|---|
 | **orvo** | **13** | **0** | **0** |
 | riverpod 3.5.0 | 22 | 1 | 0 |
-| bloc 9.2.1 | 41 | 3 | 1 |
+| bloc 9.2.3 | 41 | 3 | 1 |
 
-The two other implementations follow riverpod's debounce recipe and bloc's search example, both cited by commit. The comparison, its limits, and the code: [benchmark/RESULTS.md](benchmark/RESULTS.md#simplicity-one-feature-in-three-libraries-2026-12-02).
+Counted by the test on 2026-12-31. The two other implementations follow riverpod's debounce recipe and bloc's search example, both cited by commit. The comparison, its limits, and the code: [benchmark/RESULTS.md](benchmark/RESULTS.md#simplicity-one-feature-in-three-libraries-2026-12-02).
 
 ### A whole feature from a real app
 
@@ -172,27 +172,31 @@ A story feed with everything production apps need at once: debounced search wher
 |---|---|---|---|
 | **orvo** | **57** | **0** | **0** |
 | riverpod 3.5.0 | 181 | 7 | 0 |
-| bloc 9.2.1 | 223 | 12 | 3 (`hydrated_bloc`, `bloc_concurrency`, `stream_transform`) |
+| bloc 9.2.3 | 223 | 12 | 3 (`hydrated_bloc`, `bloc_concurrency`, `stream_transform`) |
 
-The offline queue and "where the user was" exist in neither riverpod nor bloc, so those parts are written by hand there; in orvo they are `offlineQueue` and `restorable`. The code: [`orvo_benchmarks/lib/torture`](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_benchmarks/lib/torture).
+Counted by the test on 2026-12-31. The offline queue and "where the user was" exist in neither riverpod nor bloc, so those parts are written by hand there; in orvo they are `offlineQueue` and `restorable`. The code: [`orvo_benchmarks/lib/torture`](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo_benchmarks/lib/torture).
 
-## Numbers, not adjectives
+## What it costs
 
-Every number comes from a benchmark in this repository, run with the same workload against each library, on the machine and date given with it.
+Speed is not the reason to choose orvo; the behavior above is. This is what it costs. Every number comes from a benchmark in this repository, on the machine and date given with it.
 
-{{include:benchmark/latest/summary.md}}
-
-bloc and provider need Flutter, so they are measured in a Flutter app: 1000 cells, each library written the way its docs model a list.
+The same Flutter app, 1000 cells that each show their own value, on GitHub's machine:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-dark.png">
-  <img alt="Flutter benchmark: orvo next to riverpod, bloc, provider and signals, frame cost for three workloads" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-light.png" width="100%">
+  <img alt="Time per frame: Flutter alone, orvo, bloc written in two ways, and riverpod" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-light.png" width="100%">
 </picture>
 
-- **100 separate writes per frame:** bloc takes 2.2× orvo's time, provider 1.22× and riverpod 1.17×. Each bloc emit copies the list and runs every `BlocSelector`; each provider notification rebuilds every `Selector`. A `Cubit` per cell avoids that cost; the comparison on GitHub's machine, below, measures bloc both ways.
-- **Every cell, or one cell, per frame:** laying out the widgets dominates the frame, and the libraries are within a few percent of each other (orvo 3–16% below bloc, provider and riverpod in the first; riverpod and signals 1–2% below orvo in the second).
+{{include:benchmark/latest/flutter.md}}
 
-**Measured on GitHub's machine:** [the latest comparison with bloc and riverpod](https://github.com/abdullahtas0/orvo/tree/benchmark-results), with every run and the steps to repeat it in your own fork.
+- **orvo and bloc with a `Cubit` per cell are level.** One `Cubit` that holds the whole list costs more: every change copies the list and runs every `BlocSelector`.
+- **riverpod** takes longer when every cell changes at once. With one cell or 100 cells per frame there is no clear difference.
+
+[The latest measurement](https://github.com/abdullahtas0/orvo/tree/benchmark-results) is repeated every week, with every run and the steps to repeat it in your own fork.
+
+Without Flutter, the reactive core next to other Dart libraries:
+
+{{include:benchmark/latest/summary.md}}
 
 Every pull request that changes orvo runs the benchmarks again, and CI fails if orvo falls far behind preact_signals or riverpod measured on the same machine.
 
