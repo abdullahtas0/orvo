@@ -47,11 +47,22 @@ jobs:
           version=$(sed -n 's/^version: //p' pubspec.yaml)
           test "v$version" = "$GITHUB_REF_NAME" || {
             echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+      - name: Check whether this version is already on pub.dev
+        id: pubdev
+        if: github.ref_type == 'tag'
+        working-directory: packages/orvo
+        run: |
+          version=$(sed -n 's/^version: //p' pubspec.yaml)
+          if curl -sf "https://pub.dev/api/packages/orvo/versions/$version" > /dev/null; then
+            echo "orvo $version is already on pub.dev (published by hand); nothing to do."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
       # The workspace marker means nothing outside this repository: the
       # published pubspecs go without it (issue #32). The copy is outside the
       # repository, because pub refuses a workspace member without the marker,
       # and `flutter pub get` resolves the example too.
       - name: Validate a standalone copy
+        if: steps.pubdev.outputs.published != 'true'
         run: |
           cp -r packages/orvo "$RUNNER_TEMP/orvo"
           cd "$RUNNER_TEMP/orvo"
@@ -60,13 +71,8 @@ jobs:
           test -f extension/devtools/build/index.html
           flutter pub get
           dart pub publish --dry-run
-      - name: Publish (skipped if this version is already on pub.dev)
-        if: github.ref_type == 'tag'
+      - name: Publish
+        if: github.ref_type == 'tag' && steps.pubdev.outputs.published != 'true'
         run: |
           cd "$RUNNER_TEMP/orvo"
-          version=$(sed -n 's/^version: //p' pubspec.yaml)
-          if curl -sf "https://pub.dev/api/packages/orvo/versions/$version" > /dev/null; then
-            echo "orvo $version is already on pub.dev (published by hand); nothing to do."
-            exit 0
-          fi
           dart pub publish --force
