@@ -11,7 +11,14 @@ on:
   pull_request:
     paths:
       - .github/workflows/phone-benchmark.yml
+      # What the APKs are built from, except the package itself: every change
+      # of packages/orvo would build ten APKs. e2e.yml builds it for Android
+      # every night.
+      - .github/scripts/benchmark_report.py
       - packages/orvo_flutter_benchmarks/android/**
+      - packages/orvo_flutter_benchmarks/integration_test/**
+      - packages/orvo_flutter_benchmarks/lib/**
+      - packages/orvo_flutter_benchmarks/pubspec.yaml
       - packages/orvo_flutter_benchmarks/tool/phone.py
 
 permissions:

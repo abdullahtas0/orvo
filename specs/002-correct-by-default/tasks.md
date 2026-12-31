@@ -25,7 +25,7 @@
 
 ## Senaryo 5: Telefon (P3), #100
 - [x] T013 [P] [S5] Platform klasörleri ve ölçüm betiği; rapor cihazı ve işletim sistemini yazar
-- [x] T014 [S5] Orta seviye bir Android telefonda ölçüm; sonuç RESULTS.md'ye (Huawei P40 Pro: 2020'nin üst seviye telefonu)
+- [ ] T014 [S5] Orta seviye bir Android telefonda ölçüm; sonuç RESULTS.md'ye (ara sonuç: tur 17, Huawei P40 Pro; 2020'nin üst seviye telefonu olduğu için şartı karşılamaz)
 
 ## Senaryo 6: Lint yayını (P3), #101
 - [x] T015 [P] [S6] Yayın iş akışı: testler, etiket ve sürüm denetimi, yayınlanmış sürümü atlama; PR'da deneme yayını

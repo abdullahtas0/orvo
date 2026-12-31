@@ -90,6 +90,28 @@ def write_origin(apks):
     (apks / 'commit.txt').write_text(output('git', 'rev-parse', 'HEAD'))
     version = json.loads(output('flutter', '--version', '--machine'))
     (apks / 'flutter.txt').write_text(version['frameworkVersion'])
+    (apks / 'versions.json').write_text(json.dumps(report.versions()))
+
+
+def restore(phone, stay_on):
+    """Leaves the phone as it was. A step that fails is reported and does not
+    stop the others, nor the report of what was measured."""
+    try:
+        phone.shell('settings', 'put', 'global', 'stay_on_while_plugged_in',
+                    stay_on if stay_on.isdigit() else '0')
+    except subprocess.CalledProcessError as error:
+        print(f'WARNING: stay_on_while_plugged_in is not back to {stay_on}: '
+              f'{error.stderr}', file=sys.stderr)
+    # `flutter drive` has usually removed it already, so not its exit code but
+    # the list tells whether the app is gone.
+    subprocess.run([phone.adb, '-s', phone.serial, 'uninstall', APP],
+                   capture_output=True)
+    try:
+        left = APP in phone.shell('pm', 'list', 'packages', APP)
+    except subprocess.CalledProcessError:
+        left = True
+    if left:
+        print(f'WARNING: {APP} may still be on the phone', file=sys.stderr)
 
 
 def measure(phone, apk, target):
@@ -126,6 +148,8 @@ def main():
     args.add_argument('--max-temperature', type=float, default=35)
     args = args.parse_args()
     out = args.out.resolve()
+    given_apks = args.apks and args.apks.resolve()
+    os.chdir(ROOT)  # report.versions() reads from the root
     runs = range(1, args.runs + 1)
 
     if args.build_only:
@@ -138,7 +162,7 @@ def main():
     if (out / 'runs').exists():
         sys.exit(f'{out}/runs exists already')
     phone = Phone(args.device)
-    apks = args.apks.resolve() if args.apks else out / 'apks'
+    apks = given_apks or out / 'apks'
     if not args.apks:
         for run in runs:
             build(run, apks)
@@ -146,6 +170,8 @@ def main():
     missing = [n for n in runs if not (apks / f'run-{n:02}.apk').exists()]
     if missing:
         sys.exit(f'No APK for runs {missing} in {apks}')
+    if not (apks / 'versions.json').exists():
+        sys.exit(f'{apks}/versions.json is missing: build the APKs again')
 
     temperatures = []
     stay_on = phone.shell('settings', 'get', 'global', 'stay_on_while_plugged_in')
@@ -156,11 +182,7 @@ def main():
             print(f'run {run} of {args.runs}, {temperatures[-1]} °C', flush=True)
             measure(phone, apks / f'run-{run:02}.apk', out / 'runs' / f'run-{run:02}')
     finally:
-        # As the phone was before.
-        phone.shell('settings', 'put', 'global', 'stay_on_while_plugged_in',
-                    stay_on if stay_on.isdigit() else '0')
-        subprocess.run([phone.adb, '-s', phone.serial, 'uninstall', APP],
-                       capture_output=True)
+        restore(phone, stay_on)
 
     measured = sorted((out / 'runs').glob('run-*'))
     data = {
@@ -176,7 +198,7 @@ def main():
         'repeats': sum(json.loads(file.read_text()) for run in measured
                        for file in run.glob('repeats_*.json')),
         'flutter': (apks / 'flutter.txt').read_text().strip(),
-        'versions': report.versions(),
+        'versions': json.loads((apks / 'versions.json').read_text()),
         'results': report.collect(measured),
     }
     (out / 'README.md').write_text(report.page(data))
@@ -185,5 +207,4 @@ def main():
 
 
 if __name__ == '__main__':
-    os.chdir(ROOT)
     main()
