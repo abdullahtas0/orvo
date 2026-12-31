@@ -919,13 +919,13 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
     if (variable == null || !isActionDef(variable.type)) return;
     final handlers = ActionWithoutPolicy.eventHandlers(node);
     if (handlers.isEmpty) return;
-    if (_Guards(variable, node).isChecked) return;
+    if (_Guards(variable, action, node).isChecked) return;
     bool isSafe(HandlerUse use) =>
         _disabledWhileRunning(use.handler, variable) ||
         // The caller's check is old if the function waits before the start.
         use.call != null &&
             !_Guards.startsLater(node) &&
-            _Guards(variable, use.call!).isChecked;
+            _Guards(variable, action, use.call!).isChecked;
     if (handlers.every(isSafe)) return;
     final definition = ActionWithoutPolicy.definition(variable);
     if (definition == null || ActionWithoutPolicy.hasPolicy(definition)) return;
@@ -955,8 +955,11 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
 /// looked at the action's state just before: `if (ref.read(pay).isLoading)
 /// return;`.
 class _Guards {
-  _Guards(this.action, this.start);
+  _Guards(this.action, this.written, this.start);
   final PropertyInducingElement action;
+
+  /// The action as the start names it: `left.pay` is not `right.pay`.
+  final Expression written;
 
   /// The call that starts the action, or that calls the function that does.
   final AstNode start;
@@ -1069,16 +1072,22 @@ class _Guards {
       return false;
     }
     final read = e.argumentList.arguments.firstOrNull;
-    if (read is! Expression || ActionWithoutPolicy.variable(read) != action) {
+    if (read is! Expression ||
+        ActionWithoutPolicy.variable(read) != action ||
+        !action.isStatic && _nameOf(read) != _nameOf(written)) {
+      return false;
+    }
+    // From the build around the function, or from the function itself.
+    final isInside = _contains(_function!, e);
+    final from = isInside ? e.offset : _function.offset;
+    if (_Awaits.between(_function, from, start) || _isRepeatedAfter(e)) {
       return false;
     }
     return switch (e.methodName.name) {
       // Outside the function the watch builds it again when the state changes.
       'watch' => true,
       // There a read has the state of the last build.
-      'read' =>
-        _contains(_function!, e) &&
-            !_Awaits.between(_function, e.offset, start),
+      'read' => isInside,
       _ => false,
     };
   }
@@ -1090,6 +1099,21 @@ class _Guards {
     final value = _OnlyValue(variable);
     use.thisOrAncestorOfType<CompilationUnit>()?.accept(value);
     return value.isAssigned ? null : value.initializer;
+  }
+
+  static String _nameOf(Expression action) =>
+      action.unParenthesized.toSource().replaceFirst('this.', '');
+
+  /// Whether [start] can run a second time after one [read]: a loop has the
+  /// start in it, and not the read.
+  bool _isRepeatedAfter(Expression read) {
+    for (AstNode n = start; n != _function; n = n.parent!) {
+      if ((n is ForStatement || n is WhileStatement || n is DoStatement) &&
+          !_contains(n, read)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static bool _contains(AstNode outer, AstNode inner) =>

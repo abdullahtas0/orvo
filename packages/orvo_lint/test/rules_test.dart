@@ -1354,6 +1354,50 @@ void build(Ref ref, bool valid) {
     '',
   );
 
+  Future<void> test_handler_starts_again_in_a_loop() => handlerReports(
+    'final busy = ref.read(pay).isLoading; '
+    'for (var i = 0; i < 2; i++) { if (busy) return; ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_checks_in_the_loop() => handlerSilent(
+    'for (var i = 0; i < 2; i++) { '
+    'if (ref.read(pay).isLoading) return; ref.run(pay, 1); }',
+  );
+
+  Future<void> test_handler_checks_a_watch_of_the_build_and_waits() {
+    final source = app(
+      _pay,
+      'final busy = ref.watch(pay).isLoading;\n'
+      '  button(onPressed: () async {\n'
+      '    await send(1); if (busy) return; ref.run(pay, 1);\n'
+      '  });',
+    );
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  static const _jobs =
+      'class Job { final pay = action((ref, int a) async => send(a)); }\n'
+      'final left = Job();\nfinal right = Job();';
+
+  Future<void> test_handler_checks_the_action_of_another_object() {
+    final source = app(
+      _jobs,
+      'button(onPressed: () {\n'
+      '    if (ref.read(left.pay).isLoading) return;\n'
+      '    ref.run(right.pay, 1);\n'
+      '  });',
+    );
+    return assertDiagnostics(source, [lint(at(source, 'right.pay, 1'), 9)]);
+  }
+
+  Future<void> test_handler_checks_the_action_of_the_object() => silent(
+    _jobs,
+    'button(onPressed: () {\n'
+    '    if (ref.read(left.pay).isLoading) return;\n'
+    '    ref.run(left.pay, 1);\n'
+    '  });',
+  );
+
   Future<void> test_caller_checks_before_it_calls() => silent(
     _pay,
     'void start(Ref ref) => ref.run(pay, 1);\n'
