@@ -519,7 +519,7 @@ The offline queue and "where the user was" exist in neither riverpod nor bloc, s
 
 ## Numbers, not adjectives
 
-Every number comes from a benchmark in this repository, run with the same code against each library, and regenerated with this chart on every release.
+Every number comes from a benchmark in this repository, run with the same workload against each library, on the machine and date given with it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/overview-dark.png">
@@ -538,8 +538,10 @@ bloc and provider need Flutter, so they are measured in a Flutter app: 1000 cell
   <img alt="Flutter benchmark: orvo next to riverpod, bloc, provider and signals, frame cost for three workloads" src="https://raw.githubusercontent.com/abdullahtas0/orvo/main/packages/orvo/doc/benchmarks/flutter-light.png" width="100%">
 </picture>
 
-- **100 separate writes per frame:** bloc takes 2.2× orvo's time, provider 1.22× and riverpod 1.17×. Each bloc emit copies the list and runs every `BlocSelector`; each provider notification rebuilds every `Selector`.
+- **100 separate writes per frame:** bloc takes 2.2× orvo's time, provider 1.22× and riverpod 1.17×. Each bloc emit copies the list and runs every `BlocSelector`; each provider notification rebuilds every `Selector`. A `Cubit` per cell avoids that cost; the comparison on GitHub's machine, below, measures bloc both ways.
 - **Every cell, or one cell, per frame:** laying out the widgets dominates the frame, and the libraries are within a few percent of each other (orvo 3–16% below bloc, provider and riverpod in the first; riverpod and signals 1–2% below orvo in the second).
+
+**Measured on GitHub's machine:** [the latest comparison with bloc and riverpod](https://github.com/abdullahtas0/orvo/tree/benchmark-results), with every run and the steps to repeat it in your own fork.
 
 Every pull request that changes orvo runs the benchmarks again, and CI fails if orvo falls far behind preact_signals or riverpod measured on the same machine.
 

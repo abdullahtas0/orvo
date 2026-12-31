@@ -1,0 +1,111 @@
+# The public benchmark: orvo, bloc and riverpod in the same Flutter app, on
+# GitHub's machine. Publishes the page to the benchmark-results branch, in a
+# fork to the fork's own. It gates nothing; the guarded benchmarks are in
+# ci.yml. Design: specs/001-public-benchmark.
+name: benchmark
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays, 06:00 UTC
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  workflow_dispatch:
+  # Two runs that prove the workflow works; nothing is published.
+  pull_request:
+    paths:
+      - .github/workflows/benchmark.yml
+      - .github/scripts/benchmark_report.py
+      - packages/orvo_flutter_benchmarks/**
+
+permissions:
+  contents: read
+
+# Only pull request runs replace each other. The others never share a group: a
+# waiting release run would be cancelled by the next one that joins.
+concurrency:
+  group: benchmark-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUNS: ${{ github.event_name == 'pull_request' && 2 || 5 }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev xvfb
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Measure
+        working-directory: packages/orvo_flutter_benchmarks
+        run: |
+          for run in $(seq 1 "$RUNS"); do
+            echo "::group::run $run of $RUNS"
+            rm -f build/*.json
+            xvfb-run -a flutter drive --profile -d linux \
+              --driver=test_driver/perf_driver.dart \
+              --target=integration_test/rebuild_test.dart \
+              --dart-define=BENCH_LIBS=orvo,riverpodNotifier,bloc,blocPerCell \
+              --dart-define=BENCH_ROUND="$run"
+            mkdir -p "$RUNNER_TEMP/runs/run-$run"
+            cp build/*.timeline_summary.json build/writes_*.json \
+              "$RUNNER_TEMP/runs/run-$run/"
+            echo "::endgroup::"
+          done
+      - name: Write the page
+        shell: bash # with pipefail: a failed report must fail the job
+        run: |
+          python3 .github/scripts/benchmark_report.py \
+            "$RUNNER_TEMP/runs" "$RUNNER_TEMP/page" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: page
+          path: ${{ runner.temp }}/page
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: runs
+          path: ${{ runner.temp }}/runs
+
+  publish:
+    needs: measure
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the benchmark-results branch
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: page
+      - name: Push to benchmark-results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Another run may push in between: start again from its result.
+          for attempt in 1 2 3; do
+            rm -rf results
+            git clone -q --depth 1 --branch benchmark-results "$url" results || {
+              git init -q -b benchmark-results results
+              git -C results remote add origin "$url"
+            }
+            mkdir -p results/runs
+            cp page/README.md page/latest.json results/
+            cp page/latest.json "results/runs/$(jq -r .date page/latest.json)-$GITHUB_RUN_ID.json"
+            git -C results add -A
+            git -C results commit -q -m "Benchmark of $(jq -r '.date + ", orvo " + .versions.orvo' page/latest.json)"
+            git -C results push -q origin benchmark-results && exit 0
+            sleep 5
+          done
+          exit 1
