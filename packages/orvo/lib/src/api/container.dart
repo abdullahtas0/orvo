@@ -1449,6 +1449,11 @@ final class OrvoContainer implements Ref {
         as _ActionRunner<A, T>;
   }
 
+  /// How many keys of [action] have calls that are not finished.
+  @visibleForTesting
+  int debugActionKeyCount(ActionDef<Object?, Object?> action) =>
+      _runnerOf(action)._lanes.length;
+
   /// Runs [body] and delivers effects once at the end.
   R batch<R>(R Function() body) => graph.batch(body);
 
@@ -3347,11 +3352,28 @@ abstract base class _ActionRunnerBase {
   void dispose();
 }
 
+/// The calls of an action that its concurrency policy applies to together:
+/// all of them, or those with one key (ADR-0053).
+final class _Lane<T> {
+  /// Bodies that have not finished, also those that were cancelled.
+  int running = 0;
+
+  /// Calls that wait for their turn (`queue`).
+  int waiting = 0;
+  CancelSignal? latest;
+  Future<void> queueTail = Future<void>.value();
+  Timer? debounceTimer;
+  Completer<_Outcome<T>>? debounced;
+
+  bool get idle => running == 0 && waiting == 0 && debounced == null;
+}
+
 /// Runs one [ActionDef] in a container, applying its concurrency policy.
 final class _ActionRunner<A, T> extends _ActionRunnerBase {
   _ActionRunner(this.container, ActionDef<A, T> def, Override? replacement)
     : _name = def.name ?? 'action',
       _concurrency = def.concurrency,
+      _keyOf = def.concurrencyKey,
       _body = replacement != null
           ? replacement.create!(container)
                 as FutureOr<T> Function(ActionRef ref, A argument)
@@ -3367,17 +3389,21 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
   final OrvoContainer container;
   final String _name;
   final Concurrency _concurrency;
+  final Object? Function(A argument)? _keyOf;
   final FutureOr<T> Function(ActionRef ref, A argument) _body;
   final SourceNode<AsyncValue<T>> state;
 
   int _generation = 0;
-  int _running = 0;
   bool _disposed = false;
   final Map<CancelSignal, ActionCancelReason> _active = Map.identity();
-  CancelSignal? _latest;
-  Future<void> _queueTail = Future<void>.value();
-  Timer? _debounceTimer;
-  Completer<_Outcome<T>>? _debounced;
+
+  /// Without a key every call is in the lane of null, which stays. The lane
+  /// of a key is removed when it has nothing left to do (INV-73).
+  final Map<Object?, _Lane<T>> _lanes = {};
+
+  void _releaseIfIdle(Object? key, _Lane<T> lane) {
+    if (_keyOf != null && lane.idle) _lanes.remove(key);
+  }
 
   /// Name used in errors.
   String get name => _name;
@@ -3392,54 +3418,66 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
         const _Outcome.cancelled(ActionCancelReason.disposed),
       );
     }
+    final key = _keyOf?.call(argument);
+    final lane = _lanes[key] ??= _Lane<T>();
     switch (_concurrency) {
       case Debounce(:final duration):
-        _debounced?.complete(
+        lane.debounced?.complete(
           const _Outcome.cancelled(ActionCancelReason.debounced),
         );
-        _debounceTimer?.cancel();
-        final pending = _debounced = Completer<_Outcome<T>>();
-        _debounceTimer = Timer(duration, () {
-          _debounced = null;
-          _debounceTimer = null;
-          pending.complete(_execute(argument, caller));
+        lane.debounceTimer?.cancel();
+        final pending = lane.debounced = Completer<_Outcome<T>>();
+        lane.debounceTimer = Timer(duration, () {
+          lane.debounced = null;
+          lane.debounceTimer = null;
+          pending.complete(_execute(argument, caller, key, lane));
         });
         return pending.future;
       case final policy when identical(policy, Concurrency.drop):
-        if (_running > 0) {
+        if (lane.running > 0) {
           return Future.value(
             const _Outcome.cancelled(ActionCancelReason.dropped),
           );
         }
-        return _execute(argument, caller);
+        return _execute(argument, caller, key, lane);
       case final policy when identical(policy, Concurrency.restart):
-        final previous = _latest;
+        final previous = lane.latest;
         if (previous != null && _active.containsKey(previous)) {
           _active[previous] = ActionCancelReason.superseded;
           previous.cancel();
         }
-        return _execute(argument, caller);
+        return _execute(argument, caller, key, lane);
       case final policy when identical(policy, Concurrency.queue):
         final done = Completer<_Outcome<T>>();
-        final previousTail = _queueTail;
-        _queueTail = done.future.then((_) {});
-        previousTail.then((_) => done.complete(_execute(argument, caller)));
+        final previousTail = lane.queueTail;
+        lane.queueTail = done.future.then((_) {});
+        lane.waiting++;
+        previousTail.then((_) {
+          lane.waiting--;
+          done.complete(_execute(argument, caller, key, lane));
+        });
         return done.future;
       default:
-        return _execute(argument, caller);
+        return _execute(argument, caller, key, lane);
     }
   }
 
-  Future<_Outcome<T>> _execute(A argument, OrvoContainer caller) {
+  Future<_Outcome<T>> _execute(
+    A argument,
+    OrvoContainer caller,
+    Object? key,
+    _Lane<T> lane,
+  ) {
     if (_disposed || caller._disposed) {
+      _releaseIfIdle(key, lane);
       return Future.value(
         const _Outcome.cancelled(ActionCancelReason.disposed),
       );
     }
     final generation = ++_generation;
-    final signal = _latest = CancelSignal();
+    final signal = lane.latest = CancelSignal();
     _active[signal] = ActionCancelReason.disposed;
-    _running++;
+    lane.running++;
     final previous = switch (state.peek()) {
       AsyncData<T>() && final data => data,
       AsyncLoading<T>(:final previous) => previous,
@@ -3496,7 +3534,8 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
           },
         )
         .whenComplete(() {
-          _running--;
+          lane.running--;
+          _releaseIfIdle(key, lane);
           _active.remove(signal);
           if (scoped) caller._callerSignals.remove(signal);
           ref.end();
@@ -3518,9 +3557,13 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _debounceTimer?.cancel();
-    _debounced?.complete(const _Outcome.cancelled(ActionCancelReason.disposed));
-    _debounced = null;
+    for (final lane in _lanes.values) {
+      lane.debounceTimer?.cancel();
+      lane.debounced?.complete(
+        const _Outcome.cancelled(ActionCancelReason.disposed),
+      );
+      lane.debounced = null;
+    }
     for (final signal in List.of(_active.keys)) {
       _active[signal] = ActionCancelReason.disposed;
       signal.cancel();
