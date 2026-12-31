@@ -3,7 +3,7 @@
 **Girdi**: [spec.md](spec.md), [plan.md](plan.md). `[P]`: diğerlerini beklemeden yapılabilir.
 
 ## Senaryo 1: README (P1), #96
-- [ ] T001 [P] [S1] `frame_chart.py` 16. turun verisini ve yeni yazımları okur
+- [ ] T001 [P] [S1] `frame_chart.py` girdi olarak `benchmark-results` dalındaki rapor JSON'unu alır; 16. turun arşivinden `frames.json` ile grafikleri üretir
 - [ ] T002 [S1] README şablonunda sıra ve hız bölümü (FR-001), belgeler yeniden üretilir
 
 ## Senaryo 2: Davranış sayfası (P1), #97

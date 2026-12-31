@@ -15,7 +15,11 @@ Her senaryo ayrı bir issue ve ayrı bir PR. Sıra: önce var olan ölçümleri 
 | Ana pakete bağımlılık yok | Hiçbir senaryo ana paketi değiştirmez |
 
 ## Senaryo başına yaklaşım
-1. **README (#96).** `packages/orvo/tool/doc_templates/README.md` bölüm sırası. Grafik `orvo_benchmarks/tool/frame_chart.py`'den gelir; 16. turun verisini (`latest.json`) okuyacak şekilde değişir.
+1. **README (#96).** `packages/orvo/tool/doc_templates/README.md` bölüm sırası. Grafiğin yolu:
+   - Bugün `orvo_benchmarks/tool/frame_chart.py` 8. turun ham koşu klasörlerini okur, `benchmark/latest/frames.json` ve `doc/benchmarks/flutter-*.{svg,png}` yazar.
+   - 16. turun verisi başka yerde: `benchmark_report.py` onu `latest.json` olarak üretir, `benchmark.yml` `benchmark-results` dalına koyar (arşivi `runs/2026-12-31-52947156957.json`).
+   - Yeni yol: `frame_chart.py` ham klasör yerine bu rapor JSON'unu girdi alır, aynı dosyaları yazar; tarih, makine ve sürümler JSON'dan gelir. Sonra `gen_docs.py` README'yi üretir. Grafik sürüm hazırlığında elle yenilenir, haftalık koşu `main`'e yazmaz.
+   - provider ve signals raporda yok; yeni grafikte yer almaz, 8. turdaki sonuçları RESULTS.md'de kalır.
 2. **Davranış sayfası (#97).** `bin/correctness.dart` ve `test/torture_test.dart` sonucu JSON yazar, `benchmark_report.py` tabloya çevirir. `benchmark.yml`'e ayrı iş olarak eklenir; ölçümle aynı makineyi paylaşmaz.
 3. **Lint (#98).** Var olan `WatchInEventHandler` olay işleyicilerini zaten tanıyor. Yeni iş: çağrılan action'ın tanımına gidip `concurrency:` argümanına bakmak. Tanım başka dosyada olabilir; önce bunun analyzer eklentisinde yapılabildiği denenir.
 4. **Yapay zekâ ölçümü (#99).** Görevler `orvo_benchmarks/lib/torture`'daki senaryolardan çıkar. Gizli testler araca verilmez.
