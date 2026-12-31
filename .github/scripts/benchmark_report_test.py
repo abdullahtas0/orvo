@@ -131,7 +131,16 @@ class BenchmarkReport(unittest.TestCase):
             'repository': 'me/fork', 'run_count': 10,
             'versions': {'orvo': '1.13.0', 'flutter_riverpod': '3.5.0',
                          'flutter_bloc': '9.1.4'},
+            'behavior': {
+                'libraries': {'orvo': {'lines': 57, 'types': 0,
+                                       'packages': []}},
+                'scenarios': {'offline': {'orvo': {'passed': False,
+                                                   'by_hand': None}}},
+                'checks': {mode: {'libraries': [], 'checks': {}}
+                           for mode in ['release', 'debug']}},
             'results': report.collect(self.runs())})
+        self.assertLess(page.index('| Offline | ❌ |'),
+                        page.index('## Frame cost'))
         for text in ['9.1.4', '3.5.0', '1.13.0', 'CPU X', 'abc1234',
                      'https://example.com/run/1', 'github.com/me/fork',
                      '| 6.00 to 11.00 ms |',

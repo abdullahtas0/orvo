@@ -8,9 +8,9 @@
 - [x] T002 [S1] README şablonunda sıra ve hız bölümü (FR-001), belgeler yeniden üretilir
 
 ## Senaryo 2: Davranış sayfası (P1), #97
-- [ ] T003 [P] [S2] `benchmark_report_test.py`: davranış tablosunun testleri; elle yazılan parça ve orvo'nun kaldığı senaryo dahil
-- [ ] T004 [S2] `correctness.dart` ve `torture_test.dart` JSON yazar: senaryolar, satır, tip, ek paket (FR-002)
-- [ ] T005 [S2] `benchmark.yml` ve `benchmark_report.py` sayfaya ekler
+- [x] T003 [P] [S2] `benchmark_report_test.py`: davranış tablosunun testleri; elle yazılan parça ve orvo'nun kaldığı senaryo dahil
+- [x] T004 [S2] `correctness.dart` ve `torture_test.dart` JSON yazar: senaryolar, satır, tip, ek paket (FR-002)
+- [x] T005 [S2] `benchmark.yml` ve `benchmark_report.py` sayfaya ekler
 
 ## Senaryo 3: Lint (P2), #98
 - [ ] T006 [P] [S3] Deneme: eklenti başka dosyadaki tanımın argümanını okuyabiliyor mu

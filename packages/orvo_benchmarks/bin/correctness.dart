@@ -4,10 +4,15 @@
 //   dart run bin/correctness.dart                     # JIT (debug libraries)
 //   dart compile exe bin/correctness.dart -o /tmp/c   # AOT (release libraries)
 //
+// With a path as argument, the results are also written there as JSON (the
+// benchmark workflow publishes them).
+//
 // Each library and scenario runs in its own isolate with a time limit, so a
 // library that crashes or never settles is reported in its cell instead of
 // stopping the table: riverpod 3.5.0 does both, depending on the mode.
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:orvo_benchmarks/libs.dart';
@@ -185,10 +190,11 @@ final checks = <String, Check>{
   'Listener writes mid-update (#4808 scenario)': listenerWritesMidUpdate,
 };
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   final libs = allLibs();
   final names = [for (final create in libs) (create()..dispose()).name];
   final labels = checks.keys.toList();
+  final results = <String, Map<String, String>>{};
   print('| Check | ${names.join(' | ')} |');
   print('|---|${'---|' * names.length}');
   for (var c = 0; c < labels.length; c++) {
@@ -196,6 +202,11 @@ Future<void> main() async {
       for (var l = 0; l < libs.length; l++) await _runIsolated(l, c),
     ];
     print('| ${labels[c]} | ${cells.join(' | ')} |');
+    results[labels[c]] = Map.fromIterables(names, cells);
+  }
+  if (args case [final path]) {
+    File(path)
+        .writeAsStringSync(jsonEncode({'libraries': names, 'checks': results}));
   }
 }
 

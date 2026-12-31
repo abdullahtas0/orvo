@@ -14,7 +14,11 @@ on:
   pull_request:
     paths:
       - .github/workflows/benchmark.yml
+      - .github/scripts/behavior_report.py
       - .github/scripts/benchmark_report.py
+      - packages/orvo_benchmarks/bin/correctness.dart
+      - packages/orvo_benchmarks/lib/torture/**
+      - packages/orvo_benchmarks/test/torture_test.dart
       - packages/orvo_flutter_benchmarks/**
 
 permissions:
@@ -27,7 +31,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which scenarios pass, and how much code they take. Not on the machine that
+  # measures.
+  behavior:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: mkdir "$RUNNER_TEMP/behavior"
+      - name: One feature, three libraries
+        working-directory: packages/orvo_benchmarks
+        env:
+          FEED_CODE_JSON: ${{ runner.temp }}/behavior/feed_code.json
+        # A failed scenario is a result: the page shows it. The report stops
+        # when a scenario did not run.
+        run: |
+          dart test test/torture_test.dart \
+            --file-reporter "json:$RUNNER_TEMP/behavior/feed.jsonl" || true
+      - name: The reactive core, in debug and release
+        working-directory: packages/orvo_benchmarks
+        run: |
+          dart run bin/correctness.dart "$RUNNER_TEMP/behavior/checks_debug.json"
+          dart compile exe bin/correctness.dart -o "$RUNNER_TEMP/correctness"
+          "$RUNNER_TEMP/correctness" "$RUNNER_TEMP/behavior/checks_release.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: behavior
+          path: ${{ runner.temp }}/behavior
+
   measure:
+    needs: behavior
     runs-on: ubuntu-latest
     timeout-minutes: 75 # 10 runs took 29 minutes; machines differ by 1.5×
     env:
@@ -64,11 +102,16 @@ jobs:
               "$dir/"
             echo "::endgroup::"
           done
+      - uses: actions/download-artifact@v8
+        with:
+          name: behavior
+          path: ${{ runner.temp }}/behavior
       - name: Write the page
         shell: bash # with pipefail: a failed report must fail the job
         run: |
           python3 .github/scripts/benchmark_report.py \
-            "$RUNNER_TEMP/runs" "$RUNNER_TEMP/page" | tee -a "$GITHUB_STEP_SUMMARY"
+            "$RUNNER_TEMP/runs" "$RUNNER_TEMP/behavior" "$RUNNER_TEMP/page" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: page
