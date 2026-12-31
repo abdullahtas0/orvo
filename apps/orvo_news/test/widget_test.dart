@@ -69,4 +69,26 @@ void main() {
     expect(fake.requests.where((r) => r == 'feed/top').length, before + 1);
     expect(find.byType(RefreshProgressIndicator), findsNothing);
   });
+
+  testWidgets('replies stay on screen while they reload (#105)', (
+    tester,
+  ) async {
+    final fake = await pumpApp(tester);
+    await tester.tap(find.text('Story 3 about Flutter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('replies-5030')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reply 50300'), findsOneWidget);
+
+    final requests = fake.requests.length;
+    OrvoScope.containerOf(tester.element(find.byKey(const Key('comment-5030'))))
+        .invalidate(item);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(fake.requests.length, greaterThan(requests), reason: 'reloading');
+    expect(find.text('Reply 50300'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Reply 50300'), findsOneWidget);
+  });
 }

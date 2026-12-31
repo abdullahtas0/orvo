@@ -449,16 +449,17 @@ class CommentTile extends OrvoWidget {
                   '${comment.kids.length == 1 ? 'reply' : 'replies'}',
                 ),
               ),
-              AsyncData(:final value) => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final reply in value)
-                    CommentTile(reply, depth: depth + 1),
-                ],
-              ),
               AsyncError(:final error) => TextButton(
                 onPressed: () => reloadItems(ref),
                 child: Text('Could not load replies: $error. Retry'),
+              ),
+              // Also while they reload.
+              AsyncValue(hasValue: true, :final requireValue) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final reply in requireValue)
+                    CommentTile(reply, depth: depth + 1),
+                ],
               ),
               _ => const Padding(
                 padding: EdgeInsets.all(8),
