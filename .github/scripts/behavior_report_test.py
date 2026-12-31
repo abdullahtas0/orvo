@@ -81,11 +81,20 @@ class BehaviorReport(unittest.TestCase):
     def test_a_missing_or_skipped_scenario_is_an_error(self):
         for case in [{'missing': [('bloc', 'scroll')]},
                      {'skipped': [('orvo', 'scroll')]},
+                     {'skipped': [(lib, 'scroll') for lib in LIBS]},
                      {'missing': [(lib, s) for lib in LIBS
                                   for s in ['scroll', 'offline']]}]:
             with self.subTest(case), self.assertRaises(SystemExit):
                 self.write(**case)
                 report.collect(self.root)
+
+    def test_a_scenario_that_never_finished_is_an_error(self):
+        path = self.root / 'feed.jsonl'
+        path.write_text(''.join(
+            line for line in path.read_text().splitlines(keepends=True)
+            if 'testDone' not in line))
+        with self.assertRaises(SystemExit):
+            report.collect(self.root)
 
     def test_a_mark_for_an_unknown_scenario_or_library_is_an_error(self):
         for by_hand in [{'renamed': {'bloc': 'x'}}, {'offline': {'blok': 'x'}}]:

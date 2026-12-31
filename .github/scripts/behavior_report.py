@@ -17,16 +17,19 @@ NAME = re.compile(r'^(\w+): the story feed (.+)$')
 
 
 def feed(lines):
-    """scenario -> library -> passed, from the JSON test reporter."""
-    names, results = {}, {}
+    """scenario -> library -> passed, from the JSON test reporter. None: it
+    was skipped or did not finish."""
+    started, results = {}, {}
     for event in map(json.loads, lines):
         if event['type'] == 'testStart':
-            names[event['test']['id']] = event['test']['name']
-        elif event['type'] == 'testDone' and not event['skipped']:
-            match = NAME.match(names[event['testID']])
+            match = NAME.match(event['test']['name'])
             if match:
-                results.setdefault(match[2], {})[match[1]] = (
-                    event['result'] == 'success')
+                started[event['test']['id']] = match
+                results.setdefault(match[2], {})[match[1]] = None
+        elif event['type'] == 'testDone' and not event['skipped']:
+            match = started.get(event['testID'])
+            if match:
+                results[match[2]][match[1]] = event['result'] == 'success'
     return results
 
 
@@ -40,8 +43,9 @@ def collect(root):
     if not passed:
         sys.exit('No scenario ran')
     for scenario, results in passed.items():
-        if set(results) != set(libraries):
-            sys.exit(f'{scenario}: results of {sorted(results)} only')
+        ran = {lib for lib, result in results.items() if result is not None}
+        if ran != set(libraries):
+            sys.exit(f'{scenario}: results of {sorted(ran)} only')
     for scenario, notes in code['byHand'].items():
         if scenario not in passed or not set(notes) <= set(libraries):
             sys.exit(f'byHand names an unknown scenario or library: {scenario}')
