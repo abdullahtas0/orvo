@@ -908,6 +908,14 @@ class _StateOf extends RecursiveAstVisitor<void> {
   }
 
   @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    final local = node.writeElement;
+    if (local is LocalVariableElement && isIn(node.rightHandSide)) {
+      _locals.add(local);
+    }
+  }
+
+  @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
     if (_locals.contains(node.element)) _found = true;
   }

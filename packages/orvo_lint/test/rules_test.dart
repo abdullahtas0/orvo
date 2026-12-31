@@ -1046,6 +1046,13 @@ void build(Ref ref, bool valid) {
     '  button(onPressed: valid && !busy ? () => ref.run(pay, 1) : null);',
   );
 
+  Future<void> test_button_disabled_through_an_assignment() => silent(
+    _pay,
+    'late final bool busy;\n'
+    '  busy = isBusy(ref.watch(pay));\n'
+    '  button(onPressed: busy ? null : () => ref.run(pay, 1));',
+  );
+
   Future<void> test_button_disabled_for_another_reason() =>
       reports(_pay, 'button(onPressed: valid ? () => ref.run(pay, 1) : null);');
 
