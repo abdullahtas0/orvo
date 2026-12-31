@@ -2,6 +2,7 @@
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
+import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
@@ -671,5 +672,271 @@ class _WatchFieldVisitor extends SimpleAstVisitor<void> {
         node.propertyName.name,
       ],
     );
+  }
+}
+
+/// An `action` or `task` with asynchronous work that an event handler starts
+/// and whose definition names no `concurrency:` policy: a double tap runs it
+/// twice (ADR-0052).
+class ActionWithoutPolicy extends AnalysisRule {
+  static const code = LintCode(
+    'orvo_action_without_policy',
+    "A second event starts '{0}' again while it is still running.",
+    correctionMessage:
+        "Try naming a policy where it is defined, such as 'concurrency: "
+        "Concurrency.drop', or 'Concurrency.concurrent' if running twice is "
+        'fine.',
+    severity: DiagnosticSeverity.INFO,
+  );
+
+  ActionWithoutPolicy()
+    : super(
+        name: 'orvo_action_without_policy',
+        description:
+            'An asynchronous action started from onPressed, onTap or another '
+            'event handler runs twice on a double tap unless its definition '
+            'names a concurrency policy.',
+      );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  /// The ref methods that start an action.
+  static const starts = {
+    'run',
+    'runOrThrow',
+    'trigger',
+    'triggerOrThrow',
+    'attempt',
+    'attemptTrigger',
+  };
+
+  /// Callbacks that run once and not because of the user.
+  static const _setup = {'onCreate', 'onInit'};
+
+  /// The ref methods that only write: an action that returns one of these is
+  /// done when it returns.
+  static const _writes = {'set', 'update', 'setData', 'invalidate', 'reset'};
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    registry.addMethodInvocation(this, _PolicyVisitor(this));
+  }
+
+  /// The `on...` argument whose closure contains [node], or null.
+  static NamedArgument? eventHandler(AstNode node) {
+    for (AstNode? n = node.parent; n != null; n = n.parent) {
+      if (n is FunctionExpression) {
+        AstNode? value = n.parent;
+        while (value is ConditionalExpression ||
+            value is ParenthesizedExpression) {
+          value = value!.parent;
+        }
+        if (value is NamedArgument &&
+            RegExp(r'^on[A-Z]').hasMatch(value.name.lexeme) &&
+            !_setup.contains(value.name.lexeme)) {
+          return value;
+        }
+      }
+      if (n is MethodDeclaration || n is FunctionDeclaration) return null;
+    }
+    return null;
+  }
+
+  /// The variable an action is declared as, or null for anything else (a
+  /// member of a family, a parameter).
+  static PropertyInducingElement? variable(Expression action) {
+    final element = switch (action) {
+      SimpleIdentifier(:final element) => element,
+      PrefixedIdentifier(:final identifier) => identifier.element,
+      PropertyAccess(:final propertyName) => propertyName.element,
+      _ => null,
+    };
+    return element is GetterElement ? element.variable : null;
+  }
+
+  /// The `action(...)` or `task(...)` call that defines [variable], from the
+  /// syntax of its file: resolved code of another file is not available to
+  /// a rule.
+  static MethodInvocation? definition(PropertyInducingElement variable) {
+    final library = variable.library;
+    final parsed = library.session.getParsedLibraryByElement(library);
+    if (parsed is! ParsedLibraryResult) return null;
+    final node = parsed.getFragmentDeclaration(variable.firstFragment)?.node;
+    final value = node is VariableDeclaration
+        ? node.initializer?.unParenthesized
+        : null;
+    if (value is! MethodInvocation) return null;
+    final name = value.methodName.name;
+    if (name != 'action' && name != 'task') return null;
+    return isFromOrvo(_lookup(variable, value, name)) ? value : null;
+  }
+
+  /// What [name] means where [variable] is defined by [call], behind the same
+  /// import prefix as the call. Null if it is not visible there.
+  static Element? _lookup(
+    PropertyInducingElement variable,
+    MethodInvocation call,
+    String name,
+  ) {
+    final scope = variable.firstFragment.libraryFragment.scope;
+    final target = call.target;
+    if (target == null) return scope.lookup(name).getter;
+    final prefix = target is SimpleIdentifier
+        ? scope.lookup(target.name).getter
+        : null;
+    return prefix is PrefixElement ? prefix.scope.lookup(name).getter : null;
+  }
+
+  /// Whether `Concurrency` can be written in the [definition] of [variable]
+  /// without a new import.
+  static bool policyVisible(
+    PropertyInducingElement variable,
+    MethodInvocation definition,
+  ) => isFromOrvo(_lookup(variable, definition, 'Concurrency'));
+
+  /// Whether [definition] names a policy.
+  static bool hasPolicy(MethodInvocation definition) => definition
+      .argumentList
+      .arguments
+      .any((a) => a is NamedArgument && a.name.lexeme == 'concurrency');
+
+  /// Whether the callback of [definition] can still be running after it
+  /// returned. Seen from syntax alone: `async`, or a returned value that is
+  /// not a plain write.
+  static bool canOverlap(MethodInvocation definition) {
+    final callback = definition.argumentList.arguments
+        .where((a) => a is! NamedArgument)
+        .firstOrNull;
+    if (callback is! FunctionExpression) return callback != null;
+    if (callback.body.isAsynchronous) return true;
+    final ref = callback.parameters?.parameters.firstOrNull?.name?.lexeme;
+    bool isWrite(Expression e) =>
+        e is Literal ||
+        e is MethodInvocation &&
+            e.target?.toSource() == ref &&
+            _writes.contains(e.methodName.name) ||
+        e is CascadeExpression &&
+            e.target.toSource() == ref &&
+            e.cascadeSections.every(
+              (s) =>
+                  s is MethodInvocation && _writes.contains(s.methodName.name),
+            );
+    final returned = _Returned();
+    callback.body.accept(returned);
+    return returned.values.any((e) => !isWrite(e.unParenthesized));
+  }
+}
+
+/// What a function returns, leaving out the functions inside it.
+class _Returned extends RecursiveAstVisitor<void> {
+  final List<Expression> values = [];
+
+  @override
+  void visitExpressionFunctionBody(ExpressionFunctionBody node) =>
+      values.add(node.expression);
+
+  @override
+  void visitReturnStatement(ReturnStatement node) {
+    final value = node.expression;
+    if (value != null) values.add(value);
+  }
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {}
+}
+
+class _PolicyVisitor extends SimpleAstVisitor<void> {
+  _PolicyVisitor(this.rule);
+  final ActionWithoutPolicy rule;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (!ActionWithoutPolicy.starts.contains(node.methodName.name)) return;
+    if (!isOrvoRef(node.realTarget?.staticType)) return;
+    final action = node.argumentList.arguments.firstOrNull;
+    if (action is! Expression) return;
+    final handler = ActionWithoutPolicy.eventHandler(node);
+    if (handler == null) return;
+    final variable = ActionWithoutPolicy.variable(action);
+    if (variable == null || !isActionDef(variable.type)) return;
+    if (_disabledWhileRunning(handler, variable)) return;
+    final definition = ActionWithoutPolicy.definition(variable);
+    if (definition == null || ActionWithoutPolicy.hasPolicy(definition)) return;
+    if (!ActionWithoutPolicy.canOverlap(definition)) return;
+    rule.reportAtNode(action, arguments: [variable.name ?? action.toSource()]);
+  }
+
+  /// Whether [handler] is given under a condition that depends on the
+  /// watched state of [variable], as in `busy ? null : () => ...`: the button
+  /// is off while the action runs.
+  bool _disabledWhileRunning(
+    NamedArgument handler,
+    PropertyInducingElement variable,
+  ) {
+    final value = handler.argumentExpression.unParenthesized;
+    if (value is! ConditionalExpression) return false;
+    final method = handler.thisOrAncestorMatching(
+      (n) => n is MethodDeclaration || n is FunctionDeclaration,
+    );
+    final state = _StateOf(variable, before: value.condition.end);
+    method?.accept(state);
+    return state.isIn(value.condition);
+  }
+}
+
+/// Finds the watched state of [action] in an expression: the `ref.watch`
+/// itself, or a local variable computed from it.
+class _StateOf extends RecursiveAstVisitor<void> {
+  _StateOf(this.action, {required this.before});
+  final PropertyInducingElement action;
+
+  /// Assignments from this offset on do not change the condition any more.
+  final int before;
+  final Set<Element> _locals = {};
+  bool _found = false;
+
+  bool isIn(Expression expression) {
+    _found = false;
+    expression.accept(this);
+    return _found;
+  }
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    final value = node.initializer;
+    final local = node.declaredFragment?.element;
+    if (value != null && local != null && isIn(value)) _locals.add(local);
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    final local = node.writeElement;
+    if (local is! LocalVariableElement || node.offset >= before) return;
+    if (isIn(node.rightHandSide)) {
+      _locals.add(local);
+    } else if (node.operator.type == TokenType.EQ) {
+      _locals.remove(local); // the last value counts
+    }
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (_locals.contains(node.element)) _found = true;
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final watched = node.argumentList.arguments.firstOrNull;
+    if (node.methodName.name == 'watch' &&
+        isOrvoRef(node.realTarget?.staticType) &&
+        watched is Expression &&
+        ActionWithoutPolicy.variable(watched) == action) {
+      _found = true;
+    }
+    super.visitMethodInvocation(node);
   }
 }

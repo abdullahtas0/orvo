@@ -3,7 +3,7 @@
 ///
 /// ```yaml
 /// plugins:
-///   orvo_lint: ^1.4.0
+///   orvo_lint: ^1.5.0
 /// ```
 library;
 
@@ -32,8 +32,10 @@ class OrvoLintPlugin extends Plugin {
       ..registerWarningRule(RefreshWithoutWait())
       ..registerWarningRule(SideEffectInDerived())
       ..registerWarningRule(WatchFieldInLoad())
+      ..registerWarningRule(ActionWithoutPolicy())
       ..registerFixForRule(WatchInEventHandler.code, UseRead.new)
       ..registerFixForRule(MissingCancelSignal.code, PassCancelSignal.new)
+      ..registerFixForRule(ActionWithoutPolicy.code, AddPolicy.new)
       ..registerFixForRule(RefreshWithoutWait.code, UseRefresh.new)
       ..registerAssist(ConvertToOrvoWidget.new);
   }

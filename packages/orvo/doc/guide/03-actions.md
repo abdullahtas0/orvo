@@ -129,10 +129,14 @@ Future<void> checkout(BuildContext context, Ref ref) async {
 Sign out, clear, retry: `task` defines an action whose body takes only `ref`, and `ref.trigger` runs it.
 
 ```dart
-final signOut = task((ref) async {
-  await ref.read(authApi).signOut(cancel: ref.cancelSignal);
-  ref.set(session.to(null));
-}, name: 'signOut');
+final signOut = task(
+  (ref) async {
+    await ref.read(authApi).signOut(cancel: ref.cancelSignal);
+    ref.set(session.to(null));
+  },
+  concurrency: Concurrency.drop, // a second tap is ignored
+  name: 'signOut',
+);
 
 class SignOutButton extends OrvoWidget {
   const SignOutButton({super.key});

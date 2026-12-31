@@ -34,10 +34,14 @@ final signIn = action(
 );
 
 // #region guide_task
-final signOut = task((ref) async {
-  await ref.read(authApi).signOut(cancel: ref.cancelSignal);
-  ref.set(session.to(null));
-}, name: 'signOut');
+final signOut = task(
+  (ref) async {
+    await ref.read(authApi).signOut(cancel: ref.cancelSignal);
+    ref.set(session.to(null));
+  },
+  concurrency: Concurrency.drop, // a second tap is ignored
+  name: 'signOut',
+);
 
 class SignOutButton extends OrvoWidget {
   const SignOutButton({super.key});
