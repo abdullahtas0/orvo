@@ -39,6 +39,19 @@ List<Edit> addArgument(ArgumentList arguments, String parameter, String value) {
   ];
 }
 
+/// Adds a `concurrency:` policy to the `action` or `task` call [definition]:
+/// for [typing] the newest call wins, otherwise a second one is ignored.
+List<Edit> addPolicy(MethodInvocation definition, {required bool typing}) {
+  final target = definition.target;
+  final prefix = target == null ? '' : '${target.toSource()}.';
+  final policy = typing ? 'restart' : 'drop';
+  return addArgument(
+    definition.argumentList,
+    'concurrency',
+    '${prefix}Concurrency.$policy',
+  );
+}
+
 /// The name of the ref parameter of [callback] (the first one), or null.
 String? refName(FunctionExpression callback) {
   final first = callback.parameters?.parameters.firstOrNull;

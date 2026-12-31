@@ -22,6 +22,12 @@ bool isCancelSignal(DartType? type) =>
     type.element.name == 'CancelSignal' &&
     isFromOrvo(type.element);
 
+/// Whether [type] is orvo's `ActionDef`.
+bool isActionDef(DartType? type) =>
+    type is InterfaceType &&
+    type.element.name == 'ActionDef' &&
+    isFromOrvo(type.element);
+
 /// How a call can be cancelled, and what to pass it from an orvo ref.
 enum CancelKind {
   /// orvo's own `CancelSignal`: `ref.cancelSignal`.

@@ -14,10 +14,12 @@ void main() {
     defineReflectiveTests(RefreshWithoutWaitTest);
     defineReflectiveTests(SideEffectInDerivedTest);
     defineReflectiveTests(WatchFieldInLoadTest);
+    defineReflectiveTests(ActionWithoutPolicyTest);
   });
 }
 
 const _orvo = r'''
+import 'dart:async';
 abstract class NodeDef<T> {}
 class Def<T> extends NodeDef<T> {
   StateWrite<T> to(T value) => StateWrite<T>();
@@ -41,9 +43,20 @@ abstract interface class ActionRef implements Ref {
 Def<T> state<T>(T Function(Ref ref) initial) => Def<T>();
 Def<T> derived<T>(T Function(Ref ref) compute) => Def<T>();
 Def<T> asyncDerived<T>(Future<T> Function(AsyncRef ref) compute) => Def<T>();
-Def<T> action<A, T>(Future<T> Function(ActionRef ref, A argument) body) =>
-    Def<T>();
-Def<T> task<T>(Future<T> Function(ActionRef ref) body) => Def<T>();
+class ActionDef<A, T> extends Def<T> {}
+class Concurrency {
+  const Concurrency();
+  static const concurrent = Concurrency();
+  static const drop = Concurrency();
+}
+ActionDef<A, T> action<A, T>(
+  FutureOr<T> Function(ActionRef ref, A argument) body, {
+  Concurrency concurrency = Concurrency.concurrent,
+}) => ActionDef<A, T>();
+ActionDef<Null, T> task<T>(
+  FutureOr<T> Function(ActionRef ref) body, {
+  Concurrency concurrency = Concurrency.concurrent,
+}) => ActionDef<Null, T>();
 Def<T> query<T>(Future<T> Function(AsyncRef ref) load) => Def<T>();
 extension ActionControls on Ref {
   Future<T?> trigger<T>(NodeDef<T> action) async => null;
@@ -914,5 +927,152 @@ final q = orvo.query((ref) async => ref.watch(me).id);
       '$_setup'
       'final q = query((ref) async => ref.watch(loaded).hasValue);\n',
     );
+  }
+}
+
+@reflectiveTest
+class ActionWithoutPolicyTest extends _OrvoTest {
+  @override
+  void setUp() {
+    rule = ActionWithoutPolicy();
+    super.setUp();
+  }
+
+  static const _use = r'''
+void button({
+  void Function()? onPressed,
+  void Function()? onCreate,
+  void Function(String)? onChanged,
+}) {}
+Future<void> send(int amount) async {}
+void build(Ref ref, bool valid) {
+''';
+
+  /// [definition] of `pay`, and [body] of a build method that uses it.
+  String app(String definition, String body) =>
+      "import 'package:orvo/orvo.dart';\n$definition\n$_use  $body\n}\n";
+
+  static const _pay = 'final pay = action((ref, int a) async => send(a));';
+
+  Future<void> reports(String definition, String body) {
+    final source = app(definition, body);
+    final call = source.indexOf('pay', source.indexOf(_use) + _use.length);
+    return assertDiagnostics(source, [lint(call, 3)]);
+  }
+
+  Future<void> silent(String definition, String body) =>
+      assertNoDiagnostics(app(definition, body));
+
+  Future<void> test_async_action_started_by_a_tap() =>
+      reports(_pay, 'button(onPressed: () => ref.run(pay, 1));');
+
+  // One analysis per test: a second one in the same test sees the first
+  // file's content.
+  Future<void> test_run_or_throw() =>
+      reports(_pay, 'button(onPressed: () => ref.runOrThrow(pay, 1));');
+
+  Future<void> test_attempt() =>
+      reports(_pay, 'button(onPressed: () => ref.attempt(pay, 1));');
+
+  Future<void> test_task() => reports(
+    'final pay = task((ref) async => send(1));',
+    'button(onPressed: () { ref.trigger(pay); });',
+  );
+
+  Future<void> test_returns_a_future_without_async() => reports(
+    'final pay = action((ref, int a) => send(a));',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_typing() =>
+      reports(_pay, 'button(onChanged: (text) => ref.run(pay, 1));');
+
+  Future<void> test_policy_drop() => silent(
+    'final pay = action((ref, int a) async => send(a), '
+        'concurrency: Concurrency.drop);',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_policy_concurrent() => silent(
+    'final pay = action((ref, int a) async => send(a), '
+        'concurrency: Concurrency.concurrent);',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_synchronous_write() => silent(
+    'final count = state((ref) => 0);\n'
+        'final pay = action((ref, int a) => ref.set(count.to(a)));',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_synchronous_block() => silent(
+    'final count = state((ref) => 0);\n'
+        'final pay = action((ref, int a) { ref.set(count.to(a)); });',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_synchronous_early_return() => silent(
+    'final count = state((ref) => 0);\n'
+        'final pay = action((ref, int a) { if (a == 0) return; ref.set(count.to(a)); });',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_synchronous_cascade() => silent(
+    'final count = state((ref) => 0);\n'
+        'final pay = action((ref, int a) => ref\n'
+        '  ..set(count.to(a))\n'
+        '  ..update(count, (n) => n + 1));',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_on_create_runs_once() =>
+      silent(_pay, 'button(onCreate: () => ref.run(pay, 1));');
+
+  Future<void> test_not_started_by_an_event() =>
+      silent(_pay, 'ref.run(pay, 1);');
+
+  Future<void> test_button_disabled_while_it_runs() => silent(
+    _pay,
+    'ref.watch(pay);\n'
+    '  button(onPressed: valid ? null : () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_button_disabled_for_another_reason() =>
+      reports(_pay, 'button(onPressed: valid ? () => ref.run(pay, 1) : null);');
+
+  Future<void> test_own_action_function() => silent(
+    'ActionDef<int, void> action(Future<void> Function(Ref, int) f) =>\n'
+        '    ActionDef();\n'
+        'final pay = action((ref, int a) async => send(a));',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_definition_in_another_file() async {
+    newFile('$testPackageLibPath/actions.dart', '''
+import 'package:orvo/orvo.dart' as orvo;
+Future<void> send(int amount) async {}
+final pay = orvo.action((ref, int a) async => send(a));
+abstract final class Cart {
+  static final safe = orvo.action(
+    (ref, int a) async => send(a),
+    concurrency: orvo.Concurrency.drop,
+  );
+  static final clear = orvo.task((ref) async => send(0));
+}
+''');
+    const source = '''
+import 'package:orvo/orvo.dart';
+import 'actions.dart';
+void button({void Function()? onPressed}) {}
+void build(Ref ref) {
+  button(onPressed: () => ref.run(pay, 1));
+  button(onPressed: () => ref.run(Cart.safe, 1));
+  button(onPressed: () => ref.trigger(Cart.clear));
+}
+''';
+    await assertDiagnostics(source, [
+      lint(at(source, 'pay, 1'), 3),
+      lint(at(source, 'Cart.clear'), 10),
+    ]);
   }
 }

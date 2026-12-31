@@ -134,6 +134,54 @@ class ConvertToOrvoWidget extends ResolvedCorrectionProducer {
   }
 }
 
+/// Names a concurrency policy where the action is defined, which may be
+/// another file.
+class AddPolicy extends ResolvedCorrectionProducer {
+  static const _kind = FixKind(
+    'orvo.fix.addPolicy',
+    DartFixKindPriority.standard,
+    "Add 'Concurrency.{0}' to the definition",
+  );
+
+  AddPolicy({required super.context});
+
+  // Two calls of one action would add the policy twice.
+  @override
+  CorrectionApplicability get applicability =>
+      CorrectionApplicability.singleLocation;
+
+  @override
+  FixKind get fixKind => _kind;
+
+  bool _typing = false;
+
+  @override
+  List<String> get fixArguments => [_typing ? 'restart' : 'drop'];
+
+  @override
+  Future<void> compute(ChangeBuilder builder) async {
+    final start = node.thisOrAncestorMatching(
+      (n) =>
+          n is MethodInvocation &&
+          ActionWithoutPolicy.starts.contains(n.methodName.name),
+    );
+    final action = start is MethodInvocation
+        ? start.argumentList.arguments.firstOrNull
+        : null;
+    if (action is! Expression) return;
+    final variable = ActionWithoutPolicy.variable(action);
+    if (variable == null) return;
+    final target = variable.firstFragment.libraryFragment.source.fullName;
+    final root = sessionHelper.session.analysisContext.contextRoot;
+    if (!root.isAnalyzed(target)) return; // another package
+    final definition = ActionWithoutPolicy.definition(variable);
+    if (definition == null || ActionWithoutPolicy.hasPolicy(definition)) return;
+    _typing =
+        ActionWithoutPolicy.eventHandler(start!)?.name.lexeme == 'onChanged';
+    await _applyEdits(builder, target, addPolicy(definition, typing: _typing));
+  }
+}
+
 /// An `onRefresh` that only invalidates to `() => ref.refresh(def)`.
 class UseRefresh extends ResolvedCorrectionProducer {
   static const _kind = FixKind(
