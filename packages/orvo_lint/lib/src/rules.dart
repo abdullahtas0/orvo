@@ -766,7 +766,9 @@ class ActionWithoutPolicy extends AnalysisRule {
     final parsed = library.session.getParsedLibraryByElement(library);
     if (parsed is! ParsedLibraryResult) return null;
     final node = parsed.getFragmentDeclaration(variable.firstFragment)?.node;
-    final value = node is VariableDeclaration ? node.initializer : null;
+    final value = node is VariableDeclaration
+        ? node.initializer?.unParenthesized
+        : null;
     if (value is! MethodInvocation) return null;
     final name = value.methodName.name;
     if (name != 'action' && name != 'task') return null;
@@ -825,7 +827,7 @@ class ActionWithoutPolicy extends AnalysisRule {
             );
     final returned = _Returned();
     callback.body.accept(returned);
-    return returned.values.any((e) => !isWrite(e));
+    return returned.values.any((e) => !isWrite(e.unParenthesized));
   }
 }
 
@@ -910,8 +912,11 @@ class _StateOf extends RecursiveAstVisitor<void> {
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
     final local = node.writeElement;
-    if (local is LocalVariableElement && isIn(node.rightHandSide)) {
+    if (local is! LocalVariableElement) return;
+    if (isIn(node.rightHandSide)) {
       _locals.add(local);
+    } else if (node.operator.type == TokenType.EQ) {
+      _locals.remove(local); // the last value counts
     }
   }
 

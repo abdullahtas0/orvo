@@ -1053,6 +1053,25 @@ void build(Ref ref, bool valid) {
     '  button(onPressed: busy ? null : () => ref.run(pay, 1));',
   );
 
+  Future<void> test_variable_assigned_something_else_last() {
+    const body =
+        'var busy = isBusy(ref.watch(pay));\n'
+        '  busy = !valid;\n'
+        '  button(onPressed: busy ? null : () => ref.run(pay, 1));';
+    final source = app(_pay, body);
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  Future<void> test_parenthesized_definition() => reports(
+    'final pay = (action((ref, int a) async => send(a)));',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_parenthesized_result() => silent(
+    'final pay = action((ref, int a) => (true));',
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
   Future<void> test_button_disabled_for_another_reason() =>
       reports(_pay, 'button(onPressed: valid ? () => ref.run(pay, 1) : null);');
 
