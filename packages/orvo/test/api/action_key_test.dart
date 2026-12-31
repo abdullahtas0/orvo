@@ -174,9 +174,7 @@ void main() {
         final work = action(
           (ref, int call) {
             started.add(call);
-            ref.cancelSignal.onCancel(() {
-              cancelled.add(call);
-            });
+            ref.cancelSignal.onCancel(() => cancelled.add(call));
             return Completer<int>().future;
           },
           concurrency: policy,
@@ -238,7 +236,7 @@ void main() {
     final work = action(
       (ref, String text) => answer.future,
       concurrency: Concurrency.restart,
-      concurrencyKey: (String text) => int.parse(text),
+      concurrencyKey: int.parse,
     );
     final good = container.run(work, '1');
     expect(await container.run(work, 'x'), isNull);
