@@ -124,7 +124,9 @@ def page(data):
         f"[`{data['commit'][:7]}`]({repo}/tree/{data['commit']})",
         f"- **Versions:** orvo {versions['orvo']}, flutter_riverpod "
         f"{versions['flutter_riverpod']}, flutter_bloc "
-        f"{versions['flutter_bloc']}, Flutter {data['flutter']}",
+        f"{versions['flutter_bloc']}, Flutter {data['flutter']}; without "
+        f"Flutter, riverpod {versions['riverpod']} and bloc "
+        f"{versions['bloc']}",
         f"- **Machine:** {data['machine']}, Linux desktop, profile mode",
         '',
         *behavior_report.section(data['behavior']),
@@ -234,6 +236,8 @@ def main():
             'orvo': re.search(r'^version: (\S+)', pubspec, re.M)[1],
             'flutter_riverpod': locked(lock, 'flutter_riverpod'),
             'flutter_bloc': locked(lock, 'flutter_bloc'),
+            'riverpod': locked(lock, 'riverpod'),
+            'bloc': locked(lock, 'bloc'),
         },
         'behavior': behavior_report.collect(behavior_dir),
         'results': collect(runs),
