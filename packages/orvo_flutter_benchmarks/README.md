@@ -33,3 +33,22 @@ process, in an order that is balanced over the runs (`lib/order.dart`). The
 page is on the [`benchmark-results`](https://github.com/abdullahtas0/orvo/tree/benchmark-results)
 branch. `--dart-define=BENCH_LIBS=plain,orvo` chooses the libraries and
 `--dart-define=BENCH_ROUND=1` chooses the order.
+
+## On a phone
+
+`tool/phone.py` runs the public benchmark on a connected Android phone (USB
+debugging on): 10 runs in the same balanced order, and the same report with
+the phone's name. It keeps the screen on, waits until the phone has cooled
+down before each run, and removes the app afterwards.
+
+```sh
+python3 tool/phone.py --name "Huawei P40 Pro (Kirin 990)" out
+```
+
+Without an Android toolchain, let GitHub build the APKs (the workflow **phone
+benchmark APKs**) and pass them:
+
+```sh
+gh run download <run> -n phone-apks -D apks
+python3 tool/phone.py --apks apks --name "Huawei P40 Pro (Kirin 990)" out
+```

@@ -770,3 +770,37 @@ The first full run of the public benchmark (`.github/workflows/benchmark.yml`, d
 - **For orvo:** it adds about 1 µs per rebuilt widget. Nothing here calls for a change of the core.
 
 **Limits:** a shared Linux machine, not a phone; many small updates on one screen; written by orvo's author.
+
+## Round 17 (2026-12-31): the same benchmark on a phone, and a second run on GitHub
+
+**On the phone:** a Huawei P40 Pro (Kirin 990, Android 10, a 2020 flagship), the APKs of commit `58b8650`, profile mode, Flutter 3.50.4, orvo 1.13.0, flutter_riverpod 3.5.0, flutter_bloc 9.1.4. 10 runs in a balanced order with `packages/orvo_flutter_benchmarks/tool/phone.py`; the battery was at 31 to 35 °C before each run, and no measurement had to be repeated. The page and every run: [`phone/`](phone/README.md).
+
+**Added to plain Flutter per frame**, mean of the paired differences with the 95% confidence interval, in ms:
+
+| Library | 100 separate writes | One cell | Every cell |
+|---|---|---|---|
+| orvo | -0.62 ±1.05 | +0.09 ±0.27 | +0.60 ±0.30 |
+| bloc, a `Cubit` per cell | -0.02 ±0.81 | -0.08 ±0.27 | +1.28 ±0.44 |
+| riverpod, a `Notifier` per cell | +0.63 ±0.44 | -0.00 ±0.26 | +5.23 ±0.48 |
+| bloc, one `Cubit` with the list | +3.23 ±2.69 | +1.23 ±0.38 | +3.23 ±0.43 |
+
+**The second full run on GitHub** ([run 52959893167](https://github.com/abdullahtas0/orvo/actions/runs/52959893167), AMD EPYC 9V45, commit `4e207dd`), the same table:
+
+| Library | 100 separate writes | One cell | Every cell |
+|---|---|---|---|
+| orvo | +0.03 ±0.19 | +0.06 ±0.13 | +0.50 ±0.26 |
+| bloc, a `Cubit` per cell | +0.01 ±0.17 | +0.06 ±0.25 | +1.02 ±0.34 |
+| riverpod, a `Notifier` per cell | +0.52 ±0.22 | +0.02 ±0.22 | +4.69 ±0.39 |
+| bloc, one `Cubit` with the list | +9.62 ±0.45 | +1.79 ±0.20 | +2.54 ±0.51 |
+
+**Reading:**
+- **Every cell: the phone gives the same picture as the desktop.** riverpod takes 1.12× orvo's time and bloc with one list 1.06×, both slower in 10 of 10 runs. bloc with a `Cubit` per cell was slower than orvo in 9 of 10 runs, which our rule does not call a clear difference.
+- **The share of the library is smaller on the phone.** riverpod adds about as many milliseconds as on the desktop, but to a frame of 38 ms instead of 20 ms.
+- **One cell:** no difference between orvo, riverpod, bloc with a `Cubit` per cell and Flutter alone, now in three measurements. One list in one `Cubit` costs 1.2 ms more.
+- **riverpod with 100 writes** was slower than orvo in 9 of 10 runs (round 16), in 10 of 10 (the second run on GitHub, 1.08×) and in 9 of 10 (phone). The README said "no clear difference" for this workload; it now gives the numbers.
+- **The phone is not reliable for 100 writes.** Within a measurement the time of the same frame drops in one step to about two thirds, for every variant and also without a package. That looks like the clock speed of the CPU, which we did not record (#114). It also makes bloc with one list look better than it is: its writes keep the CPU busy, and then its builds take 7 ms where those of the plain app take 13 ms.
+- **For orvo:** nothing here calls for a change of the core.
+
+**What a frame time covers:** the writes and the build, until the picture goes to the raster thread. The semantics that follow are not in it; the test turns them on, and they are the same for every library.
+
+**Limits:** one phone, and not a mid-range one of today; many small updates on one screen; written by orvo's author.

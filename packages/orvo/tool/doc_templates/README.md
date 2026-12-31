@@ -190,7 +190,8 @@ The same Flutter app, 1000 cells that each show their own value, on GitHub's mac
 {{include:benchmark/latest/flutter.md}}
 
 - **orvo and bloc with a `Cubit` per cell are level.** One `Cubit` that holds the whole list costs more: every change copies the list and runs every `BlocSelector`.
-- **riverpod** takes longer when every cell changes at once. With one cell or 100 cells per frame there is no clear difference.
+- **riverpod** takes longer when every cell changes at once. With 100 cells per frame it was about half a millisecond slower, in 9 of these 10 runs and in all 10 of [the next measurement](https://github.com/abdullahtas0/orvo/actions/runs/52959893167). With one cell there is no clear difference.
+- **On a phone** (Huawei P40 Pro, Android 10) every cell at once gives the same picture: orvo adds 0.5 ms to a frame of 38 ms, bloc 1.1 ms with a `Cubit` per cell and 3.1 ms with one list, riverpod 5.1 ms. [All phone results](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark/phone).
 
 [The latest measurement](https://github.com/abdullahtas0/orvo/tree/benchmark-results) is repeated every week, with every run and the steps to repeat it in your own fork.
 

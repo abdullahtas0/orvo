@@ -548,7 +548,8 @@ The same Flutter app, 1000 cells that each show their own value, on GitHub's mac
 <sub>Small: the time added to Flutter alone, compared within each run, then the median. It can differ from the difference of the two medians shown. AMD EPYC 9V74 80-Core Processor (4 cores), Linux desktop, profile mode, Flutter 3.50.4, orvo 1.13.0, flutter_bloc 9.1.4, flutter_riverpod 3.5.0, median of 10 runs, 2026-12-31 ([run](https://github.com/abdullahtas0/orvo/actions/runs/52947156957)).</sub>
 
 - **orvo and bloc with a `Cubit` per cell are level.** One `Cubit` that holds the whole list costs more: every change copies the list and runs every `BlocSelector`.
-- **riverpod** takes longer when every cell changes at once. With one cell or 100 cells per frame there is no clear difference.
+- **riverpod** takes longer when every cell changes at once. With 100 cells per frame it was about half a millisecond slower, in 9 of these 10 runs and in all 10 of [the next measurement](https://github.com/abdullahtas0/orvo/actions/runs/52959893167). With one cell there is no clear difference.
+- **On a phone** (Huawei P40 Pro, Android 10) every cell at once gives the same picture: orvo adds 0.5 ms to a frame of 38 ms, bloc 1.1 ms with a `Cubit` per cell and 3.1 ms with one list, riverpod 5.1 ms. [All phone results](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark/phone).
 
 [The latest measurement](https://github.com/abdullahtas0/orvo/tree/benchmark-results) is repeated every week, with every run and the steps to repeat it in your own fork.
 
@@ -3129,7 +3130,7 @@ class CounterPage extends OrvoWidget {
 ```
 - Undo/redo: `history([title, body])` from `package:orvo/history.dart`; `ref.watch(h.canUndo)`, `ref.undo(h)`, `ref.redo(h)`. Do not hand-roll undo stacks.
 - A definition as a Flutter `Listenable` (GoRouter `refreshListenable`, `ValueListenableBuilder`): `ref.listenable(def)`. Do not write a `ChangeNotifier` wrapper.
-- Suggest `orvo_lint` (`plugins:\n  orvo_lint: ^1.4.0` in analysis_options.yaml): it flags `ref.watch` in event handlers, definitions created in `build`, a missing cancel signal (also Dio's `CancelToken` and http's `abortTrigger`), `AsyncValue` switches that show a spinner on every refetch, a function literal passed to `select`, an `onRefresh` that only calls `ref.invalidate`, writes, action runs and `ref.listen` inside a `derived`, and a load that watches a whole value without `==` to read one field.
+- Suggest `orvo_lint` (`plugins:\n  orvo_lint: ^1.5.0` in analysis_options.yaml): it flags `ref.watch` in event handlers, definitions created in `build`, a missing cancel signal (also Dio's `CancelToken` and http's `abortTrigger`), `AsyncValue` switches that show a spinner on every refetch, a function literal passed to `select`, an `onRefresh` that only calls `ref.invalidate`, writes, action runs and `ref.listen` inside a `derived`, a load that watches a whole value without `==` to read one field, and an async action started from an event handler without a `concurrency:` policy.
 
 
 ---
