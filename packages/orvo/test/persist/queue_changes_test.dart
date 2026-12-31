@@ -447,6 +447,125 @@ void main() {
     });
   });
 
+  test('a stored call whose changes cannot be decoded does not stop the '
+      'queue', () {
+    for (final isOnline in [true, false]) {
+      final errors = <Object>[];
+      runZonedGuarded(() {
+        fakeAsync((async) {
+          store = MemoryPersistStore();
+          server.data.clear();
+          final a = open()..enqueue(queue, append, 'a:1');
+          settle(async);
+          a.dispose();
+          var decodes = 0;
+          final q = newQueue(
+            codec: PersistCodec(
+              encode: (v) => v,
+              decode: (v) => decodes++ == 0
+                  ? Future.delayed(
+                      const Duration(milliseconds: 50),
+                      () => throw const FormatException('changes'),
+                    )
+                  : v,
+            ),
+          );
+          final b = open(isOnline: isOnline)..read(q.status);
+          async.elapse(const Duration(milliseconds: 60));
+          if (!isOnline) goOnline(b);
+          settle(async);
+          expect(b.read(q.status).pending, isEmpty);
+          expect(server.data['a'], ['1']);
+          b.enqueue(q, append, 'a:2');
+          settle(async);
+          expect(server.data['a'], ['1', '2']);
+          b.dispose();
+        });
+      }, (error, _) => errors.add(error));
+      expect(errors, isEmpty);
+    }
+  });
+
+  for (final reload in [true, false]) {
+    test('a change that throws is reported once and left out '
+        '(reload: $reload)', () {
+      final errors = <Object>[];
+      runZonedGuarded(() {
+        fakeAsync((async) {
+          final q = offlineQueue(
+            key: 'q',
+            actions: [
+              append.queued(
+                id: 'append',
+                codec: PersistCodec.string,
+                reload: reload,
+                changes: (text) {
+                  final (key, value) = parse(text);
+                  return [
+                    notes(key).change(
+                      (list) => value == 'bad'
+                          ? throw StateError('update')
+                          : add(list, value),
+                    ),
+                  ];
+                },
+              ),
+            ],
+          );
+          final c = open()..listen(notes('a'), (_, _) {});
+          settle(async);
+          var stored = 0;
+          c.enqueue(q, append, 'a:bad').then((_) => stored++);
+          c.enqueue(q, append, 'a:1').then((_) => stored++);
+          settle(async);
+          expect(stored, 2);
+          expect(c.read(q.status).pending, hasLength(2));
+          expect(shown(c, 'a'), ['1']);
+          goOnline(c);
+          settle(async);
+          expect(c.read(q.status).pending, isEmpty);
+          expect(server.data['a'], ['bad', '1']);
+          c.dispose();
+        });
+      }, (error, _) => errors.add(error));
+      expect(errors, [isStateError]);
+    });
+  }
+
+  test('the changes of two queues keep their order on a new node', () {
+    fakeAsync((async) {
+      final other = offlineQueue(
+        key: 'other',
+        actions: [
+          append.queued(
+            id: 'append',
+            codec: PersistCodec.string,
+            changes: (text) {
+              final (key, value) = parse(text);
+              return [notes(key).change((list) => add(list, value))];
+            },
+          ),
+        ],
+      );
+      final c = open();
+      final stop = c.listen(notes('a'), (_, _) {});
+      settle(async);
+      c
+        ..enqueue(queue, append, 'a:1')
+        ..enqueue(other, append, 'a:2')
+        ..enqueue(queue, append, 'a:3');
+      settle(async);
+      expect(shown(c, 'a'), ['1', '2', '3']);
+      stop();
+      async.elapse(const Duration(hours: 1));
+      expect(c.peekIfCreated(notes('a')), isNull);
+      c.listen(notes('a'), (_, _) {});
+      settle(async);
+      expect(shown(c, 'a'), ['1', '2', '3']);
+      c.dispose();
+    });
+  });
+
   test('a scope that computes the target itself is not changed', () {
     fakeAsync((async) {
       final source = state((ref) => 'root');

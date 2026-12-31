@@ -344,12 +344,18 @@ final class _Engine implements DebugInspectable {
     try {
       final argument = action.codec.decode(call.argument);
       if (argument is! Future<Object?>) return decoded(argument);
-      _decoding[call] = argument.then((value) {
-        _decoding.remove(call);
-        if (_disposed || !_changes.containsKey(call)) return;
-        decoded(value);
-        _showChanges();
-      }, onError: (Object _) => _decoding.remove(call));
+      _decoding[call] = argument.then(
+        (value) {
+          _decoding.remove(call);
+          if (_disposed || !_changes.containsKey(call)) return;
+          decoded(value);
+          _showChanges();
+        },
+        onError: (Object _) {
+          // Not returned: this future would wait for itself.
+          _decoding.remove(call);
+        },
+      );
     } on Object {
       return;
     }
@@ -440,7 +446,7 @@ final class _Engine implements DebugInspectable {
           container.batch(() {
             container.set(queue._calls.to(now.sublist(1)));
             if (changes != null) {
-              container.settleStanding(this, changes, reload: action!._reload);
+              container.settleStanding(changes, reload: action!._reload);
             }
             _publish();
           });

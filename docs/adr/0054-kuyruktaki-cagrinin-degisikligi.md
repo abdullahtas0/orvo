@@ -28,6 +28,8 @@ sendLike.queued(
 **2. Ne zaman görünür.** Çağrı kuyruktayken: beklerken, çalışırken, yeniden denenirken ve kuyruk durmuşken.
 - Değişiklikler çağrı sırasıyla, sunucu verisinin üstüne uygulanır. Aynı değeri değiştiren iki çağrının ikisi de görünür.
 - Sonradan oluşan node'lar da değişikliği alır: yeniden başlatmadan sonra, bırakılıp yeniden oluşan bir aile üyesinde ve `changeEach`'in ailesine sonradan katılan üyede. `optimisticAll`'da sonradan oluşan üye işleme dahil değildir; orada işlem bir istek kadar, burada saatlerce sürebilir.
+- Aynı hedefi değiştiren iki kuyruğun değişiklikleri, kuyruğa alınma sırasıyla uygulanır. Önceki oturumdan kalan çağrılarda bu sıra yalnızca aynı kuyruğun içinde bilinir.
+- Bir değişikliğin fonksiyonu hata fırlatırsa veri o değişiklik olmadan gösterilir ve hata bir kez bildirilir. `enqueue` başarısız olmaz: çağrı kuyruktadır ve çalışır.
 - Kuyruk hedefi kendisi oluşturmaz ve yüklemez.
 
 **3. Çağrı biterse.**

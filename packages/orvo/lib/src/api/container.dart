@@ -1018,31 +1018,29 @@ final class OrvoContainer implements Ref {
   Future<void>? savingOf(StateDef<Object?> def) =>
       (_node(def).owner as _NodeInfo?)?.persister?.saving;
 
-  /// Changes that stay on their targets, on nodes made later too, by who
-  /// shows them (ADR-0054).
-  final Map<Object, List<StandingChanges>> _standing = Map.identity();
+  /// Changes that stay on their targets, on nodes made later too, in the
+  /// order they are applied (ADR-0054).
+  final List<StandingChanges> _standing = [];
 
   /// Makes [changes], in this order, the ones [owner] shows. Those it
   /// showed before and no longer lists are undone; the others stay where
   /// they are among the changes of their targets.
   @internal
   void showStanding(Object owner, List<StandingChanges> changes) {
-    final before = _standing[owner] ?? const <StandingChanges>[];
     final listed = Set<StandingChanges>.identity()..addAll(changes);
+    final known = Set<StandingChanges>.identity()..addAll(_standing);
     final gone = [
-      for (final c in before)
-        if (!listed.contains(c)) c,
+      for (final c in _standing)
+        if (identical(c.owner, owner) && !listed.contains(c)) c,
     ];
-    final known = Set<StandingChanges>.identity()..addAll(before);
     final added = [
       for (final c in changes)
         if (!known.contains(c)) c,
     ];
     if (gone.isEmpty && added.isEmpty) return;
-    if (changes.isEmpty) {
-      _standing.remove(owner);
-    } else {
-      _standing[owner] = changes;
+    gone.forEach(_standing.remove);
+    for (final c in added) {
+      _standing.insert(c.placeIn(_standing), c);
     }
     batch(() {
       for (final entry in List.of(_asyncRunners.entries)) {
@@ -1055,23 +1053,11 @@ final class OrvoContainer implements Ref {
     });
   }
 
-  /// The request of [changes], shown by [owner], succeeded: they settle like
-  /// the changes of `ref.optimistic`.
+  /// The request of [changes] succeeded: they settle like the changes of
+  /// `ref.optimistic`.
   @internal
-  void settleStanding(
-    Object owner,
-    StandingChanges changes, {
-    required bool reload,
-  }) {
-    final left = [
-      for (final c in _standing[owner] ?? const <StandingChanges>[])
-        if (!identical(c, changes)) c,
-    ];
-    if (left.isEmpty) {
-      _standing.remove(owner);
-    } else {
-      _standing[owner] = left;
-    }
+  void settleStanding(StandingChanges changes, {required bool reload}) {
+    _standing.remove(changes);
     batch(() {
       for (final runner in List.of(_asyncRunners.values)) {
         for (final layer in List.of(runner._layers)) {
@@ -2969,20 +2955,21 @@ final class _AsyncRunner<T> {
   }
 
   /// Adds the changes of [standing] that are for this node's [def]
-  /// (ADR-0054): on top, or for a call of an earlier session under all that
-  /// was changed in this one.
-  void addStanding(StandingChanges standing, AsyncDerivedDef<Object?> def) {
+  /// (ADR-0054), in their place among its layers. [onTop]: they are given in
+  /// the order they are applied.
+  void addStanding(
+    StandingChanges standing,
+    AsyncDerivedDef<Object?> def, {
+    bool onTop = false,
+  }) {
     final added = [
       for (final change in standing.changes)
-        if (change._isFor(def)) _Layer(change.update, standing),
+        if (change._isFor(def)) _Layer(standing.guarded(change), standing),
     ];
     if (added.isEmpty) return;
-    final at = standing.restored == null
+    final at = onTop
         ? _layers.length
-        : _layers.lastIndexWhere(
-                (layer) => layer.standing?.isRestoredBefore(standing) ?? false,
-              ) +
-              1;
+        : standing.placeIn([for (final layer in _layers) layer.standing]);
     _layers.insertAll(at, added);
     // A node being created has no data to change yet, and may not be
     // written while something computes.
@@ -3420,12 +3407,8 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
   Node<Object?> visitAsync<X>(AsyncDerivedDef<X> def) {
     final runner = _AsyncRunner<X>(container, def, replacement);
     container._asyncRunners[def] = runner;
-    if (container._standing.isNotEmpty) {
-      for (final standing in container._standing.values) {
-        for (final changes in standing) {
-          runner.addStanding(changes, def);
-        }
-      }
+    for (final standing in container._standing) {
+      runner.addStanding(standing, def, onTop: true);
     }
     container._root._registry?.addRunner(runner);
     return runner.state;
@@ -4141,12 +4124,38 @@ final class StandingChanges {
   /// call of this session.
   final int? restored;
 
-  /// Whether both were left by an earlier session, this one first.
-  bool isRestoredBefore(StandingChanges other) =>
-      identical(owner, other.owner) &&
-      restored != null &&
-      other.restored != null &&
-      restored! < other.restored!;
+  bool _failed = false;
+
+  /// Where these go in [others], what is applied in order (null: a change of
+  /// another kind): last, or for a call of an earlier session before all that
+  /// was changed in this one.
+  int placeIn(List<StandingChanges?> others) {
+    final restored = this.restored;
+    if (restored == null) return others.length;
+    final before = others.lastIndexWhere((other) {
+      final place = other?.restored;
+      return place != null &&
+          place < restored &&
+          identical(other!.owner, owner);
+    });
+    return before + 1;
+  }
+
+  /// The update of [change]. If it throws, the data stays as it was: the call
+  /// is queued and runs all the same, so this is not for its caller. Reported
+  /// once.
+  Object? Function(Object? current) guarded(OptimisticChange<Object?> change) =>
+      (current) {
+        try {
+          return change.update(current);
+        } on Object catch (error, stackTrace) {
+          if (!_failed) {
+            _failed = true;
+            Zone.current.handleUncaughtError(error, stackTrace);
+          }
+          return current;
+        }
+      };
 }
 
 /// Nothing was stored under the key.
