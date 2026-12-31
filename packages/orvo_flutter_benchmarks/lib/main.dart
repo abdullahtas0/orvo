@@ -12,6 +12,14 @@
 //
 // bloc and provider keep a collection in one model and select from it; the
 // others give each cell its own state. Each is how its docs model a list.
+//
+// The public benchmark (.github/workflows/benchmark.yml) adds two:
+//
+// - riverpodNotifier: a `NotifierProvider` per cell, riverpod's current API.
+// - blocPerCell: a `Cubit<int>` per cell with a `BlocBuilder`, which avoids
+//   the list copy and the selectors.
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart' as bloc;
 import 'package:flutter_riverpod/flutter_riverpod.dart' as rp;
@@ -22,7 +30,15 @@ import 'package:signals_flutter/signals_flutter.dart' as sig;
 
 const int cellCount = 1000;
 
-enum Lib { orvo, riverpod, signals, bloc, provider }
+enum Lib {
+  orvo,
+  riverpod,
+  signals,
+  bloc,
+  provider,
+  riverpodNotifier,
+  blocPerCell,
+}
 
 enum Workload {
   /// Every frame writes every cell, batched where the library can.
@@ -64,6 +80,19 @@ final List<orvo.StateDef<int>> orvoCells = [
 final List<rp_legacy.StateProvider<int>> riverpodCells = [
   for (var i = 0; i < cellCount; i++) rp_legacy.StateProvider<int>((ref) => 0),
 ];
+
+/// riverpod: one cell with the current API.
+final class CellNotifier extends rp.Notifier<int> {
+  @override
+  int build() => 0;
+
+  void set(int value) => state = value;
+}
+
+final List<rp.NotifierProvider<CellNotifier, int>> riverpodNotifierCells = [
+  for (var i = 0; i < cellCount; i++)
+    rp.NotifierProvider<CellNotifier, int>(CellNotifier.new),
+];
 final List<sig.Signal<int>> signalCells = [
   for (var i = 0; i < cellCount; i++) sig.signal(0),
 ];
@@ -75,6 +104,58 @@ final class CellsCubit extends bloc.Cubit<List<int>> {
   void setAll(int value) => emit(List.filled(cellCount, value));
 
   void setOne(int index, int value) => emit(List.of(state)..[index] = value);
+}
+
+/// bloc: one cell.
+final class CellCubit extends bloc.Cubit<int> {
+  CellCubit() : super(0);
+
+  void set(int value) => emit(value);
+}
+
+/// Owns a [CellCubit] per cell and closes them.
+class _CubitPerCell extends StatefulWidget {
+  const _CubitPerCell({required this.onReady});
+
+  final void Function(Writes writes) onReady;
+
+  @override
+  State<_CubitPerCell> createState() => _CubitPerCellState();
+}
+
+class _CubitPerCellState extends State<_CubitPerCell> {
+  final List<CellCubit> cubits = [
+    for (var i = 0; i < cellCount; i++) CellCubit(),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onReady((
+      setAll: (value) {
+        for (final cubit in cubits) {
+          cubit.set(value);
+        }
+      },
+      setOne: (index, value) => cubits[index].set(value),
+    ));
+  }
+
+  @override
+  void dispose() {
+    for (final cubit in cubits) {
+      unawaited(cubit.close());
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _grid(
+    (i) => bloc.BlocBuilder<CellCubit, int>(
+      bloc: cubits[i],
+      builder: (context, value) => _text(value),
+    ),
+  );
 }
 
 /// provider: the cells as one mutable model.
@@ -194,6 +275,32 @@ Widget buildBenchApp(
               (i) => bloc.BlocSelector<CellsCubit, List<int>, int>(
                 selector: (state) => state[i],
                 builder: (context, value) => _text(value),
+              ),
+            );
+          },
+        ),
+      );
+    case Lib.blocPerCell:
+      return _CubitPerCell(onReady: ready);
+    case Lib.riverpodNotifier:
+      return rp.ProviderScope(
+        child: Builder(
+          builder: (context) {
+            final container = rp.ProviderScope.containerOf(context);
+            ready((
+              setAll: (value) {
+                for (final cell in riverpodNotifierCells) {
+                  container.read(cell.notifier).set(value);
+                }
+              },
+              setOne: (index, value) => container
+                  .read(riverpodNotifierCells[index].notifier)
+                  .set(value),
+            ));
+            return _grid(
+              (i) => rp.Consumer(
+                builder: (context, ref, _) =>
+                    _text(ref.watch(riverpodNotifierCells[i])),
               ),
             );
           },

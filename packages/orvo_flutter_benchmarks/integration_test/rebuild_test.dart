@@ -10,6 +10,21 @@ import 'package:orvo_flutter_benchmarks/main.dart';
 
 const int frames = 120;
 
+/// The libraries to measure: by default those of RESULTS.md.
+const String _libNames = String.fromEnvironment(
+  'BENCH_LIBS',
+  defaultValue: 'orvo,riverpod,signals,bloc,provider',
+);
+
+/// Rotates the order, so that no library runs first in every run.
+const int _round = int.fromEnvironment('BENCH_ROUND');
+
+List<Lib> get _libs {
+  final libs = [for (final n in _libNames.split(',')) Lib.values.byName(n)];
+  final first = _round % libs.length;
+  return [...libs.skip(first), ...libs.take(first)];
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // fullyLive: every frame the framework requests is drawn, and pump()
@@ -22,7 +37,7 @@ void main() {
   // slower (CI, 2026-12-02: raster 40.6 ms for the first, ~28 ms for the
   // others). Every library is warmed up once before any is measured.
   testWidgets('warm up every library', (tester) async {
-    for (final lib in Lib.values) {
+    for (final lib in _libs) {
       late Update update;
       await tester.pumpWidget(
         buildBenchApp(lib, Workload.all, (u) => update = u),
@@ -37,7 +52,7 @@ void main() {
   });
 
   for (final workload in Workload.values) {
-    for (final lib in Lib.values) {
+    for (final lib in _libs) {
       testWidgets('${workload.name} of $cellCount cells per frame: '
           '${lib.name}', (tester) async {
         late Update update;

@@ -23,3 +23,12 @@ python3 tool/frame_report.py build
 Results and method: `packages/orvo/benchmark/RESULTS.md`. CI runs it on
 Linux under xvfb and reports the table in the job summary; hosted runners
 are noisy, so the numbers are not gated.
+
+## The public benchmark
+
+`.github/workflows/benchmark.yml` measures orvo, riverpod (`Notifier`) and
+bloc (one `Cubit` with the list, and a `Cubit` per cell) every week and on
+every release: 5 runs, each in a new process and in another order. The page
+is on the [`benchmark-results`](https://github.com/abdullahtas0/orvo/tree/benchmark-results)
+branch. `--dart-define=BENCH_LIBS=orvo,blocPerCell` chooses the libraries and
+`--dart-define=BENCH_ROUND=1` rotates their order.
