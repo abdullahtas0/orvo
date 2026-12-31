@@ -4,6 +4,7 @@
 
 ## Senaryo 1: README (P1), #96
 - [ ] T001 [P] [S1] `frame_chart.py` girdi olarak `benchmark-results` dalındaki rapor JSON'unu alır; 16. turun arşivinden `frames.json` ile grafikleri üretir
+- [ ] T001a [S1] `bench_page.py` yeni `frames.json` biçimini okur, benchmark sayfası aynı PR'da yeniden üretilir
 - [ ] T002 [S1] README şablonunda sıra ve hız bölümü (FR-001), belgeler yeniden üretilir
 
 ## Senaryo 2: Davranış sayfası (P1), #97
