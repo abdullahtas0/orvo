@@ -420,6 +420,26 @@ void main() {
       });
     }
 
+    test('enqueue does not wait for the write of a later call', () {
+      fakeAsync((async) {
+        slow = SlowStore({})..writeDelay = const Duration(seconds: 1);
+        final c = open()..set(online.to(false));
+        c.read(queue.status);
+        async.elapse(const Duration(milliseconds: 20));
+        final done = <String>[];
+        c.enqueue(queue, add, 'a').then((_) => done.add('a'));
+        async.elapse(const Duration(milliseconds: 500));
+        for (final call in ['b', 'c']) {
+          c.enqueue(queue, add, call).then((_) => done.add(call));
+        }
+        async.elapse(const Duration(milliseconds: 600));
+        expect(done, ['a']);
+        async.elapse(const Duration(seconds: 1));
+        expect(done, ['a', 'b', 'c']);
+        c.dispose();
+      });
+    });
+
     test('a write that fails is reported; enqueue completes, and the next '
         'change writes the call', () {
       fakeAsync((async) {

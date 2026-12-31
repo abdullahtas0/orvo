@@ -70,12 +70,16 @@ jobs:
         run: for d in frameworks/*/; do (cd "$d" && dart pub get); done
       - name: Format
         run: dart format --output=none --set-exit-if-changed packages apps
+      # Without the plugin: from the root it reports nothing (see
+      # lint_own_code.py), and building it takes minutes.
       - name: Analyze
-        run: flutter analyze --fatal-infos
+        run: flutter analyze --fatal-infos --no-plugins
+      - name: Analyze our own apps and snippets with orvo_lint
+        run: python3 .github/scripts/lint_own_code.py
       - name: Analyze with lowest allowed dependency versions
         run: |
           flutter pub downgrade
-          flutter analyze --fatal-infos
+          flutter analyze --fatal-infos --no-plugins
 
   test-vm:
     name: test (VM)

@@ -1466,6 +1466,11 @@ final class OrvoContainer implements Ref {
         as _ActionRunner<A, T>;
   }
 
+  /// How many keys of [action] have calls that are not finished.
+  @visibleForTesting
+  int debugActionKeyCount(ActionDef<Object?, Object?> action) =>
+      _runnerOf(action)._lanes.length;
+
   /// Runs [body] and delivers effects once at the end.
   R batch<R>(R Function() body) => graph.batch(body);
 
@@ -3364,11 +3369,29 @@ abstract base class _ActionRunnerBase {
   void dispose();
 }
 
+/// The calls of an action that its concurrency policy applies to together:
+/// all of them, or those with one key (ADR-0053).
+final class _Lane<T> {
+  /// Bodies that have not finished, also those that were cancelled.
+  int running = 0;
+
+  /// Calls that have not started: waiting for their turn (`queue`), or for
+  /// the call they replace to be cancelled (`restart`).
+  int waiting = 0;
+  CancelSignal? latest;
+  Future<void> queueTail = Future<void>.value();
+  Timer? debounceTimer;
+  Completer<_Outcome<T>>? debounced;
+
+  bool get idle => running == 0 && waiting == 0 && debounced == null;
+}
+
 /// Runs one [ActionDef] in a container, applying its concurrency policy.
 final class _ActionRunner<A, T> extends _ActionRunnerBase {
   _ActionRunner(this.container, ActionDef<A, T> def, Override? replacement)
     : _name = def.name ?? 'action',
       _concurrency = def.concurrency,
+      _keyOf = def.concurrencyKey,
       _body = replacement != null
           ? replacement.create!(container)
                 as FutureOr<T> Function(ActionRef ref, A argument)
@@ -3384,17 +3407,23 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
   final OrvoContainer container;
   final String _name;
   final Concurrency _concurrency;
+  final Object? Function(A argument)? _keyOf;
   final FutureOr<T> Function(ActionRef ref, A argument) _body;
   final SourceNode<AsyncValue<T>> state;
 
   int _generation = 0;
-  int _running = 0;
   bool _disposed = false;
   final Map<CancelSignal, ActionCancelReason> _active = Map.identity();
-  CancelSignal? _latest;
-  Future<void> _queueTail = Future<void>.value();
-  Timer? _debounceTimer;
-  Completer<_Outcome<T>>? _debounced;
+
+  /// Without a key every call is in the lane of null, which stays. The lane
+  /// of a key is removed when it has nothing left to do (INV-73).
+  final Map<Object?, _Lane<T>> _lanes = {};
+
+  void _releaseIfIdle(Object? key, _Lane<T> lane) {
+    if (_keyOf != null && lane.idle && identical(_lanes[key], lane)) {
+      _lanes.remove(key);
+    }
+  }
 
   /// Name used in errors.
   String get name => _name;
@@ -3409,60 +3438,107 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
         const _Outcome.cancelled(ActionCancelReason.disposed),
       );
     }
+    final Object? key;
+    try {
+      key = _keyOf?.call(argument);
+    } on Object catch (error, stackTrace) {
+      // As if its body had thrown (ADR-0053); it affects no other call.
+      final previous = _previousData;
+      _generation++;
+      _reportFailure(error, stackTrace);
+      state.value = AsyncError<T>(error, stackTrace, previous: previous);
+      return Future.value(_Outcome<T>.error(error, stackTrace));
+    }
+    final lane = _lanes[key] ??= _Lane<T>();
     switch (_concurrency) {
       case Debounce(:final duration):
-        _debounced?.complete(
+        lane.debounced?.complete(
           const _Outcome.cancelled(ActionCancelReason.debounced),
         );
-        _debounceTimer?.cancel();
-        final pending = _debounced = Completer<_Outcome<T>>();
-        _debounceTimer = Timer(duration, () {
-          _debounced = null;
-          _debounceTimer = null;
-          pending.complete(_execute(argument, caller));
+        lane.debounceTimer?.cancel();
+        final pending = lane.debounced = Completer<_Outcome<T>>();
+        lane.debounceTimer = Timer(duration, () {
+          lane.debounced = null;
+          lane.debounceTimer = null;
+          pending.complete(_execute(argument, caller, key, lane));
         });
         return pending.future;
       case final policy when identical(policy, Concurrency.drop):
-        if (_running > 0) {
+        if (lane.running > 0) {
           return Future.value(
             const _Outcome.cancelled(ActionCancelReason.dropped),
           );
         }
-        return _execute(argument, caller);
+        return _execute(argument, caller, key, lane);
       case final policy when identical(policy, Concurrency.restart):
-        final previous = _latest;
+        final previous = lane.latest;
         if (previous != null && _active.containsKey(previous)) {
           _active[previous] = ActionCancelReason.superseded;
-          previous.cancel();
+          // The cancelled call may end inside cancel(): the lane is still
+          // in use.
+          lane.waiting++;
+          try {
+            previous.cancel();
+          } on Object {
+            // A cancel callback threw: the replacement does not start.
+            lane.waiting--;
+            _releaseIfIdle(key, lane);
+            rethrow;
+          }
+          lane.waiting--;
         }
-        return _execute(argument, caller);
+        return _execute(argument, caller, key, lane);
       case final policy when identical(policy, Concurrency.queue):
         final done = Completer<_Outcome<T>>();
-        final previousTail = _queueTail;
-        _queueTail = done.future.then((_) {});
-        previousTail.then((_) => done.complete(_execute(argument, caller)));
+        final previousTail = lane.queueTail;
+        lane.queueTail = done.future.then((_) {});
+        lane.waiting++;
+        previousTail.then((_) {
+          lane.waiting--;
+          done.complete(_execute(argument, caller, key, lane));
+        });
         return done.future;
       default:
-        return _execute(argument, caller);
+        return _execute(argument, caller, key, lane);
     }
   }
 
-  Future<_Outcome<T>> _execute(A argument, OrvoContainer caller) {
+  /// The data the state shows or kept.
+  AsyncData<T>? get _previousData => switch (state.peek()) {
+    AsyncData<T>() && final data => data,
+    AsyncLoading<T>(:final previous) => previous,
+    AsyncError<T>(:final previous) => previous,
+    AsyncIdle<T>() => null,
+  };
+
+  /// The caller of a failed call gets the error: a real failure (ADR-0047).
+  void _reportFailure(Object error, StackTrace stackTrace) =>
+      container.graph.observer?.onEvent(
+        ComputationFailed(
+          state.ref,
+          error,
+          stackTrace,
+          source: FailureSource.action,
+        ),
+      );
+
+  Future<_Outcome<T>> _execute(
+    A argument,
+    OrvoContainer caller,
+    Object? key,
+    _Lane<T> lane,
+  ) {
     if (_disposed || caller._disposed) {
+      _releaseIfIdle(key, lane);
       return Future.value(
         const _Outcome.cancelled(ActionCancelReason.disposed),
       );
     }
     final generation = ++_generation;
-    final signal = _latest = CancelSignal();
+    final signal = lane.latest = CancelSignal();
     _active[signal] = ActionCancelReason.disposed;
-    _running++;
-    final previous = switch (state.peek()) {
-      AsyncData<T>() && final data => data,
-      AsyncLoading<T>(:final previous) => previous,
-      AsyncError<T>(:final previous) => previous,
-      AsyncIdle<T>() => null,
-    };
+    lane.running++;
+    final previous = _previousData;
     state.value = AsyncLoading<T>(previous: previous);
     final ref = _ActionRefImpl(this, generation, signal, caller);
     final scoped = !identical(caller, container);
@@ -3493,15 +3569,7 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
           },
           onError: (Object error, StackTrace stackTrace) {
             if (outcome.isCompleted) return;
-            // Its caller gets the error: a real failure (ADR-0047).
-            graph.observer?.onEvent(
-              ComputationFailed(
-                state.ref,
-                error,
-                stackTrace,
-                source: FailureSource.action,
-              ),
-            );
+            _reportFailure(error, stackTrace);
             if (ref.isCurrent) {
               state.value = AsyncError<T>(
                 error,
@@ -3513,7 +3581,8 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
           },
         )
         .whenComplete(() {
-          _running--;
+          lane.running--;
+          _releaseIfIdle(key, lane);
           _active.remove(signal);
           if (scoped) caller._callerSignals.remove(signal);
           ref.end();
@@ -3535,9 +3604,13 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _debounceTimer?.cancel();
-    _debounced?.complete(const _Outcome.cancelled(ActionCancelReason.disposed));
-    _debounced = null;
+    for (final lane in _lanes.values) {
+      lane.debounceTimer?.cancel();
+      lane.debounced?.complete(
+        const _Outcome.cancelled(ActionCancelReason.disposed),
+      );
+      lane.debounced = null;
+    }
     for (final signal in List.of(_active.keys)) {
       _active[signal] = ActionCancelReason.disposed;
       signal.cancel();
@@ -3977,13 +4050,19 @@ final class _Persister {
   static final Expando<Map<String, Future<void>>> _closing = Expando();
   Completer<void>? _ended;
 
+  /// For who waits for the write that runs, and for the one after it.
   Completer<void>? _saved;
+  Completer<void>? _savedNext;
 
-  /// Completes when what was written so far has been saved, or failed to be
-  /// (reported as a [PersistError]); null if nothing is being saved.
-  Future<void>? get saving => restoring == null && !_writing
-      ? null
-      : (_saved ??= Completer<void>()).future;
+  /// Completes when the value as it is now has been saved, or failed to be
+  /// (reported as a [PersistError]); null if nothing is being saved. Does not
+  /// wait for the writes of later changes.
+  Future<void>? get saving {
+    if (restoring != null || _dirty) {
+      return (_savedNext ??= Completer<void>()).future;
+    }
+    return _writing ? (_saved ??= Completer<void>()).future : null;
+  }
 
   void _flushMerged() {
     if (persist.merge == null) return;
@@ -3994,8 +4073,9 @@ final class _Persister {
   /// After [close]: lets the next persister of the key read.
   void _endIfDone() {
     if (restoring != null || _writing) return;
-    _saved?.complete();
-    _saved = null;
+    // Asked for while reading, and nothing was left to write.
+    _savedNext?.complete();
+    _savedNext = null;
     final ended = _ended;
     if (ended == null) return;
     _ended = null;
@@ -4078,6 +4158,8 @@ final class _Persister {
 
   void _write() {
     _writing = true;
+    _saved = _savedNext;
+    _savedNext = null;
     final value = _latest;
     final store = this.store;
     Future<void>.sync(() async {
@@ -4105,6 +4187,8 @@ final class _Persister {
 
   void _written() {
     _writing = false;
+    _saved?.complete();
+    _saved = null;
     if (_dirty) {
       _dirty = false;
       _write();
