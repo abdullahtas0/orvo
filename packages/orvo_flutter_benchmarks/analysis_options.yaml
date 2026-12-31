@@ -4,6 +4,7 @@ analyzer:
     - web/**
     - macos/**
     - linux/**
+    - android/**
 include: ../../analysis_options.yaml
 
 linter:

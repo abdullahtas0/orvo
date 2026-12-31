@@ -95,13 +95,17 @@ def write_origin(apks):
 def measure(phone, apk, target):
     results = PACKAGE / 'build'
     results.mkdir(exist_ok=True)
-    patterns = ['*.timeline_summary.json', 'writes_*.json', 'builds_*.json']
+    patterns = ['*.timeline_summary.json', 'writes_*.json', 'builds_*.json',
+                'repeats_*.json']
     for pattern in patterns:
         for old in results.glob(pattern):
             old.unlink()
     subprocess.run(
         ['flutter', 'drive', '--profile', '-d', phone.serial, '--no-pub',
          f'--use-application-binary={apk}',
+         # The app reads its own timeline from the VM service, and DDS, which
+         # runs on this computer, is out of its reach.
+         '--no-dds',
          '--driver=test_driver/perf_driver.dart', f'--target={TARGET}'],
         cwd=PACKAGE, check=True)
     target.mkdir(parents=True)
@@ -168,6 +172,9 @@ def main():
         'machine': args.name,
         'platform': f"Android {phone.shell('getprop', 'ro.build.version.release')}",
         'temperatures': temperatures,
+        # Measurements made again because the phone dropped a frame.
+        'repeats': sum(json.loads(file.read_text()) for run in measured
+                       for file in run.glob('repeats_*.json')),
         'flutter': (apks / 'flutter.txt').read_text().strip(),
         'versions': report.versions(),
         'results': report.collect(measured),

@@ -27,9 +27,19 @@ final List<Lib> _libs = balancedOrder([
 ], _round);
 
 /// Waits until the engine has reported the frames drawn so far: it sends
-/// them in batches, at most 100 ms apart in profile mode.
-Future<void> _reportedFrames() =>
-    Future<void>.delayed(const Duration(milliseconds: 500));
+/// them in batches, at most 100 ms apart in profile mode, after their raster.
+/// With [builds], waits for all [frames] of them, for at most 5 seconds.
+Future<void> _reportedFrames([List<int>? builds]) async {
+  await Future<void>.delayed(const Duration(milliseconds: 500));
+  if (builds == null) return;
+  for (var i = 0; i < 45 && builds.length < frames; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+}
+
+/// How often a measurement is repeated when the engine did not report every
+/// frame. A phone can drop one (Huawei P40 Pro: 118 of 120 reported).
+const int _maxRepeats = 3;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -61,50 +71,18 @@ void main() {
     for (final lib in _libs) {
       testWidgets('${workload.name} of $cellCount cells per frame: '
           '${lib.name}', (tester) async {
-        late Update update;
-        await tester.pumpWidget(
-          buildBenchApp(lib, workload, (u) => update = u),
-        );
-        await tester.pumpAndSettle();
-        // Warm up.
-        for (var round = 1; round <= 20; round++) {
-          update(round);
-          await tester.pump();
-        }
-        // The build time of every frame, from the engine. The timeline has
-        // it too, but it had only 89 to 102 of bloc's 120 frames.
-        await _reportedFrames();
         final builds = <int>[];
-        void onTimings(List<FrameTiming> timings) => builds.addAll([
-          for (final t in timings) t.buildDuration.inMicroseconds,
-        ]);
-        binding.addTimingsCallback(onTimings);
-        // The writes run before each frame, outside the traced frame build,
-        // so they are timed separately: the update call and the microtasks
-        // it queued (bloc delivers state changes in a microtask).
         final writes = <int>[];
-        final sw = Stopwatch();
-        await binding.traceAction(
-          () async {
-            for (var round = 100; round < 100 + frames; round++) {
-              sw
-                ..reset()
-                ..start();
-              update(round);
-              await Future<void>.microtask(() {});
-              sw.stop();
-              writes.add(sw.elapsedMicroseconds);
-              await tester.pump();
-            }
-          },
-          // 'all' would include the VM API stream, whose events overflow
-          // the timeline buffer and push out the frame events.
-          streams: const ['Dart', 'Embedder', 'GC'],
-          reportKey: 'rebuild_${workload.name}_${lib.name}',
-        );
-        await _reportedFrames();
-        binding.removeTimingsCallback(onTimings);
+        var repeats = -1;
+        do {
+          repeats++;
+          builds.clear();
+          writes.clear();
+          await tester.pumpWidget(const SizedBox());
+          await _measure(tester, binding, workload, lib, writes, builds);
+        } while (builds.length != frames && repeats < _maxRepeats);
         expect(builds, hasLength(frames));
+        binding.reportData!['repeats_${workload.name}_${lib.name}'] = repeats;
         binding.reportData!['writes_${workload.name}_${lib.name}'] = writes;
         binding.reportData!['builds_${workload.name}_${lib.name}'] = builds;
         final last = (100 + frames - 1).toString();
@@ -131,4 +109,53 @@ void main() {
       });
     }
   }
+}
+
+/// Draws the app of [lib] and collects the times of [frames] frames.
+Future<void> _measure(
+  WidgetTester tester,
+  IntegrationTestWidgetsFlutterBinding binding,
+  Workload workload,
+  Lib lib,
+  List<int> writes,
+  List<int> builds,
+) async {
+  late Update update;
+  await tester.pumpWidget(buildBenchApp(lib, workload, (u) => update = u));
+  await tester.pumpAndSettle();
+  // Warm up.
+  for (var round = 1; round <= 20; round++) {
+    update(round);
+    await tester.pump();
+  }
+  // The build time of every frame, from the engine. The timeline has it too,
+  // but it had only 89 to 102 of bloc's 120 frames.
+  await _reportedFrames();
+  void onTimings(List<FrameTiming> timings) =>
+      builds.addAll([for (final t in timings) t.buildDuration.inMicroseconds]);
+  binding.addTimingsCallback(onTimings);
+  // The writes run before each frame, outside the traced frame build, so they
+  // are timed separately: the update call and the microtasks it queued (bloc
+  // delivers state changes in a microtask).
+  final sw = Stopwatch();
+  await binding.traceAction(
+    () async {
+      for (var round = 100; round < 100 + frames; round++) {
+        sw
+          ..reset()
+          ..start();
+        update(round);
+        await Future<void>.microtask(() {});
+        sw.stop();
+        writes.add(sw.elapsedMicroseconds);
+        await tester.pump();
+      }
+    },
+    // 'all' would include the VM API stream, whose events overflow the
+    // timeline buffer and push out the frame events.
+    streams: const ['Dart', 'Embedder', 'GC'],
+    reportKey: 'rebuild_${workload.name}_${lib.name}',
+  );
+  await _reportedFrames(builds);
+  binding.removeTimingsCallback(onTimings);
 }
