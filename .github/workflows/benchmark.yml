@@ -20,8 +20,10 @@ on:
 permissions:
   contents: read
 
+# Only pull request runs replace each other. The others never share a group: a
+# waiting release run would be cancelled by the next one that joins.
 concurrency:
-  group: benchmark-${{ github.event.pull_request.number || 'publish' }}
+  group: benchmark-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -89,16 +91,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
-          git clone -q --depth 1 --branch benchmark-results "$url" results || {
-            git init -q -b benchmark-results results
-            git -C results remote add origin "$url"
-          }
-          mkdir -p results/runs
-          cp page/README.md page/latest.json results/
-          cp page/latest.json "results/runs/$(jq -r .date page/latest.json)-$GITHUB_RUN_ID.json"
-          cd results
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Benchmark of $(jq -r '.date + ", orvo " + .versions.orvo' latest.json)"
-          git push -q origin benchmark-results
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Another run may push in between: start again from its result.
+          for attempt in 1 2 3; do
+            rm -rf results
+            git clone -q --depth 1 --branch benchmark-results "$url" results || {
+              git init -q -b benchmark-results results
+              git -C results remote add origin "$url"
+            }
+            mkdir -p results/runs
+            cp page/README.md page/latest.json results/
+            cp page/latest.json "results/runs/$(jq -r .date page/latest.json)-$GITHUB_RUN_ID.json"
+            git -C results add -A
+            git -C results commit -q -m "Benchmark of $(jq -r '.date + ", orvo " + .versions.orvo' page/latest.json)"
+            git -C results push -q origin benchmark-results && exit 0
+            sleep 5
+          done
+          exit 1
