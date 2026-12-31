@@ -12,6 +12,19 @@ import 'package:analyzer/error/error.dart';
 
 import 'orvo_types.dart';
 
+/// Every rule of the plugin.
+List<AnalysisRule> allRules() => [
+  WatchInEventHandler(),
+  DefinitionInBuild(),
+  MissingCancelSignal(),
+  AsyncDataOnlySwitch(),
+  InlineSelect(),
+  RefreshWithoutWait(),
+  SideEffectInDerived(),
+  WatchFieldInLoad(),
+  ActionWithoutPolicy(),
+];
+
 /// `ref.watch` in an event handler (`onPressed`, `onTap`, ...): there it
 /// only reads, and the widget does not rebuild when the value changes.
 class WatchInEventHandler extends AnalysisRule {
