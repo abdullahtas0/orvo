@@ -34,6 +34,8 @@ void main() {
     final container = OrvoScope.containerOf(
       tester.element(find.byType(TodoTitle)),
     )..invalidate(todo(1));
+    // The first pump marks the widget dirty, the second builds it.
+    await tester.pump();
     await tester.pump();
     expect(container.read(todo(1)).isLoading, isTrue);
     expect(find.text('milk'), findsOneWidget);

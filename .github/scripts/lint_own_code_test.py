@@ -20,6 +20,12 @@ class ProblemsTest(unittest.TestCase):
         self.assertEqual(
             len(problems(line('UNUSED_IMPORT', CANARY), [CANARY])), 1)
 
+    def test_a_killed_analyzer_fails_even_after_the_canary(self):
+        for code in (-9, 255):
+            self.assertEqual(
+                problems(line(CANARY_RULE, CANARY), [CANARY], code),
+                [f'dart analyze ended with exit code {code}'])
+
     def test_real_code_is_reported(self):
         output = '\n'.join([line(CANARY_RULE, CANARY),
                             line('ORVO_ASYNC_DATA_ONLY_SWITCH', '/r/lib/a.dart')])

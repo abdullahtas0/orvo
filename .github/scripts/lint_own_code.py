@@ -35,7 +35,7 @@ class LintCanary extends OrvoWidget {
 '''
 
 
-def problems(output, canaries):
+def problems(output, canaries, exit_code=2):
     """What is wrong in the machine [output] of `dart analyze`."""
     found, missing = [], set(canaries)
     for line in output.splitlines():
@@ -48,6 +48,10 @@ def problems(output, canaries):
         elif file not in canaries:
             found.append(f'{file}:{fields[4]}: {fields[2].lower()}: '
                          + '|'.join(fields[7:]))
+    # 0 to 3 say how severe the reports are. Anything else is a crash or a
+    # kill, and the reports before it may not be all.
+    if exit_code not in range(4):
+        found.append(f'dart analyze ended with exit code {exit_code}')
     return found + [f'{file}: orvo_lint did not report the mistake in this '
                     'file, so it did not run here' for file in sorted(missing)]
 
@@ -63,7 +67,8 @@ def check(directory):
     finally:
         for file in canaries:
             file.unlink(missing_ok=True)
-    return problems(run.stdout + run.stderr, [str(f) for f in canaries])
+    return problems(run.stdout + run.stderr, [str(f) for f in canaries],
+                    run.returncode)
 
 
 def main():
