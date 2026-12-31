@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
-import '../core/errors.dart' show DisposedNodeError;
+import '../core/errors.dart' show DisposedNodeError, PersistError;
 import '../core/observer.dart' show ValueDescriber;
 import 'container.dart';
 import 'defs.dart';
@@ -257,8 +257,7 @@ final class _Engine implements DebugInspectable {
   }
 
   /// Appends a call after the ones [before] it. `done` completes when the
-  /// call is in the store: once the calls stored earlier have been read, or
-  /// at once (null).
+  /// call is in the store.
   Future<({Future<void>? done})> _add(
     Future<void>? before,
     Future<PendingCall> encoded,
@@ -272,10 +271,10 @@ final class _Engine implements DebugInspectable {
     // The call is not stored, and its caller must not think it is.
     if (_disposed) throw DisposedNodeError(queue.key);
     container.update(queue._calls, (calls) => [...calls, call]);
-    final restoring = container.restoringOf(queue._calls);
+    final saving = container.savingOf(queue._calls);
     _publish();
     _pump();
-    return (done: restoring);
+    return (done: saving);
   }
 
   void _pump() {
@@ -390,11 +389,16 @@ final class _Engine implements DebugInspectable {
 
 /// Runs actions through an [OfflineQueue] (ADR-0030).
 extension OfflineQueueing on Ref {
-  /// Adds a call of [action] with [argument] to [queue]. Completes once the
-  /// call is handed to the store; it runs when the device is online, in
-  /// order after the calls queued before it. Throws an [ArgumentError] if
-  /// [queue] does not list [action]. Fails with a [DisposedNodeError] if the
-  /// container is disposed before the call is in the queue.
+  /// Adds a call of [action] with [argument] to [queue]. It runs when the
+  /// device is online, in order after the calls queued before it.
+  ///
+  /// Completes once the store has saved the call. A save that fails is
+  /// reported as a [PersistError] and tried again with the next change; the
+  /// call is in the queue all the same.
+  ///
+  /// Throws an [ArgumentError] if [queue] does not list [action]. Fails with
+  /// a [DisposedNodeError] if the container is disposed before the call is in
+  /// the queue.
   Future<void> enqueue<A>(
     OfflineQueue queue,
     ActionDef<A, Object?> action,

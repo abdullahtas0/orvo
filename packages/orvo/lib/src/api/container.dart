@@ -1012,6 +1012,12 @@ final class OrvoContainer implements Ref {
     }
   }
 
+  /// Completes when the persisted [def] as it is now has been saved; null if
+  /// it has been. For a state made with `persistedLog`.
+  @internal
+  Future<void>? savingOf(StateDef<Object?> def) =>
+      (_node(def).owner as _NodeInfo?)?.persister?.saving;
+
   /// Completes when the stored value of the persisted [def] has been read;
   /// null if it has been, or if nothing is being read.
   @internal
@@ -3971,6 +3977,14 @@ final class _Persister {
   static final Expando<Map<String, Future<void>>> _closing = Expando();
   Completer<void>? _ended;
 
+  Completer<void>? _saved;
+
+  /// Completes when what was written so far has been saved, or failed to be
+  /// (reported as a [PersistError]); null if nothing is being saved.
+  Future<void>? get saving => restoring == null && !_writing
+      ? null
+      : (_saved ??= Completer<void>()).future;
+
   void _flushMerged() {
     if (persist.merge == null) return;
     flush();
@@ -3979,8 +3993,11 @@ final class _Persister {
 
   /// After [close]: lets the next persister of the key read.
   void _endIfDone() {
+    if (restoring != null || _writing) return;
+    _saved?.complete();
+    _saved = null;
     final ended = _ended;
-    if (ended == null || restoring != null || _writing) return;
+    if (ended == null) return;
     _ended = null;
     final closing = _closing[store]!;
     if (identical(closing[persist.key], ended.future)) {

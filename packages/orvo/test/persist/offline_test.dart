@@ -34,6 +34,7 @@ final class SlowStore implements PersistStore {
   final Duration delay = const Duration(milliseconds: 20);
   Object? failWith;
   Duration writeDelay = Duration.zero;
+  bool failWrites = false;
 
   @override
   Future<String?> read(String key) {
@@ -49,6 +50,7 @@ final class SlowStore implements PersistStore {
   @override
   Future<void> write(String key, String value) async {
     if (writeDelay > Duration.zero) await Future<void>.delayed(writeDelay);
+    if (failWrites) throw Exception('full');
     values[key] = value;
   }
 }
@@ -393,6 +395,52 @@ void main() {
         });
       });
     }
+
+    for (final reads in [true, false]) {
+      test('enqueue completes when a slow write has finished'
+          '${reads ? ', after the read' : ''}', () {
+        fakeAsync((async) {
+          slow = SlowStore({})..writeDelay = const Duration(seconds: 1);
+          final c = open()..set(online.to(false));
+          c.read(queue.status);
+          if (!reads) async.elapse(const Duration(milliseconds: 20));
+          final done = <String>[];
+          for (final call in ['a', 'b']) {
+            c.enqueue(queue, add, call).then((_) {
+              expect(slow.values['q'], contains(call));
+              done.add(call);
+            });
+          }
+          async.elapse(const Duration(milliseconds: 900));
+          expect(done, isEmpty);
+          async.elapse(const Duration(seconds: 2));
+          expect(done, ['a', 'b']);
+          c.dispose();
+        });
+      });
+    }
+
+    test('a write that fails is reported; enqueue completes, and the next '
+        'change writes the call', () {
+      fakeAsync((async) {
+        slow = SlowStore({})..failWrites = true;
+        final errors = <Object>[];
+        var done = 0;
+        runZonedGuarded(() {
+          final c = open()..set(online.to(false));
+          c.enqueue(queue, add, 'a').then((_) => done++);
+          async.elapse(const Duration(milliseconds: 20));
+          expect(done, 1);
+          slow.failWrites = false;
+          c.enqueue(queue, add, 'b').then((_) => done++);
+          async.flushMicrotasks();
+          expect(done, 2);
+          c.dispose();
+        }, (e, _) => errors.add(e));
+        expect(errors, [isA<PersistError>()]);
+        expect(storedCalls(), ['add a', 'add b']);
+      });
+    });
 
     test('discardHead does nothing before the oldest call is known', () {
       fakeAsync((async) {
