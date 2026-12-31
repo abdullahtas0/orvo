@@ -141,7 +141,8 @@ def page(data):
         '## How to read it',
         '',
         '- **Frame:** the mean of 120 frames, then the median of the runs. '
-        '**Slow frames:** one frame in ten takes longer than this.',
+        '**Slow frames:** the time that one frame in ten of a run exceeds '
+        '(p90), then the median of the runs.',
         '- **Added to Flutter:** the time on top of the same app without a '
         'package. This is what the library itself costs.',
         '- **Against orvo:** "2×" means twice the time of orvo. A ratio is '
