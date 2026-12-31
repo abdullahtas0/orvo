@@ -229,6 +229,27 @@ void main() {
     }
   });
 
+  test('restart: a cancel callback that throws leaves no key behind', () async {
+    final container = OrvoContainer();
+    addTearDown(container.dispose);
+    final work = action(
+      (ref, int call) {
+        final answer = Completer<int>.sync();
+        ref.cancelSignal.onCancel(() {
+          answer.complete(call);
+          throw StateError('in onCancel');
+        });
+        return answer.future;
+      },
+      concurrency: Concurrency.restart,
+      concurrencyKey: (int call) => 'same',
+    );
+    unawaited(container.run(work, 0));
+    expect(() => container.run(work, 1), throwsStateError);
+    await Future<void>.delayed(Duration.zero);
+    expect(container.debugActionKeyCount(work), 0);
+  });
+
   test('a concurrencyKey that throws fails that call only', () async {
     final container = OrvoContainer();
     addTearDown(container.dispose);

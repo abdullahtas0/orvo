@@ -3460,7 +3460,14 @@ final class _ActionRunner<A, T> extends _ActionRunnerBase {
           // The cancelled call may end inside cancel(): the lane is still
           // in use.
           lane.waiting++;
-          previous.cancel();
+          try {
+            previous.cancel();
+          } on Object {
+            // A cancel callback threw: the replacement does not start.
+            lane.waiting--;
+            _releaseIfIdle(key, lane);
+            rethrow;
+          }
           lane.waiting--;
         }
         return _execute(argument, caller, key, lane);
