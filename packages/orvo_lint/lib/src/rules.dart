@@ -770,13 +770,31 @@ class ActionWithoutPolicy extends AnalysisRule {
     if (value is! MethodInvocation) return null;
     final name = value.methodName.name;
     if (name != 'action' && name != 'task') return null;
-    // Not a function of the same name in the user's library.
-    final target = value.target;
-    if (target == null && library.getTopLevelFunction(name) != null) {
-      return null;
-    }
-    return target == null || target is SimpleIdentifier ? value : null;
+    return isFromOrvo(_lookup(variable, value, name)) ? value : null;
   }
+
+  /// What [name] means where [variable] is defined by [call], behind the same
+  /// import prefix as the call. Null if it is not visible there.
+  static Element? _lookup(
+    PropertyInducingElement variable,
+    MethodInvocation call,
+    String name,
+  ) {
+    final scope = variable.firstFragment.libraryFragment.scope;
+    final target = call.target;
+    if (target == null) return scope.lookup(name).getter;
+    final prefix = target is SimpleIdentifier
+        ? scope.lookup(target.name).getter
+        : null;
+    return prefix is PrefixElement ? prefix.scope.lookup(name).getter : null;
+  }
+
+  /// Whether `Concurrency` can be written in the [definition] of [variable]
+  /// without a new import.
+  static bool policyVisible(
+    PropertyInducingElement variable,
+    MethodInvocation definition,
+  ) => isFromOrvo(_lookup(variable, definition, 'Concurrency'));
 
   /// Whether [definition] names a policy.
   static bool hasPolicy(MethodInvocation definition) => definition
@@ -788,7 +806,9 @@ class ActionWithoutPolicy extends AnalysisRule {
   /// returned. Seen from syntax alone: `async`, or a returned value that is
   /// not a plain write.
   static bool canOverlap(MethodInvocation definition) {
-    final callback = definition.argumentList.arguments.firstOrNull;
+    final callback = definition.argumentList.arguments
+        .where((a) => a is! NamedArgument)
+        .firstOrNull;
     if (callback is! FunctionExpression) return callback != null;
     if (callback.body.isAsynchronous) return true;
     final ref = callback.parameters?.parameters.firstOrNull?.name?.lexeme;
@@ -848,28 +868,49 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
     rule.reportAtNode(action, arguments: [variable.name ?? action.toSource()]);
   }
 
-  /// Whether [handler] is null under a condition, in a method that watches
-  /// [variable]: the button is off while the action runs.
+  /// Whether [handler] is given under a condition that depends on the
+  /// watched state of [variable], as in `busy ? null : () => ...`: the button
+  /// is off while the action runs.
   bool _disabledWhileRunning(
     NamedArgument handler,
     PropertyInducingElement variable,
   ) {
-    if (handler.argumentExpression.unParenthesized is! ConditionalExpression) {
-      return false;
-    }
+    final value = handler.argumentExpression.unParenthesized;
+    if (value is! ConditionalExpression) return false;
     final method = handler.thisOrAncestorMatching(
       (n) => n is MethodDeclaration || n is FunctionDeclaration,
     );
-    final watches = _Watches(variable);
-    method?.accept(watches);
-    return watches.found;
+    final state = _StateOf(variable);
+    method?.accept(state);
+    return state.isIn(value.condition);
   }
 }
 
-class _Watches extends RecursiveAstVisitor<void> {
-  _Watches(this.variable);
-  final PropertyInducingElement variable;
-  bool found = false;
+/// Finds the watched state of [action] in an expression: the `ref.watch`
+/// itself, or a local variable computed from it.
+class _StateOf extends RecursiveAstVisitor<void> {
+  _StateOf(this.action);
+  final PropertyInducingElement action;
+  final Set<Element> _locals = {};
+  bool _found = false;
+
+  bool isIn(Expression expression) {
+    _found = false;
+    expression.accept(this);
+    return _found;
+  }
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    final value = node.initializer;
+    final local = node.declaredFragment?.element;
+    if (value != null && local != null && isIn(value)) _locals.add(local);
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (_locals.contains(node.element)) _found = true;
+  }
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
@@ -877,8 +918,8 @@ class _Watches extends RecursiveAstVisitor<void> {
     if (node.methodName.name == 'watch' &&
         isOrvoRef(node.realTarget?.staticType) &&
         watched is Expression &&
-        ActionWithoutPolicy.variable(watched) == variable) {
-      found = true;
+        ActionWithoutPolicy.variable(watched) == action) {
+      _found = true;
     }
     super.visitMethodInvocation(node);
   }

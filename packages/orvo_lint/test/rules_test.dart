@@ -52,6 +52,7 @@ class Concurrency {
 ActionDef<A, T> action<A, T>(
   FutureOr<T> Function(ActionRef ref, A argument) body, {
   Concurrency concurrency = Concurrency.concurrent,
+  String? name,
 }) => ActionDef<A, T>();
 ActionDef<Null, T> task<T>(
   FutureOr<T> Function(ActionRef ref) body, {
@@ -945,6 +946,7 @@ void button({
   void Function(String)? onChanged,
 }) {}
 Future<void> send(int amount) async {}
+bool isBusy(void state) => false;
 void build(Ref ref, bool valid) {
 ''';
 
@@ -1033,12 +1035,43 @@ void build(Ref ref, bool valid) {
 
   Future<void> test_button_disabled_while_it_runs() => silent(
     _pay,
-    'ref.watch(pay);\n'
-    '  button(onPressed: valid ? null : () => ref.run(pay, 1));',
+    'button(onPressed: isBusy(ref.watch(pay)) ? null : '
+    '() => ref.run(pay, 1));',
+  );
+
+  Future<void> test_button_disabled_through_variables() => silent(
+    _pay,
+    'final state = ref.watch(pay);\n'
+    '  final busy = isBusy(state);\n'
+    '  button(onPressed: valid && !busy ? () => ref.run(pay, 1) : null);',
   );
 
   Future<void> test_button_disabled_for_another_reason() =>
       reports(_pay, 'button(onPressed: valid ? () => ref.run(pay, 1) : null);');
+
+  /// Watched for a progress indicator only: the button stays on.
+  Future<void> test_watched_but_disabled_for_another_reason() {
+    const body =
+        'isBusy(ref.watch(pay));\n'
+        '  button(onPressed: valid ? () => ref.run(pay, 1) : null);';
+    final source = app(_pay, body);
+    return assertDiagnostics(source, [lint(at(source, 'pay, 1'), 3)]);
+  }
+
+  Future<void> test_named_argument_first() => silent(
+    'final count = state((ref) => 0);\n'
+        "final pay = action(name: 'pay', (ref, int a) => ref.set(count.to(a)));",
+    'button(onPressed: () => ref.run(pay, 1));',
+  );
+
+  Future<void> test_factory_class() => silent(
+    'abstract final class Make {\n'
+        '  static ActionDef<Null, void> task(Future<void> Function(Ref) f) =>\n'
+        '      ActionDef();\n'
+        '}\n'
+        'final pay = Make.task((ref) async {});',
+    'button(onPressed: () => ref.trigger(pay));',
+  );
 
   Future<void> test_own_action_function() => silent(
     'ActionDef<int, void> action(Future<void> Function(Ref, int) f) =>\n'

@@ -10,10 +10,10 @@
 
 ## Karar
 **`orvo_action_without_policy`**: olay işleyicisinin başlattığı, zaman uyumsuz iş yapan ve tanımında `concurrency:` yazmayan action'ı bildirir.
-1. **Nerede bildirilir.** Başlatan yerde (`ref.run(pay, ...)`), çünkü sorun ancak bir olayla başlatılınca doğar. Hızlı düzeltme tanımı değiştirir, tanım başka dosyada olsa da.
+1. **Nerede bildirilir.** Başlatan yerde (`ref.run(pay, ...)`), çünkü sorun ancak bir olayla başlatılınca doğar. Hızlı düzeltme tanımı değiştirir, tanım başka dosyada olsa da. `Concurrency` o dosyada görünmüyorsa (`show task`) düzeltme sunulmaz.
 2. **Olay işleyicisi.** `on...` argümanına verilen kapanış. `onCreate` ve `onInit` hariç: kullanıcı başlatmaz, bir kez çalışır.
 3. **Yalnızca üst üste binebilen iş.** Gövde `async` ise ya da düz bir yazma (`ref.set`, `ref.update`, ...) dışında bir değer döndürüyorsa. Yalnızca durum yazan action dönünce bitmiştir.
-4. **Zaten korunan düğme bildirilmez.** İşleyici koşullu (`busy ? null : ...`) ve aynı metot o action'ı izliyorsa. Koşul başka bir şeyse (form geçerli mi) bildirilir.
+4. **Zaten korunan düğme bildirilmez.** İşleyici koşullu (`busy ? null : ...`) ve koşul o action'ın izlenen durumundan geliyorsa (`ref.watch(pay)` ya da ondan hesaplanan bir yerel değişken). Koşul başka bir şeyse (form geçerli mi) bildirilir.
 5. **Susturmak.** `concurrency:` yazmak yeter; `Concurrency.concurrent` da açık bir seçimdir.
 6. **Hızlı düzeltmenin politikası.** `drop`; `onChanged` için `restart`, çünkü yazarken son değer geçerli olmalı.
 7. **Varsayılan açık, düzeyi ipucu (`INFO`).** Kural çift çalışmanın zararlı olup olmadığını bilemez; bu yüzden uyarı değil.

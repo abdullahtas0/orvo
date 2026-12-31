@@ -176,6 +176,7 @@ class AddPolicy extends ResolvedCorrectionProducer {
     if (!root.isAnalyzed(target)) return; // another package
     final definition = ActionWithoutPolicy.definition(variable);
     if (definition == null || ActionWithoutPolicy.hasPolicy(definition)) return;
+    if (!ActionWithoutPolicy.policyVisible(variable, definition)) return;
     _typing =
         ActionWithoutPolicy.eventHandler(start!)?.name.lexeme == 'onChanged';
     await _applyEdits(builder, target, addPolicy(definition, typing: _typing));
