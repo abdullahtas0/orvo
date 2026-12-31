@@ -1,4 +1,4 @@
-"""The Flutter frame costs in the README and on the benchmark page (orvo,
+"""The Flutter frame costs on the benchmark page (orvo,
 bloc, riverpod and Flutter alone; RESULTS round 16).
 
     python3 tool/frame_chart.py REPORT.json
@@ -11,7 +11,7 @@ runs/ on the benchmark-results branch, for example
 Writes, under packages/orvo:
 
 - benchmark/latest/frames.json                     the numbers used
-- benchmark/latest/flutter.md                      the table in both pages
+- benchmark/latest/flutter.md                      the table in the benchmark page
 - doc/benchmarks/flutter-{light,dark}.{svg,png}    the chart
 
 Then run tool/bench_page.py and packages/orvo/tool/gen_docs.py.

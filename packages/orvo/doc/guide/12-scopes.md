@@ -73,8 +73,6 @@ You do not declare which definitions belong to a scope. orvo follows what each o
 
 Dependencies change while the app runs: a definition can start reading an override after a branch flips or after an `await`. orvo notices at that moment and moves the definition into the scope, before anyone in the scope sees a value computed without the override. A definition that moved stays in the scope until the scope goes away.
 
-With riverpod 3.5, the same row needs `dependencies: [currentTodo]` on every provider that reads it, and on every provider that reads those, kept in sync by hand; a missing entry is caught by a debug assert when the read happens (sources in ADR-0031). orvo has no such list to forget.
-
 ## A preview with fake data
 
 ```dart
