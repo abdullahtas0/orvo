@@ -1,78 +1,107 @@
-"""The Flutter widget benchmark chart (orvo, riverpod, bloc, provider,
-signals; RESULTS round 8).
+"""The Flutter frame costs in the README and on the benchmark page (orvo,
+bloc, riverpod and Flutter alone; RESULTS round 16).
 
-    python3 tool/frame_chart.py RUN_DIR [RUN_DIR ...] [--date YYYY-MM-DD]
+    python3 tool/frame_chart.py REPORT.json
 
-Each RUN_DIR holds one run's output of orvo_flutter_benchmarks
-(build/rebuild_<workload>_<lib>.timeline_summary.json and
-build/writes_<workload>_<lib>.json). Every cell is the median of the runs'
-averages. Writes benchmark/latest/frames.json and
-doc/benchmarks/flutter-{light,dark}.{svg,png}.
+REPORT.json is a result of the public benchmark: latest.json or a file of
+runs/ on the benchmark-results branch, for example
+
+    git show origin/benchmark-results:latest.json > /tmp/report.json
+
+Writes, under packages/orvo:
+
+- benchmark/latest/frames.json                     the numbers used
+- benchmark/latest/flutter.md                      the table in both pages
+- doc/benchmarks/flutter-{light,dark}.{svg,png}    the chart
+
+Then run tool/bench_page.py and packages/orvo/tool/gen_docs.py.
 """
-import argparse
-import datetime
 import json
 import pathlib
-import statistics
+import sys
 
 from bench_page import PKG, THEMES, render_png, svg
 
-LIBS = ['orvo', 'riverpod', 'bloc', 'provider', 'signals']
-WORKLOADS = [
-    ('burst', '100 separate writes per frame', 'writes + frame build'),
-    ('all', 'Every cell written per frame', 'writes + frame build'),
-    ('one', 'One cell written per frame', 'writes + frame build'),
+sys.path.insert(0, str(PKG.parents[1] / '.github' / 'scripts'))
+from benchmark_report import LIBRARIES, WORKLOADS, rows  # noqa: E402
+
+# In the order of the chart and the table: (key, label in the chart).
+LIBS = [
+    ('plain', 'Flutter alone'),
+    ('orvo', 'orvo'),
+    ('blocPerCell', 'bloc, cells'),
+    ('riverpodNotifier', 'riverpod'),
+    ('bloc', 'bloc, one list'),
 ]
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('runs', nargs='+')
-    ap.add_argument('--date', default=datetime.date.today().isoformat())
-    ap.add_argument('--machine', default='Apple M1, macOS, profile mode')
-    args = ap.parse_args()
-
+def frames(report):
+    """The part of a report that the pages show."""
     results = {}
-    for workload, _, _ in WORKLOADS:
-        for lib in LIBS:
-            writes, builds = [], []
-            for run in args.runs:
-                d = pathlib.Path(run)
-                summary = json.loads((d / f'rebuild_{workload}_{lib}.timeline_summary.json').read_text())
-                builds.append(summary['average_frame_build_time_millis'])
-                times = json.loads((d / f'writes_{workload}_{lib}.json').read_text())
-                writes.append(statistics.mean(times) / 1000)
-            totals = [w + b for w, b in zip(writes, builds)]
-            results.setdefault(workload, {})[lib] = {
-                'writes_ms': round(statistics.median(writes), 3),
-                'build_ms': round(statistics.median(builds), 3),
-                'total_ms': round(statistics.median(totals), 3),
-                'runs': len(args.runs),
-            }
+    for workload, cells in report['results'].items():
+        results[workload] = {
+            lib: {'frame_ms': round(cell['median'], 2), 'added': over,
+                  'against_orvo': note}
+            for lib, cell, over, note in rows(cells)}
+    keys = ['date', 'machine', 'flutter', 'versions', 'run_count', 'run_url']
+    return {**{key: report[key] for key in keys}, 'results': results}
 
+
+def source(data):
+    v = data['versions']
+    return (f"{data['machine']}, Linux desktop, profile mode, Flutter "
+            f"{data['flutter']}, orvo {v['orvo']}, flutter_bloc "
+            f"{v['flutter_bloc']}, flutter_riverpod {v['flutter_riverpod']}, "
+            f"median of {data['run_count']} runs, {data['date']}")
+
+
+def table(data):
+    out = ['| Time per frame | ' + ' | '.join(WORKLOADS.values()) + ' |',
+           '|---|' + '---|' * len(WORKLOADS)]
+    for lib, _ in LIBS:
+        cells = []
+        for workload in WORKLOADS:
+            cell = data['results'][workload][lib]
+            text = f"{cell['frame_ms']:.2f} ms"
+            if lib != 'plain':
+                text += f"<br><sub>{cell['added']}</sub>"
+            cells.append(text)
+        out.append(f'| {LIBRARIES[lib]} | ' + ' | '.join(cells) + ' |')
+    out += ['', '<sub>Small: the time added to Flutter alone, compared within each '
+            'run, then the median. It can differ from the difference of the '
+            'two medians shown. '
+            f"{source(data)} ([run]({data['run_url']})).</sub>", '']
+    return '\n'.join(out)
+
+
+def main():
+    data = frames(json.loads(pathlib.Path(sys.argv[1]).read_text()))
     latest = PKG / 'benchmark' / 'latest'
-    (latest / 'frames.json').write_text(json.dumps(
-        {'date': args.date, 'machine': args.machine, 'cells': 1000,
-         'results': results}, indent=2) + '\n')
+    (latest / 'frames.json').write_text(json.dumps(data, indent=2) + '\n')
+    (latest / 'flutter.md').write_text(table(data))
 
-    data = [
-        (title, note, [(lib, results[w][lib]['total_ms'], f'{results[w][lib]["total_ms"]:.2f} ms') for lib in LIBS])
-        for w, title, note in WORKLOADS
+    panels = [
+        (title, 'writes + frame build', [
+            (label, data['results'][workload][lib]['frame_ms'],
+             f"{data['results'][workload][lib]['frame_ms']:.2f} ms")
+            for lib, label in LIBS])
+        for workload, title in WORKLOADS.items()
     ]
-    subtitle = f'1000 cells · median of {len(args.runs)} runs · {args.machine} · {args.date}'
     charts = PKG / 'doc' / 'benchmarks'
     for theme in THEMES:
         text = svg(
-            theme, data, subtitle,
-            title='In a Flutter app: orvo, riverpod, bloc, provider',
-            footnote='Lower is better. Each library written the way its docs model a list. '
-                     'Method: packages/orvo/benchmark/RESULTS.md, round 8.',
+            theme, panels,
+            f"1000 cells · median of {data['run_count']} runs · "
+            f"{data['machine']} · {data['date']}",
+            title='Time per frame: Flutter alone, orvo, bloc, riverpod',
+            footnote='Lower is better. "bloc, cells": a Cubit per cell. "bloc, one list": one Cubit '
+                     'with the list. Method: packages/orvo/benchmark/RESULTS.md, round 16.',
         )
         path = charts / f'flutter-{theme}.svg'
         path.write_text(text)
         height = int(text.split('height="', 1)[1].split('"', 1)[0])
         render_png(path, charts / f'flutter-{theme}.png', 1200, height)
-    print('wrote benchmark/latest/frames.json, doc/benchmarks/flutter-*')
+    print('wrote benchmark/latest/{frames.json,flutter.md}, doc/benchmarks/flutter-*')
 
 
 if __name__ == '__main__':
