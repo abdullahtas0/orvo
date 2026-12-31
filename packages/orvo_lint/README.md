@@ -25,7 +25,7 @@ No `dev_dependencies` entry is needed. Requires Dart 3.13 or later (analysis ser
 | `orvo_refresh_without_wait` | an `onRefresh` callback that only calls `ref.invalidate`: it completes at once, so a `RefreshIndicator` stops spinning before the reload has started | Use `() => ref.refresh(def)`, which completes when the load settles |
 | `orvo_side_effect_in_derived` | `ref.set`, `ref.update`, `ref.setData`, `ref.run` (and `trigger`, `attempt`, `runOrThrow`) or `ref.listen` in a `derived` computation: derived values must be pure, so these throw at runtime: OV003 for a write, OV009 for an action, a `StateError` for `listen` | Move it into an action, an event handler or `ref.listen` from a widget |
 | `orvo_watch_field_in_load` | a `query`, `asyncDerived`, `stream` or `paged` load that reads one field of a watched value whose type has no `==` (`ref.watch(me)?.id`): every new value is a change, even with the same field, so the load runs again and sends its request again. A method call on a field without `==` either (`ref.watch(api).todos.list()`) is not reported: selecting it would not help | Watch `def.select(pick)` with a top-level selector |
-| `orvo_action_without_policy` | an `action` or `task` with asynchronous work, started from `onPressed`, `onTap` or another `on…` callback, whose definition names no `concurrency:` policy: a double tap runs it twice. Not reported: an action that only writes state, a button that is off while the action runs (`busy ? null : …`, with `busy` computed from `ref.watch(action)`), a handler passed as a method (`onPressed: _pay`), and a member of a `family` | Add `Concurrency.drop` to the definition, or `Concurrency.restart` for `onChanged`. `Concurrency.concurrent` says that twice is fine |
+| `orvo_action_without_policy` | an `action` or `task` with asynchronous work, started from `onPressed`, `onTap` or another `on…` callback, also through a method of the same file (`onPressed: _pay`), whose definition names no `concurrency:` policy: a double tap runs it twice. Not reported: an action that only writes state, a button that is off while the action runs (`busy ? null : …`, with `busy` computed from `ref.watch(action)`), a handler that checks right before the start that the action is not running (`if (ref.read(pay).isLoading) return;`, with no `await` in between), a method that another file passes on, and an action that arrives as a parameter. If the definition has a written type (`final ActionDef<int, void> pay = …`) and is in another file, the hint can stay in the IDE after you add the policy, until the calling file changes; `dart analyze` is right at once | Add `Concurrency.drop` to the definition, or `Concurrency.restart` for `onChanged`. `Concurrency.concurrent` says that twice is fine |
 
 `orvo_async_data_only_switch`, `orvo_watch_field_in_load` and `orvo_action_without_policy` are hints, the others are warnings; all are on by default. Turn one off with `// ignore: orvo_lint/orvo_definition_in_build` on a line (with the plugin's name in front), or in `analysis_options.yaml`:
 
@@ -37,7 +37,12 @@ plugins:
       orvo_definition_in_build: false
 ```
 
-**Packages outside the workspace.** When you analyze a directory that also holds a package which is not in the `workspace:` list and has its own `analysis_options.yaml` without this plugin, the analysis server runs the plugin nowhere, and says nothing (seen with Dart 3.14.4). Name the directories instead, one run each: `dart analyze apps/shop`. To be sure that the rules run in CI, let a file with a known mistake prove it, as [this repository does](https://github.com/abdullahtas0/orvo/blob/main/.github/scripts/lint_own_code.py).
+**When the rules do not run.** The analysis server says nothing when it leaves the plugin out, so clean output can also mean that no rule ran. Seen with Dart 3.14.4:
+
+- A package with its own `analysis_options.yaml` gets the plugin only if that file includes the one that sets it up: `include: ../../analysis_options.yaml`.
+- An analysis of a directory that also holds a package outside the `workspace:` list, with options that do not set up the plugin, runs it nowhere. Name the directories instead, one run each: `dart analyze apps/shop`.
+
+In CI, let a file with a known mistake prove that the rules run, as [this repository does](https://github.com/abdullahtas0/orvo/blob/main/.github/scripts/lint_own_code.py).
 
 ## Assist
 

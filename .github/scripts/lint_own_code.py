@@ -16,7 +16,8 @@ import pathlib
 import subprocess
 import sys
 
-DIRECTORIES = ['apps/orvo_news/lib', 'packages/orvo/example/lib']
+DIRECTORIES = ['apps/orvo_news/lib', 'packages/orvo/example/lib',
+               'packages/orvo_devtools_extension/lib']
 # The first and the last file, in case a run ends too early.
 CANARIES = ['a_lint_canary.dart', 'z_lint_canary.dart']
 CANARY_RULE = 'ORVO_DEFINITION_IN_BUILD'

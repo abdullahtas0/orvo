@@ -526,6 +526,9 @@ class Toolbar extends OrvoWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           if (list.isEmpty)
+            // Loading again means that the app restarted: what is known about
+            // the old one does not hold any more.
+            // ignore: orvo_lint/orvo_async_data_only_switch
             Text(switch (info) {
               AsyncError(:final error) => 'Not connected: $error',
               AsyncData() =>

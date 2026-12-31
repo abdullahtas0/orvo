@@ -6,9 +6,9 @@ import 'package:devtools_extensions/devtools_extensions.dart';
 import 'package:flutter/widgets.dart';
 import 'package:orvo/orvo.dart';
 
-import 'src/vm_client.dart';
 import 'src/inspector.dart';
 import 'src/state.dart';
+import 'src/vm_client.dart';
 
 void main() {
   runApp(
