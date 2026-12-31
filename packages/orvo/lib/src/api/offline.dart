@@ -35,10 +35,12 @@ final class QueuedAction<A> {
   final bool _reload;
 
   /// What a call with [argument] changes, or null if the action declares
-  /// nothing.
-  StandingChanges? _changesOf(Object? argument) {
+  /// nothing. [restored]: its place among the calls of an earlier session.
+  StandingChanges? _changesOf(Object owner, Object? argument, {int? restored}) {
     final changes = _changes;
-    return changes == null ? null : StandingChanges(changes(argument as A));
+    return changes == null
+        ? null
+        : StandingChanges(owner, changes(argument as A), restored: restored);
   }
 
   bool get _declaresChanges => _changes != null;
@@ -285,6 +287,12 @@ final class _Engine implements DebugInspectable {
   /// being decoded, and for one that changes nothing.
   final Map<PendingCall, StandingChanges?> _changes = Map.identity();
 
+  /// The calls whose argument is being decoded for [_changes]. Never fails.
+  final Map<PendingCall, Future<void>> _decoding = Map.identity();
+
+  /// How many calls of an earlier session were found so far.
+  int _restored = 0;
+
   List<PendingCall> get _calls => container.read(queue._calls);
 
   void _publish() {
@@ -319,11 +327,12 @@ final class _Engine implements DebugInspectable {
   /// Finds what [call], left by an earlier session, changes.
   void _decodeChanges(PendingCall call) {
     _changes[call] = null;
+    final restored = _restored++;
     final action = queue._byId[call.action];
     if (action == null || !action._declaresChanges) return;
     void decoded(Object? argument) {
       try {
-        _changes[call] = action._changesOf(argument);
+        _changes[call] = action._changesOf(this, argument, restored: restored);
       } on Object catch (error, stackTrace) {
         // The call itself can still run.
         Zone.current.handleUncaughtError(error, stackTrace);
@@ -335,11 +344,12 @@ final class _Engine implements DebugInspectable {
     try {
       final argument = action.codec.decode(call.argument);
       if (argument is! Future<Object?>) return decoded(argument);
-      argument.then((value) {
+      _decoding[call] = argument.then((value) {
+        _decoding.remove(call);
         if (_disposed || !_changes.containsKey(call)) return;
         decoded(value);
         _showChanges();
-      }, onError: (Object _) {});
+      }, onError: (Object _) => _decoding.remove(call));
     } on Object {
       return;
     }
@@ -364,14 +374,21 @@ final class _Engine implements DebugInspectable {
     Object? argument,
   ) async {
     final encoded = action._encode(argument);
+    // Now, like the encoding: the caller may change the argument later. A
+    // call whose changes cannot be made is not queued.
+    final StandingChanges? changes;
+    try {
+      changes = action._changesOf(this, argument);
+    } on Object {
+      encoded.ignore();
+      rethrow;
+    }
     if (before != null) {
       // Its error is for the caller, after the calls before it.
       encoded.ignore();
       await before;
     }
     final call = await encoded;
-    // Before the call is queued: one whose changes cannot be made is not.
-    final changes = action._changesOf(argument);
     // The call is not stored, and its caller must not think it is.
     if (_disposed) throw DisposedNodeError(queue.key);
     container.batch(() {
@@ -407,7 +424,10 @@ final class _Engine implements DebugInspectable {
         ? Future.error(StateError('No queued action with id "${head.action}"'))
         : action._run(container, head.argument);
     run.then(
-      (_) {
+      (_) async {
+        // Its changes settle, so they must be known by now.
+        final decoding = _decoding[head];
+        if (decoding != null) await decoding;
         if (_disposed) return;
         _running = false;
         _attempt = 0;

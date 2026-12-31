@@ -1023,28 +1023,22 @@ final class OrvoContainer implements Ref {
   final Map<Object, List<StandingChanges>> _standing = Map.identity();
 
   /// Makes [changes], in this order, the ones [owner] shows. Those it
-  /// showed before and no longer lists are undone.
+  /// showed before and no longer lists are undone; the others stay where
+  /// they are among the changes of their targets.
   @internal
   void showStanding(Object owner, List<StandingChanges> changes) {
     final before = _standing[owner] ?? const <StandingChanges>[];
     final listed = Set<StandingChanges>.identity()..addAll(changes);
-    final shown = [
-      for (final c in before)
-        if (listed.contains(c)) c,
-    ];
-    // What was added before others it belongs under: those go on again.
-    var same = 0;
-    while (same < shown.length &&
-        same < changes.length &&
-        identical(shown[same], changes[same])) {
-      same++;
-    }
     final gone = [
       for (final c in before)
         if (!listed.contains(c)) c,
-      ...shown.skip(same),
     ];
-    if (gone.isEmpty && same == changes.length) return;
+    final known = Set<StandingChanges>.identity()..addAll(before);
+    final added = [
+      for (final c in changes)
+        if (!known.contains(c)) c,
+    ];
+    if (gone.isEmpty && added.isEmpty) return;
     if (changes.isEmpty) {
       _standing.remove(owner);
     } else {
@@ -1054,8 +1048,8 @@ final class OrvoContainer implements Ref {
       for (final entry in List.of(_asyncRunners.entries)) {
         final runner = entry.value;
         gone.forEach(runner.removeStanding);
-        for (final added in changes.skip(same)) {
-          runner.addStanding(added, entry.key as AsyncDerivedDef<Object?>);
+        for (final c in added) {
+          runner.addStanding(c, entry.key as AsyncDerivedDef<Object?>);
         }
       }
     });
@@ -2975,13 +2969,21 @@ final class _AsyncRunner<T> {
   }
 
   /// Adds the changes of [standing] that are for this node's [def]
-  /// (ADR-0054).
+  /// (ADR-0054): on top, or for a call of an earlier session under all that
+  /// was changed in this one.
   void addStanding(StandingChanges standing, AsyncDerivedDef<Object?> def) {
-    final before = _layers.length;
-    for (final change in standing.changes) {
-      if (change._isFor(def)) _layers.add(_Layer(change.update, standing));
-    }
-    if (_layers.length == before) return;
+    final added = [
+      for (final change in standing.changes)
+        if (change._isFor(def)) _Layer(change.update, standing),
+    ];
+    if (added.isEmpty) return;
+    final at = standing.restored == null
+        ? _layers.length
+        : _layers.lastIndexWhere(
+                (layer) => layer.standing?.isRestoredBefore(standing) ?? false,
+              ) +
+              1;
+    _layers.insertAll(at, added);
     // A node being created has no data to change yet, and may not be
     // written while something computes.
     if (_serverData != null) state.value = _layered(_server);
@@ -4126,11 +4128,25 @@ final class OptimisticChange<T> {
 /// or withdrawn (ADR-0054).
 @internal
 final class StandingChanges {
-  /// Changes to show together.
-  StandingChanges(this.changes);
+  /// Changes to show together, of a call in the queue of [owner].
+  StandingChanges(this.owner, this.changes, {this.restored});
+
+  /// Who shows them.
+  final Object owner;
 
   /// The changes.
   final List<OptimisticChange<Object?>> changes;
+
+  /// The place of the call among those an earlier session left; null for a
+  /// call of this session.
+  final int? restored;
+
+  /// Whether both were left by an earlier session, this one first.
+  bool isRestoredBefore(StandingChanges other) =>
+      identical(owner, other.owner) &&
+      restored != null &&
+      other.restored != null &&
+      restored! < other.restored!;
 }
 
 /// Nothing was stored under the key.

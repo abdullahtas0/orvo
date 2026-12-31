@@ -2519,6 +2519,10 @@ class PendingBadge extends OrvoWidget {
 A call can wait for hours, and the user should see its effect meanwhile. Declare it with `changes`, and every screen that shows the target has it ([ADR-0054](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0054-kuyruktaki-cagrinin-degisikligi.md)):
 
 ```dart
+import 'package:orvo/query.dart';
+```
+
+```dart
 final todos = query((ref) => ref.watch(todoListApi).list(), name: 'todos');
 
 final removeTodo = action(
@@ -2549,6 +2553,7 @@ Future<void> remove(Ref ref, String id) =>
 - **While the queue is stopped** on a failed call, its change stays, because the call is still waiting. Show `status.isBlocked`; `ref.discardHead` undoes that call's change only.
 - **Make a change safe to repeat**, as with `ref.optimistic`: data may arrive that has it already. Removing twice is fine; a counter needs a check, such as `s.liked ? s : s.like()`.
 - **After a restart** the changes show once the queue has started, so read its `status` at startup.
+- **In a scope**, the change shows on targets the scope shares with the queue's container. A target the scope computes itself, because of an override, does not get it: its data may come from another server.
 
 
 ---

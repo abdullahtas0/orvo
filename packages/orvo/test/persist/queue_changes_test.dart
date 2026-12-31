@@ -356,6 +356,97 @@ void main() {
     });
   });
 
+  test('a stored call goes under what was written before it was known', () {
+    fakeAsync((async) {
+      final a = open()..enqueue(queue, append, 'b:1');
+      settle(async);
+      a.dispose();
+      final slow = newQueue(
+        codec: PersistCodec(
+          encode: (v) => v,
+          decode: (v) =>
+              Future.delayed(const Duration(milliseconds: 10), () => v),
+        ),
+      );
+      final b = open()
+        ..listen(notes('a'), (_, _) {})
+        ..listen(notes('b'), (_, _) {});
+      settle(async);
+      b.enqueue(slow, append, 'a:queued');
+      settle(async);
+      b
+        ..setData(notes('a'), (_) => ['confirmed'])
+        ..setData(notes('b'), (_) => ['confirmed']);
+      async.elapse(const Duration(milliseconds: 10));
+      expect(shown(b, 'a'), ['confirmed'], reason: 'written after the call');
+      expect(shown(b, 'b'), ['confirmed', '1'], reason: 'on top of the data');
+      b.dispose();
+    });
+  });
+
+  test('the change is of the argument as it was given', () {
+    fakeAsync((async) {
+      final sent = <String>[];
+      final send = action((ref, List<String> keys) async => sent.addAll(keys));
+      final q = offlineQueue(
+        key: 'q',
+        actions: [
+          send.queued(
+            id: 'send',
+            codec: PersistCodec.json(
+              (keys) => keys,
+              (json) => (json! as List<Object?>).cast<String>(),
+            ),
+            changes: (keys) => [
+              for (final key in keys) notes(key).change((l) => add(l, 'x')),
+            ],
+          ),
+        ],
+      );
+      final c = open()
+        ..listen(notes('a'), (_, _) {})
+        ..listen(notes('b'), (_, _) {});
+      settle(async);
+      final keys = ['a'];
+      c.enqueue(q, send, keys);
+      keys[0] = 'b';
+      settle(async);
+      expect(shown(c, 'a'), ['x']);
+      expect(shown(c, 'b'), isEmpty);
+      goOnline(c);
+      settle(async);
+      expect(sent, ['a']);
+      c.dispose();
+    });
+  });
+
+  test('a stored call that succeeds before its changes are known reloads '
+      'its target', () {
+    fakeAsync((async) {
+      final a = open()..enqueue(queue, append, 'a:1');
+      settle(async);
+      a.dispose();
+      var decodes = 0;
+      final cached = newQueue(
+        codec: PersistCodec(
+          encode: (v) => v,
+          // The first is slow, the next finds the value in a cache.
+          decode: (v) => decodes++ == 0
+              ? Future.delayed(const Duration(milliseconds: 50), () => v)
+              : v,
+        ),
+      );
+      final b = open(isOnline: true)..listen(notes('a'), (_, _) {});
+      settle(async);
+      expect(shown(b, 'a'), isEmpty);
+      b.read(cached.status);
+      async.elapse(const Duration(milliseconds: 60));
+      expect(b.read(cached.status).pending, isEmpty);
+      expect(shown(b, 'a'), ['1']);
+      b.dispose();
+    });
+  });
+
   test('a scope that computes the target itself is not changed', () {
     fakeAsync((async) {
       final source = state((ref) => 'root');
@@ -452,10 +543,13 @@ void main() {
               '$key shows $list, server $onServer, waiting $waiting; $steps',
             );
           }
+          // Nothing the server has is missing, and it comes first.
+          if (list.take(onServer.length).join(',') != onServer.join(',')) {
+            throw StateError('$key shows $list, server $onServer; $steps');
+          }
           if (list.toSet().length != list.length) {
             throw StateError('$key shows twice: $list; $steps');
           }
-          // What the server accepted stays (INV-44).
           for (final v in discarded) {
             if (v.startsWith('$key:') &&
                 !onServer.contains(v.substring(2)) &&

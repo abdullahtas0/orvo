@@ -22,7 +22,7 @@ sendLike.queued(
 )
 ```
 
-- `changes`, ADR-0034'ün değişiklik listesini argümandan üretir. `ref` almaz: yeniden başlatmadan sonra da yalnızca saklanan argümanla aynı listeyi vermeli.
+- `changes`, ADR-0034'ün değişiklik listesini argümandan üretir. `ref` almaz: yeniden başlatmadan sonra da yalnızca saklanan argümanla aynı listeyi vermeli. `enqueue` anında, argüman kodlanırken bir kez çağrılır; argümanı sonradan değiştirmek onu etkilemez.
 - Verilmezse kuyruk bugünkü gibi çalışır.
 
 **2. Ne zaman görünür.** Çağrı kuyruktayken: beklerken, çalışırken, yeniden denenirken ve kuyruk durmuşken.
@@ -36,6 +36,8 @@ sendLike.queued(
 - **Kuyruk durursa:** değişiklik kalır. Çağrı hâlâ kuyrukta ve `retryQueue` ile gidebilir; onu geri almak, kullanıcının işini söylemeden silmek gibi görünür. Ekran `status.isBlocked` ile durumu gösterir.
 
 **4. Yeniden başlatma.** Değişiklikler, kuyruk ilk okunduğunda (ADR-0030, madde 4) ve saklanan argümanlar çözülünce görünür. Çözülemeyen ya da action'ı artık olmayan bir çağrının değişikliği yoktur; kuyruk onda zaten durur.
+- Argüman geç çözülürse değişiklik, bu oturumda yapılan değişikliklerin altına girer; önce kuyruğa alınmıştır. Ekrandaki diğer değişikliklerin yeri değişmez.
+- Çağrı, değişikliği çözülmeden başarıyla biterse kuyruktan ancak çözülünce çıkar. Yoksa hedef yeniden yüklenmezdi.
 
 **5. Tekrar uygulanabilir olmalı.** Sunucu çağrıyı uyguladıktan sonra, yanıt istemciye ulaşmadan gelen veri değişikliği zaten içerir ve üstüne bir kez daha uygulanır. Kural ADR-0027'dekiyle aynı: `s.liked ? s : ...`.
 
