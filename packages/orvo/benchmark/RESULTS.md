@@ -745,3 +745,28 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 - riverpod and bloc have no offline queue and no state restoration, so those parts are hand-written there: in riverpod as persisted notifiers, in bloc as hydrated cubits.
 - orvo's list holds ids and each row reads the story's `query`, so the detail and the row cannot disagree. The other two keep the rows in the list's state and update them on a like.
 - orvo's `paged` does not reload on reconnect by itself (unlike `query`), so its fetch watches `online`, one line. The other two do the same by hand.
+
+## Round 16 (2026-12-31): orvo, bloc and riverpod on GitHub's machine
+
+The first full run of the public benchmark (`.github/workflows/benchmark.yml`, design: `specs/001-public-benchmark`). The page on the [`benchmark-results`](https://github.com/abdullahtas0/orvo/tree/benchmark-results) branch is replaced every week; this round keeps the first result: [run 52947156957](https://github.com/abdullahtas0/orvo/actions/runs/52947156957).
+
+**What is new against round 8:** a baseline without a package, a `Cubit` per cell next to the `Cubit` with the list, riverpod's `Notifier` instead of `StateProvider`, 10 runs in a balanced order, and every frame's build time from the engine.
+
+**Environment:** AMD EPYC 9V74 (4 cores), Linux desktop, profile mode, Flutter 3.50.4, orvo 1.13.0, flutter_riverpod 3.5.0, flutter_bloc 9.1.4.
+
+**Added to plain Flutter per frame**, mean of the paired differences with the 95% confidence interval, in ms:
+
+| Library | 100 separate writes | One cell | Every cell |
+|---|---|---|---|
+| orvo | +0.17 ±0.13 | +0.01 ±0.10 | +1.08 ±0.47 |
+| bloc, a `Cubit` per cell | +0.10 ±0.14 | -0.08 ±0.11 | +1.18 ±0.45 |
+| riverpod, a `Notifier` per cell | +0.55 ±0.17 | +0.04 ±0.13 | +5.71 ±0.66 |
+| bloc, one `Cubit` with the list | +10.58 ±0.67 | +1.71 ±0.21 | +3.05 ±0.74 |
+
+**Reading:**
+- **orvo and bloc with a `Cubit` per cell are level** in all three workloads. The 2.2× of round 8 is the cost of one list in one `Cubit`, not of bloc: 2.64× here, with about 640 young collections against 26.
+- **riverpod** is 1.23× orvo's time when every cell is written (slower in 10 of 10 runs). orvo batches these 1000 writes; riverpod has no batch. With 100 writes it was slower in 9 of 10 runs, which our rule does not call a clear difference.
+- **One cell:** no difference between orvo, riverpod, bloc with a `Cubit` per cell, and Flutter alone. Two short runs before this one had orvo 0.1 to 0.4 ms behind riverpod; with 10 runs in a balanced order that is gone.
+- **For orvo:** it adds about 1 µs per rebuilt widget. Nothing here calls for a change of the core.
+
+**Limits:** a shared Linux machine, not a phone; many small updates on one screen; written by orvo's author.

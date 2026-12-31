@@ -25,4 +25,4 @@
 - [x] T010 Paketsiz Flutter tabanı (FR-010)
 - [x] T011 Dengeli sıra ve testi, 10 koşu (FR-003)
 - [x] T012 Her karenin süresi, p90, koşu içi karşılaştırma (FR-005, FR-011)
-- [ ] T013 Birleştikten sonra 10 koşuluk ölçüm ve yayınlanan sayfa değerlendirilir (SC-001, SC-003)
+- [x] T013 Birleştikten sonra 10 koşuluk ölçüm ve yayınlanan sayfa değerlendirilir (SC-001, SC-003)
