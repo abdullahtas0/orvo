@@ -33,6 +33,21 @@ class _Finder<T extends AstNode> extends GeneralizingAstVisitor<void> {
 }
 
 void main() {
+  test('addPolicy: drop for a tap, restart for typing, with the prefix', () {
+    String fixed(String source, {required bool typing}) =>
+        apply(source, addPolicy(call(source, 'action'), typing: typing));
+    expect(
+      fixed('final a = action((ref, int x) async {});', typing: false),
+      'final a = action((ref, int x) async {}, '
+      'concurrency: Concurrency.drop);',
+    );
+    expect(
+      fixed("final a = o.action(f, name: 'a');", typing: true),
+      "final a = o.action(f, name: 'a', "
+      'concurrency: o.Concurrency.restart);',
+    );
+  });
+
   group('use read', () {
     test('watch becomes read', () {
       const source = 'f() => button(onPressed: () => ref.watch(count));';

@@ -13,10 +13,10 @@
 - [x] T005 [S2] `benchmark.yml` ve `benchmark_report.py` sayfaya ekler
 
 ## Senaryo 3: Lint (P2), #98
-- [ ] T006 [P] [S3] Deneme: eklenti başka dosyadaki tanımın argümanını okuyabiliyor mu
-- [ ] T007 [S3] ADR: kapsam ve varsayılan (FR-003)
-- [ ] T008 [S3] Kural testleri, sonra kural ve hızlı düzeltme
-- [ ] T009 [S3] orvo news ve örnekte uyarıların değerlendirilmesi (FR-004)
+- [x] T006 [P] [S3] Deneme: eklenti başka dosyadaki tanımın argümanını okuyabiliyor mu
+- [x] T007 [S3] ADR: kapsam ve varsayılan (FR-003)
+- [x] T008 [S3] Kural testleri, sonra kural ve hızlı düzeltme
+- [x] T009 [S3] orvo news ve örnekte uyarıların değerlendirilmesi (FR-004)
 
 ## Senaryo 4: Yapay zekâ ölçümü (P2), #99
 - [ ] T010 [P] [S4] Görevler ve gizli testler; testler doğru ve hatalı örnek kodla denenir
@@ -28,7 +28,7 @@
 - [ ] T014 [S5] Orta seviye bir Android telefonda ölçüm; sonuç RESULTS.md'ye
 
 ## Senaryo 6: Lint yayını (P3), #101
-- [ ] T015 [P] [S6] Yayın iş akışı: testler, etiket ve sürüm denetimi, yayınlanmış sürümü atlama; PR'da deneme yayını
+- [x] T015 [P] [S6] Yayın iş akışı: testler, etiket ve sürüm denetimi, yayınlanmış sürümü atlama; PR'da deneme yayını
 - [ ] T016 [S6] Repo sahibi pub.dev'de otomatik yayını açar; ilk sürüm etiketle çıkar
 
 ## Bağımlılıklar

@@ -629,11 +629,11 @@ Coming from provider, riverpod or bloc? The [migration guide](https://github.com
 
 ## Lints and quick fixes
 
-[`orvo_lint`](https://pub.dev/packages/orvo_lint) warns while you type about the mistakes that compile but do not work: `ref.watch` in an `onPressed` (it only reads there), a definition created in `build` (a new one on every build), a request inside a query or an action that is not given the ref's cancel signal (orvo's `CancelSignal`, Dio's `CancelToken`, http's `abortTrigger`), a `switch` that shows a spinner on every background refetch, a selector written inline where it makes a new selection on every rerun, an `onRefresh` that ends before the reload starts, a write or an action run inside a `derived` (it throws at runtime), and a query that watches a whole value without `==` to read one field (it reloads on every new value). Alt+Enter fixes the first, the cancel signal and the `onRefresh`, and converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`. Add it to `analysis_options.yaml`:
+[`orvo_lint`](https://pub.dev/packages/orvo_lint) warns while you type about the mistakes that compile but do not work: `ref.watch` in an `onPressed` (it only reads there), a definition created in `build` (a new one on every build), a request inside a query or an action that is not given the ref's cancel signal (orvo's `CancelSignal`, Dio's `CancelToken`, http's `abortTrigger`), a `switch` that shows a spinner on every background refetch, a selector written inline where it makes a new selection on every rerun, an `onRefresh` that ends before the reload starts, a write or an action run inside a `derived` (it throws at runtime), a query that watches a whole value without `==` to read one field (it reloads on every new value), and an asynchronous action that a tap starts without a concurrency policy (a double tap runs it twice). Alt+Enter fixes the first, the cancel signal, the `onRefresh` and the policy, and converts a `StatelessWidget` or riverpod `ConsumerWidget` to an `OrvoWidget`. Add it to `analysis_options.yaml`:
 
 ```yaml
 plugins:
-  orvo_lint: ^1.4.0
+  orvo_lint: ^1.5.0
 ```
 
 ## With an AI coding agent
@@ -1175,10 +1175,14 @@ Future<void> checkout(BuildContext context, Ref ref) async {
 Sign out, clear, retry: `task` defines an action whose body takes only `ref`, and `ref.trigger` runs it.
 
 ```dart
-final signOut = task((ref) async {
-  await ref.read(authApi).signOut(cancel: ref.cancelSignal);
-  ref.set(session.to(null));
-}, name: 'signOut');
+final signOut = task(
+  (ref) async {
+    await ref.read(authApi).signOut(cancel: ref.cancelSignal);
+    ref.set(session.to(null));
+  },
+  concurrency: Concurrency.drop, // a second tap is ignored
+  name: 'signOut',
+);
 
 class SignOutButton extends OrvoWidget {
   const SignOutButton({super.key});

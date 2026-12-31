@@ -1,3 +1,8 @@
+## 1.5.0
+
+- `orvo_action_without_policy`: an `action` or `task` with asynchronous work that an event handler (`onPressed`, `onTap`, ...) starts, and whose definition names no `concurrency:` policy. A double tap runs it twice. The quick fix adds `Concurrency.drop` where the action is defined, also in another file, or `Concurrency.restart` for `onChanged`. If running twice is fine, write `Concurrency.concurrent`. It is a hint, on by default (orvo issue #98).
+- README: a rule is turned off on a line with `// ignore: orvo_lint/<rule>`; without `orvo_lint/` the comment has no effect (orvo issue #108).
+
 ## 1.4.2
 
 - **Fix:** `orvo_watch_field_in_load` no longer reports a method call on a field whose own type has no `==`, such as `ref.watch(api).todos.list()` on a generated API client: selecting the field reruns the load just as often (orvo issue #84). Reading data (`ref.watch(me)?.id`) is still reported.

@@ -78,3 +78,4 @@ Her önemli karar burada bir dosya olarak yazılır. Kabul edilmiş bir karar, y
 | [0049](0049-keepprevious.md) | `keepPrevious: false` ve `AsyncError.refetch` | Kabul |
 | [0050](0050-paged-retry-ve-birakma.md) | `paged` için retry, cacheTime ve keepAlive | Kabul |
 | [0051](0051-degere-bagli-polling.md) | Değere bağlı polling: `refetchIntervalFor` | Kabul |
+| [0052](0052-lint-eszamanlilik-politikasi.md) | Lint: dokunuşla başlayan action'ın eşzamanlılık politikası | Kabul |
