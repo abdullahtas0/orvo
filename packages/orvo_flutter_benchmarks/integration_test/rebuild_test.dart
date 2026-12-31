@@ -24,9 +24,10 @@ const String _libNames = String.fromEnvironment(
 /// Changes the order from run to run (see [balancedOrder]).
 const int _round = int.fromEnvironment('BENCH_ROUND');
 
-/// Keeps the UI thread busy between frames, for the whole run: for a phone,
-/// whose clock speed follows the load (see [BusyThread]). With pauses between
-/// the measurements, the first one of a workload got a lower clock.
+/// Keeps the UI thread busy between the frames of a measurement: for a phone,
+/// whose clock speed follows the load (see [BusyThread]). Not between the
+/// measurements: it would slow down reading the timeline, from seconds to
+/// minutes.
 const bool _busy = bool.fromEnvironment('BENCH_BUSY');
 
 final List<Lib> _libs = balancedOrder([
@@ -62,12 +63,6 @@ void main() {
   // pumpBenchmark) and breaks pumpAndSettle (flutter_test binding.dart).
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  if (_busy) {
-    late BusyThread busy;
-    setUpAll(() => busy = BusyThread());
-    tearDownAll(() => busy.stop());
-  }
-
   // Not measured: the first frames of a process also pay for the raster
   // pipeline and shader warm-up, which made whichever library ran first look
   // slower (CI, 2026-12-02: raster 40.6 ms for the first, ~28 ms for the
@@ -88,6 +83,15 @@ void main() {
   });
 
   for (final workload in Workload.values) {
+    // The first measurement of a workload got a lower clock on the phone
+    // (Huawei P40 Pro: 2.5 GHz, all others 2.9). So one is made and not
+    // used; the real one of this library replaces its timeline.
+    if (_busy) {
+      testWidgets('${workload.name}: not used', (tester) async {
+        await _measure(tester, binding, workload, _libs.first, [], []);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
     for (final lib in _libs) {
       testWidgets('${workload.name} of $cellCount cells per frame: '
           '${lib.name}', (tester) async {
@@ -148,6 +152,8 @@ Future<void> _measure(
   late Update update;
   await tester.pumpWidget(buildBenchApp(lib, workload, (u) => update = u));
   await tester.pumpAndSettle();
+  // From the warm-up on: the clock needs a moment to go up.
+  final busy = _busy ? BusyThread() : null;
   // Warm up.
   for (var round = 1; round <= 20; round++) {
     update(round);
@@ -182,6 +188,7 @@ Future<void> _measure(
     streams: const ['Dart', 'Embedder', 'GC'],
     reportKey: 'rebuild_${workload.name}_${lib.name}',
   );
+  busy?.stop();
   await _reportedFrames(builds);
   binding.removeTimingsCallback(onTimings);
 }
