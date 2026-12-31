@@ -1,0 +1,57 @@
+# Publishes packages/orvo_lint to pub.dev when an orvo_lint-vX.Y.Z tag is
+# pushed. Its owner has to enable automated publishing from this repository
+# with the tag pattern orvo_lint-v{{version}}.
+#
+# A pull request that changes this file or the package's pubspec runs the same
+# steps up to the dry run and publishes nothing. orvo itself: publish.yml.
+name: publish orvo_lint
+
+on:
+  push:
+    tags: ['orvo_lint-v[0-9]+.[0-9]+.[0-9]+*']
+  pull_request:
+    paths:
+      - .github/workflows/publish-lint.yml
+      - packages/orvo_lint/pubspec.yaml
+      - packages/orvo_lint/.pubignore
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ github.ref_type == 'tag' && 'pub.dev' || '' }}
+    permissions:
+      contents: read
+      id-token: write # OIDC token for pub.dev
+    defaults:
+      run:
+        working-directory: packages/orvo_lint
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+      - name: Check the tag matches the package version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version: //p' pubspec.yaml)
+          test "orvo_lint-v$version" = "$GITHUB_REF_NAME" || {
+            echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+      - name: Check whether this version is already on pub.dev
+        id: pubdev
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version: //p' pubspec.yaml)
+          if curl -sf "https://pub.dev/api/packages/orvo_lint/versions/$version" > /dev/null; then
+            echo "orvo_lint $version is already on pub.dev; nothing to do."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - run: dart pub get
+      - run: dart test
+      - name: Dry run
+        if: steps.pubdev.outputs.published != 'true'
+        run: dart pub publish --dry-run
+      - name: Publish
+        if: github.ref_type == 'tag' && steps.pubdev.outputs.published != 'true'
+        run: dart pub publish --force

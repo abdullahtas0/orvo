@@ -28,7 +28,7 @@
 - [ ] T014 [S5] Orta seviye bir Android telefonda ölçüm; sonuç RESULTS.md'ye
 
 ## Senaryo 6: Lint yayını (P3), #101
-- [ ] T015 [P] [S6] Yayın iş akışı: testler, etiket ve sürüm denetimi, yayınlanmış sürümü atlama; PR'da deneme yayını
+- [x] T015 [P] [S6] Yayın iş akışı: testler, etiket ve sürüm denetimi, yayınlanmış sürümü atlama; PR'da deneme yayını
 - [ ] T016 [S6] Repo sahibi pub.dev'de otomatik yayını açar; ilk sürüm etiketle çıkar
 
 ## Bağımlılıklar
