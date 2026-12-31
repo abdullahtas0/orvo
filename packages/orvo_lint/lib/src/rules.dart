@@ -740,9 +740,9 @@ class ActionWithoutPolicy extends AnalysisRule {
   /// The `on...` arguments that run [start], a call that starts an action:
   /// the one whose closure contains it, or those that are given the function
   /// it is in (`onPressed: _pay`), or call it, in the same file.
-  static List<NamedArgument> eventHandlers(AstNode start) {
+  static List<HandlerUse> eventHandlers(AstNode start) {
     final direct = eventHandler(start);
-    if (direct != null) return [direct];
+    if (direct != null) return [(handler: direct, call: null)];
     final function = start.thisOrAncestorMatching(
       (n) => n is MethodDeclaration || n is FunctionDeclaration,
     );
@@ -859,11 +859,15 @@ class ActionWithoutPolicy extends AnalysisRule {
   }
 }
 
+/// An `on...` argument that starts an action, and the call in it if it goes
+/// through a function of the file.
+typedef HandlerUse = ({NamedArgument handler, AstNode? call});
+
 /// Where [function] is given to an `on...` argument, or called by one.
 class _HandlerUses extends RecursiveAstVisitor<void> {
   _HandlerUses(this.function);
   final Element function;
-  final List<NamedArgument> handlers = [];
+  final List<HandlerUse> handlers = [];
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
@@ -877,7 +881,9 @@ class _HandlerUses extends RecursiveAstVisitor<void> {
       PrefixedIdentifier() => ActionWithoutPolicy.argumentOf(parent),
       _ => ActionWithoutPolicy.argumentOf(node),
     };
-    if (handler != null) handlers.add(handler);
+    if (handler == null) return;
+    final isCall = parent is MethodInvocation && parent.methodName == node;
+    handlers.add((handler: handler, call: isCall ? parent : null));
   }
 }
 
@@ -912,68 +918,19 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
     final variable = ActionWithoutPolicy.variable(action);
     if (variable == null || !isActionDef(variable.type)) return;
     final handlers = ActionWithoutPolicy.eventHandlers(node);
-    if (handlers.every((h) => _disabledWhileRunning(h, variable))) return;
-    if (_checkedBefore(node, variable)) return;
+    if (_Guards(variable, node).isChecked) return;
+    bool isSafe(HandlerUse use) =>
+        _disabledWhileRunning(use.handler, variable) ||
+        // The caller's check is old if the function waits before the start.
+        use.call != null &&
+            !_Guards.waitsBefore(node) &&
+            _Guards(variable, use.call!).isChecked;
+    if (handlers.every(isSafe)) return;
     final definition = ActionWithoutPolicy.definition(variable);
     if (definition == null || ActionWithoutPolicy.hasPolicy(definition)) return;
     if (!ActionWithoutPolicy.canOverlap(definition)) return;
     rule.reportAtNode(action, arguments: [variable.name ?? action.toSource()]);
   }
-
-  /// Whether the function that contains [start] looks at the state of
-  /// [variable] before: `if (ref.read(pay).isLoading) return;`.
-  bool _checkedBefore(
-    MethodInvocation start,
-    PropertyInducingElement variable,
-  ) {
-    for (AstNode? n = start; n != null; n = n.parent) {
-      // A closure around the call belongs to the handler; the build method
-      // around the handler does not.
-      if (n is FunctionExpression &&
-          ActionWithoutPolicy.argumentOf(n) != null) {
-        return false;
-      }
-      final parent = n.parent;
-      if (parent is IfStatement && parent.expression != n ||
-          parent is ConditionalExpression && parent.condition != n) {
-        final condition = parent is IfStatement
-            ? parent.expression
-            : (parent as ConditionalExpression).condition;
-        if (_reads(condition, variable, start)) return true;
-      }
-      if (parent is Block) {
-        for (final statement in parent.statements) {
-          if (statement == n) break;
-          if (statement is IfStatement &&
-              _leaves(statement.thenStatement) &&
-              _reads(statement.expression, variable, start)) {
-            return true;
-          }
-        }
-      }
-      if (n is MethodDeclaration || n is FunctionDeclaration) return false;
-    }
-    return false;
-  }
-
-  bool _reads(
-    Expression condition,
-    PropertyInducingElement variable,
-    AstNode start,
-  ) {
-    final function = start.thisOrAncestorMatching(
-      (n) => n is MethodDeclaration || n is FunctionDeclaration,
-    );
-    final state = _StateOf(variable, before: condition.end, orRead: true);
-    function?.accept(state);
-    return state.isIn(condition);
-  }
-
-  static bool _leaves(Statement statement) => switch (statement) {
-    ReturnStatement() => true,
-    Block(:final statements) => statements.any(_leaves),
-    _ => false,
-  };
 
   /// Whether [handler] is given under a condition that depends on the
   /// watched state of [variable], as in `busy ? null : () => ...`: the button
@@ -993,15 +950,225 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
   }
 }
 
+/// Whether a handler starts an action only when it is not running, because it
+/// looked at the action's state just before: `if (ref.read(pay).isLoading)
+/// return;`.
+class _Guards {
+  _Guards(this.action, this.start);
+  final PropertyInducingElement action;
+
+  /// The call that starts the action, or that calls the function that does.
+  final AstNode start;
+
+  /// What runs when the event comes: the closure given to `on...`, or the
+  /// function around [start].
+  late final AstNode? _handler = _handlerOf(start);
+
+  static AstNode? _handlerOf(AstNode start) => start.thisOrAncestorMatching(
+    (n) =>
+        n is MethodDeclaration ||
+        // A local function is a FunctionDeclaration too.
+        n is FunctionDeclaration ||
+        n is FunctionExpression && ActionWithoutPolicy.argumentOf(n) != null,
+  );
+
+  /// Whether [start] waits for something else first.
+  static bool waitsBefore(AstNode start) {
+    final handler = _handlerOf(start);
+    return handler != null && _Awaits.between(handler, handler.offset, start);
+  }
+
+  bool get isChecked {
+    for (AstNode n = start; n != _handler; n = n.parent!) {
+      final parent = n.parent;
+      switch (parent) {
+        case null:
+          return false;
+        case IfStatement(:final expression) when expression != n:
+          if (_excludes(expression, value: n == parent.thenStatement)) {
+            return true;
+          }
+        case ConditionalExpression(:final condition) when condition != n:
+          if (_excludes(condition, value: n == parent.thenExpression)) {
+            return true;
+          }
+        case Block(:final statements):
+          for (final statement in statements.takeWhile((s) => s != n)) {
+            if (statement is IfStatement &&
+                _leaves(statement.thenStatement) &&
+                _excludes(statement.expression, value: false)) {
+              return true;
+            }
+          }
+        default:
+      }
+    }
+    return false;
+  }
+
+  /// Whether [condition] can only be [value] while the action does not run,
+  /// and that still holds at [start].
+  bool _excludes(Expression condition, {required bool value}) =>
+      !_Awaits.between(_handler!, condition.offset, start) &&
+      _idleWhen(condition, value: value);
+
+  bool _idleWhen(Expression expression, {required bool value}) {
+    final e = expression.unParenthesized;
+    switch (e) {
+      case PrefixExpression(:final operand)
+          when e.operator.type == TokenType.BANG:
+        return _idleWhen(operand, value: !value);
+      case BinaryExpression(:final leftOperand, :final rightOperand)
+          when e.operator.type == TokenType.AMPERSAND_AMPERSAND ||
+              e.operator.type == TokenType.BAR_BAR:
+        final left = _idleWhen(leftOperand, value: value);
+        final right = _idleWhen(rightOperand, value: value);
+        // Both sides have the value of a true `&&` and of a false `||`.
+        return (e.operator.type == TokenType.AMPERSAND_AMPERSAND) == value
+            ? left || right
+            : left && right;
+      case PrefixedIdentifier(:final prefix, :final identifier):
+        return !value && identifier.name == 'isLoading' && _isState(prefix);
+      case PropertyAccess(:final target?, :final propertyName):
+        return !value && propertyName.name == 'isLoading' && _isState(target);
+      case IsExpression(:final expression, :final type, :final notOperator):
+        final name = type is NamedType ? type.name.lexeme : null;
+        final isType = value == (notOperator == null);
+        return _isState(expression) &&
+            (name == 'AsyncLoading' ? !isType : isType) &&
+            const {
+              'AsyncLoading',
+              'AsyncIdle',
+              'AsyncData',
+              'AsyncError',
+            }.contains(name);
+      // A function given the state: taken as "is it busy?".
+      case InvocationExpression(:final argumentList):
+        return !value &&
+            argumentList.arguments.any((a) => a is Expression && _isState(a));
+      case SimpleIdentifier():
+        final assigned = _valueOf(e);
+        return assigned != null && _idleWhen(assigned, value: value);
+      default:
+        return false;
+    }
+  }
+
+  /// Whether [expression] is the state of [action], and not an old one.
+  bool _isState(Expression expression) {
+    final e = expression.unParenthesized;
+    if (e is SimpleIdentifier) {
+      final assigned = _valueOf(e);
+      return assigned != null && _isState(assigned);
+    }
+    if (e is! MethodInvocation || !isOrvoRef(e.realTarget?.staticType)) {
+      return false;
+    }
+    final read = e.argumentList.arguments.firstOrNull;
+    if (read is! Expression || ActionWithoutPolicy.variable(read) != action) {
+      return false;
+    }
+    return switch (e.methodName.name) {
+      // Outside the handler the watch builds it again when the state changes.
+      'watch' => true,
+      // There a read has the state of the last build.
+      'read' =>
+        _contains(_handler!, e) && !_Awaits.between(_handler, e.offset, start),
+      _ => false,
+    };
+  }
+
+  /// The value a local variable has where [use] reads it, or null if that is
+  /// not one plain assignment.
+  Expression? _valueOf(SimpleIdentifier use) {
+    final variable = use.element;
+    if (variable is! LocalVariableElement) return null;
+    final values = _Values(variable, before: use.offset);
+    use.thisOrAncestorOfType<CompilationUnit>()?.accept(values);
+    return values.last;
+  }
+
+  static bool _contains(AstNode outer, AstNode inner) =>
+      outer.offset <= inner.offset && inner.end <= outer.end;
+
+  static bool _leaves(Statement statement) => switch (statement) {
+    ReturnStatement() => true,
+    Block(:final statements) => statements.any(_leaves),
+    _ => false,
+  };
+}
+
+/// Finds an `await` that runs between an offset and a call.
+class _Awaits extends RecursiveAstVisitor<void> {
+  _Awaits._(this.function, this.from, this.call);
+  final AstNode function;
+  final int from;
+  final AstNode call;
+  bool _found = false;
+
+  static bool between(AstNode function, int from, AstNode call) {
+    final awaits = _Awaits._(function, from, call);
+    function.accept(awaits);
+    return awaits._found;
+  }
+
+  void _check(AstNode node) {
+    // One around the call waits for the call.
+    final around = node.offset <= call.offset && call.end <= node.end;
+    if (!around && node.offset >= from && node.end <= call.end) _found = true;
+  }
+
+  @override
+  void visitAwaitExpression(AwaitExpression node) {
+    _check(node);
+    super.visitAwaitExpression(node);
+  }
+
+  @override
+  void visitForStatement(ForStatement node) {
+    if (node.awaitKeyword != null && node.offset >= from) {
+      if (node.offset <= call.offset) _found = true;
+    }
+    super.visitForStatement(node);
+  }
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    // A closure that does not lead to the call waits on its own.
+    final around = node.offset <= call.offset && call.end <= node.end;
+    if (around || node.parent == function || node == function) {
+      super.visitFunctionExpression(node);
+    }
+  }
+}
+
+/// Finds the last value given to [variable] before an offset.
+class _Values extends RecursiveAstVisitor<void> {
+  _Values(this.variable, {required this.before});
+  final Element variable;
+  final int before;
+  Expression? last;
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    if (node.declaredFragment?.element == variable) last = node.initializer;
+    super.visitVariableDeclaration(node);
+  }
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    if (node.writeElement == variable && node.offset < before) {
+      last = node.operator.type == TokenType.EQ ? node.rightHandSide : null;
+    }
+    super.visitAssignmentExpression(node);
+  }
+}
+
 /// Finds the watched state of [action] in an expression: the `ref.watch`
 /// itself, or a local variable computed from it.
 class _StateOf extends RecursiveAstVisitor<void> {
-  _StateOf(this.action, {required this.before, this.orRead = false});
+  _StateOf(this.action, {required this.before});
   final PropertyInducingElement action;
-
-  /// Whether `ref.read` counts too: in a handler it has the state of now, in
-  /// `build` it does not follow it.
-  final bool orRead;
 
   /// Assignments from this offset on do not change the condition any more.
   final int before;
@@ -1040,8 +1207,7 @@ class _StateOf extends RecursiveAstVisitor<void> {
   @override
   void visitMethodInvocation(MethodInvocation node) {
     final watched = node.argumentList.arguments.firstOrNull;
-    final name = node.methodName.name;
-    if ((name == 'watch' || orRead && name == 'read') &&
+    if (node.methodName.name == 'watch' &&
         isOrvoRef(node.realTarget?.staticType) &&
         watched is Expression &&
         ActionWithoutPolicy.variable(watched) == action) {

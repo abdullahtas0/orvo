@@ -178,7 +178,7 @@ class AddPolicy extends ResolvedCorrectionProducer {
     if (definition == null || ActionWithoutPolicy.hasPolicy(definition)) return;
     if (!ActionWithoutPolicy.policyVisible(variable, definition)) return;
     _typing = ActionWithoutPolicy.eventHandlers(start!)
-        .every((handler) => handler.name.lexeme == 'onChanged');
+        .every((use) => use.handler.name.lexeme == 'onChanged');
     await _applyEdits(builder, target, addPolicy(definition, typing: _typing));
   }
 }
