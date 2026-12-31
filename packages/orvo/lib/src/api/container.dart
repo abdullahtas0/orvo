@@ -1018,6 +1018,77 @@ final class OrvoContainer implements Ref {
   Future<void>? savingOf(StateDef<Object?> def) =>
       (_node(def).owner as _NodeInfo?)?.persister?.saving;
 
+  /// Changes that stay on their targets, on nodes made later too, by who
+  /// shows them (ADR-0054).
+  final Map<Object, List<StandingChanges>> _standing = Map.identity();
+
+  /// Makes [changes], in this order, the ones [owner] shows. Those it
+  /// showed before and no longer lists are undone.
+  @internal
+  void showStanding(Object owner, List<StandingChanges> changes) {
+    final before = _standing[owner] ?? const <StandingChanges>[];
+    final listed = Set<StandingChanges>.identity()..addAll(changes);
+    final shown = [
+      for (final c in before)
+        if (listed.contains(c)) c,
+    ];
+    // What was added before others it belongs under: those go on again.
+    var same = 0;
+    while (same < shown.length &&
+        same < changes.length &&
+        identical(shown[same], changes[same])) {
+      same++;
+    }
+    final gone = [
+      for (final c in before)
+        if (!listed.contains(c)) c,
+      ...shown.skip(same),
+    ];
+    if (gone.isEmpty && same == changes.length) return;
+    if (changes.isEmpty) {
+      _standing.remove(owner);
+    } else {
+      _standing[owner] = changes;
+    }
+    batch(() {
+      for (final entry in List.of(_asyncRunners.entries)) {
+        final runner = entry.value;
+        gone.forEach(runner.removeStanding);
+        for (final added in changes.skip(same)) {
+          runner.addStanding(added, entry.key as AsyncDerivedDef<Object?>);
+        }
+      }
+    });
+  }
+
+  /// The request of [changes], shown by [owner], succeeded: they settle like
+  /// the changes of `ref.optimistic`.
+  @internal
+  void settleStanding(
+    Object owner,
+    StandingChanges changes, {
+    required bool reload,
+  }) {
+    final left = [
+      for (final c in _standing[owner] ?? const <StandingChanges>[])
+        if (!identical(c, changes)) c,
+    ];
+    if (left.isEmpty) {
+      _standing.remove(owner);
+    } else {
+      _standing[owner] = left;
+    }
+    batch(() {
+      for (final runner in List.of(_asyncRunners.values)) {
+        for (final layer in List.of(runner._layers)) {
+          if (identical(layer.standing, changes)) {
+            runner.settleLayer(layer, reload: reload);
+          }
+        }
+      }
+    });
+  }
+
   /// Completes when the stored value of the persisted [def] has been read;
   /// null if it has been, or if nothing is being read.
   @internal
@@ -2903,6 +2974,27 @@ final class _AsyncRunner<T> {
     return layer;
   }
 
+  /// Adds the changes of [standing] that are for this node's [def]
+  /// (ADR-0054).
+  void addStanding(StandingChanges standing, AsyncDerivedDef<Object?> def) {
+    final before = _layers.length;
+    for (final change in standing.changes) {
+      if (change._isFor(def)) _layers.add(_Layer(change.update, standing));
+    }
+    if (_layers.length == before) return;
+    // A node being created has no data to change yet, and may not be
+    // written while something computes.
+    if (_serverData != null) state.value = _layered(_server);
+  }
+
+  /// Takes the changes of [standing] off, as if they never were.
+  void removeStanding(StandingChanges standing) {
+    if (_layers.isEmpty) return;
+    final before = _layers.length;
+    _layers.removeWhere((layer) => identical(layer.standing, standing));
+    if (_layers.length != before) state.value = _layered(_server);
+  }
+
   /// The request of [layer] failed: only its change is undone.
   void removeLayer(_Layer layer) {
     if (!_layers.remove(layer) || _disposed) return;
@@ -3192,9 +3284,12 @@ final class _AsyncRefImpl implements AsyncRef, DisposeHost {
 /// An optimistic change (ADR-0027). [settledAt] is the run generation when
 /// its request succeeded.
 final class _Layer {
-  _Layer(this.update);
+  _Layer(this.update, [this.standing]);
 
   final Object? Function(Object? current) update;
+
+  /// The changes this layer belongs to, if they are standing (ADR-0054).
+  final StandingChanges? standing;
   int? settledAt;
 }
 
@@ -3323,6 +3418,13 @@ final class _NodeFactory implements DefVisitor<Node<Object?>> {
   Node<Object?> visitAsync<X>(AsyncDerivedDef<X> def) {
     final runner = _AsyncRunner<X>(container, def, replacement);
     container._asyncRunners[def] = runner;
+    if (container._standing.isNotEmpty) {
+      for (final standing in container._standing.values) {
+        for (final changes in standing) {
+          runner.addStanding(changes, def);
+        }
+      }
+    }
     container._root._registry?.addRunner(runner);
     return runner.state;
   }
@@ -3989,6 +4091,15 @@ final class OptimisticChange<T> {
   @internal
   final Object? Function(Object? current) update;
 
+  /// Whether this changes [target], a definition as a container resolved it.
+  bool _isFor(AsyncDerivedDef<Object?> target) {
+    final def = this.def;
+    final member = memberOf(target);
+    if (def == null) return identical(member?.family, family);
+    final key = memberOf(def);
+    return key == null ? identical(def, target) : key == member;
+  }
+
   Iterable<_AsyncRunner<Object?>> _runners(OrvoContainer container) {
     final def = this.def;
     if (def != null) return [container._runnerFor(def)!];
@@ -4009,6 +4120,17 @@ final class OptimisticChange<T> {
     }
     return runners;
   }
+}
+
+/// The changes of one queued call, on their targets until they are settled
+/// or withdrawn (ADR-0054).
+@internal
+final class StandingChanges {
+  /// Changes to show together.
+  StandingChanges(this.changes);
+
+  /// The changes.
+  final List<OptimisticChange<Object?>> changes;
 }
 
 /// Nothing was stored under the key.

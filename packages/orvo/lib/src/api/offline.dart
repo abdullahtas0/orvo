@@ -14,7 +14,13 @@ import 'persist.dart';
 /// An action the queue can replay, with a stable [id] and a [codec] for its
 /// argument, so a call stored before a restart finds its action again.
 final class QueuedAction<A> {
-  const QueuedAction._(this.action, this.id, this.codec);
+  const QueuedAction._(
+    this.action,
+    this.id,
+    this.codec,
+    this._changes,
+    this._reload,
+  );
 
   /// The action.
   final ActionDef<A, Object?> action;
@@ -24,6 +30,18 @@ final class QueuedAction<A> {
 
   /// Turns its argument into text and back.
   final PersistCodec<A> codec;
+
+  final List<OptimisticChange<Object?>> Function(A argument)? _changes;
+  final bool _reload;
+
+  /// What a call with [argument] changes, or null if the action declares
+  /// nothing.
+  StandingChanges? _changesOf(Object? argument) {
+    final changes = _changes;
+    return changes == null ? null : StandingChanges(changes(argument as A));
+  }
+
+  bool get _declaresChanges => _changes != null;
 
   Future<PendingCall> _encode(Object? argument) async =>
       PendingCall(id, await codec.encode(argument as A));
@@ -41,10 +59,40 @@ extension QueueableAction<A> on ActionDef<A, Object?> {
   ///
   /// An extension, not a function taking the action: the argument type
   /// comes from the action, so [codec]'s functions are typed by it.
+  ///
+  /// [changes] says what a call changes on screen, so its effect shows while
+  /// it is queued, after a restart too (ADR-0054):
+  ///
+  /// ```dart
+  /// sendLike.queued(
+  ///   id: 'like',
+  ///   codec: PersistCodec.string,
+  ///   changes: (id) => [story(id).change((s) => s.liked ? s : s.like())],
+  /// )
+  /// ```
+  ///
+  /// - The changes (`def.change`, `family.changeEach`, from
+  ///   `package:orvo/query.dart`) are on top of the server's data from
+  ///   `ref.enqueue` until the call leaves the queue, in the order of the
+  ///   calls. Targets created later show them too. The queue itself never
+  ///   creates or loads a target.
+  /// - When the call succeeds, its targets reload and the changes stay
+  ///   until that data arrives, as with `ref.optimistic`; the action does
+  ///   not need to invalidate them. With [reload] false the changes become
+  ///   part of the data instead.
+  /// - While the queue is blocked they stay. `ref.discardHead` undoes the
+  ///   dropped call's changes only.
+  /// - After a restart they show once the queue has started: read or watch
+  ///   its `status` early.
+  /// - A change may be applied to data that has it already, so make it safe
+  ///   to repeat. It gets only the call's argument: a time or a new id
+  ///   belongs in the argument.
   QueuedAction<A> queued({
     required String id,
     required PersistCodec<A> codec,
-  }) => QueuedAction._(this, id, codec);
+    List<OptimisticChange<Object?>> Function(A argument)? changes,
+    bool reload = true,
+  }) => QueuedAction._(this, id, codec, changes, reload);
 }
 
 /// A call waiting in an [OfflineQueue]: the action's id and its encoded
@@ -109,7 +157,8 @@ final class QueueStatus {
 final class OfflineQueue {
   OfflineQueue._(this.key, List<QueuedAction<Object?>> actions, this.retry)
     : _byId = {for (final a in actions) a.id: a},
-      _byAction = {for (final a in actions) a.action: a} {
+      _byAction = {for (final a in actions) a.action: a},
+      _declaresChanges = actions.any((a) => a._declaresChanges) {
     if (_byId.length != actions.length) {
       throw ArgumentError('Two queued actions share an id');
     }
@@ -120,6 +169,9 @@ final class OfflineQueue {
 
   /// How a failure while online is retried.
   final RetryPolicy retry;
+
+  /// Whether any of its actions declares changes (ADR-0054).
+  final bool _declaresChanges;
 
   final Map<String, QueuedAction<Object?>> _byId;
   final Map<ActionDef<Object?, Object?>, QueuedAction<Object?>> _byAction;
@@ -229,24 +281,72 @@ final class _Engine implements DebugInspectable {
   /// Done when every call given to [enqueue] so far is in the queue.
   Future<void>? _adding;
 
+  /// What each queued call changes on screen; null while its argument is
+  /// being decoded, and for one that changes nothing.
+  final Map<PendingCall, StandingChanges?> _changes = Map.identity();
+
   List<PendingCall> get _calls => container.read(queue._calls);
 
   void _publish() {
     if (_disposed) return;
-    container.set(
-      queue._status.to(
-        QueueStatus._(
-          List.unmodifiable(_calls),
-          isReplaying: _running,
-          isBlocked: _blocked,
-          lastError: _lastError,
+    container.batch(() {
+      _showChanges();
+      container.set(
+        queue._status.to(
+          QueueStatus._(
+            List.unmodifiable(_calls),
+            isReplaying: _running,
+            isBlocked: _blocked,
+            lastError: _lastError,
+          ),
         ),
-      ),
-    );
+      );
+    });
+  }
+
+  /// Shows the changes of the calls in the queue, in order (INV-74).
+  void _showChanges() {
+    if (!queue._declaresChanges) return;
+    final calls = _calls;
+    final queued = Set<PendingCall>.identity()..addAll(calls);
+    _changes.removeWhere((call, _) => !queued.contains(call));
+    for (final call in calls) {
+      if (!_changes.containsKey(call)) _decodeChanges(call);
+    }
+    container.showStanding(this, [for (final call in calls) ?_changes[call]]);
+  }
+
+  /// Finds what [call], left by an earlier session, changes.
+  void _decodeChanges(PendingCall call) {
+    _changes[call] = null;
+    final action = queue._byId[call.action];
+    if (action == null || !action._declaresChanges) return;
+    void decoded(Object? argument) {
+      try {
+        _changes[call] = action._changesOf(argument);
+      } on Object catch (error, stackTrace) {
+        // The call itself can still run.
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
+    }
+
+    // One that cannot be decoded blocks the queue when its turn comes, and
+    // is reported there.
+    try {
+      final argument = action.codec.decode(call.argument);
+      if (argument is! Future<Object?>) return decoded(argument);
+      argument.then((value) {
+        if (_disposed || !_changes.containsKey(call)) return;
+        decoded(value);
+        _showChanges();
+      }, onError: (Object _) {});
+    } on Object {
+      return;
+    }
   }
 
   Future<void> enqueue(QueuedAction<Object?> action, Object? argument) {
-    final added = _add(_adding, action._encode(argument));
+    final added = _add(_adding, action, argument);
     // A call that cannot be encoded does not hold up the next.
     final done = added.then<void>((_) {}, onError: (Object _) {});
     _adding = done;
@@ -260,19 +360,26 @@ final class _Engine implements DebugInspectable {
   /// call is in the store.
   Future<({Future<void>? done})> _add(
     Future<void>? before,
-    Future<PendingCall> encoded,
+    QueuedAction<Object?> action,
+    Object? argument,
   ) async {
+    final encoded = action._encode(argument);
     if (before != null) {
       // Its error is for the caller, after the calls before it.
       encoded.ignore();
       await before;
     }
     final call = await encoded;
+    // Before the call is queued: one whose changes cannot be made is not.
+    final changes = action._changesOf(argument);
     // The call is not stored, and its caller must not think it is.
     if (_disposed) throw DisposedNodeError(queue.key);
-    container.update(queue._calls, (calls) => [...calls, call]);
+    container.batch(() {
+      _changes[call] = changes;
+      container.update(queue._calls, (calls) => [...calls, call]);
+      _publish();
+    });
     final saving = container.savingOf(queue._calls);
-    _publish();
     _pump();
     return (done: saving);
   }
@@ -309,7 +416,14 @@ final class _Engine implements DebugInspectable {
         // is still first.
         final now = _calls;
         if (now.isNotEmpty && identical(now.first, head)) {
-          container.set(queue._calls.to(now.sublist(1)));
+          final changes = _changes.remove(head);
+          container.batch(() {
+            container.set(queue._calls.to(now.sublist(1)));
+            if (changes != null) {
+              container.settleStanding(this, changes, reload: action!._reload);
+            }
+            _publish();
+          });
         }
         _pump();
       },
