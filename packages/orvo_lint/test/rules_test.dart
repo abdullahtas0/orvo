@@ -1313,6 +1313,47 @@ void build(Ref ref, bool valid) {
     '  button(onPressed: () { if (busy) return; ref.run(pay, 1); });',
   );
 
+  Future<void> test_handler_starts_later_in_a_callback() => handlerReports(
+    'if (ref.read(pay).isLoading) return; Future.delayed(Duration.zero, () { ref.run(pay, 1); });',
+  );
+
+  Future<void> test_handler_reads_before_a_callback() => handlerReports(
+    'final now = ref.read(pay); Future.delayed(Duration.zero, () { if (now.isLoading) return; ref.run(pay, 1); });',
+  );
+
+  Future<void> test_handler_assigns_the_check_in_a_branch() => handlerReports(
+    'var busy = false; if (valid) busy = ref.read(pay).isLoading; if (busy) return; ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_assigns_from_itself() => handlerReports(
+    'var busy = false; busy = busy || ref.read(pay).isLoading; if (busy) return; ref.run(pay, 1);',
+  );
+
+  Future<void> test_handler_checks_in_the_callback() => handlerSilent(
+    'Future.delayed(Duration.zero, () { '
+    'if (ref.read(pay).isLoading) return; ref.run(pay, 1); });',
+  );
+
+  Future<void> test_caller_checks_and_the_function_starts_later() => reports(
+    _pay,
+    'void start(Ref ref) { Future.delayed(Duration.zero, () { '
+    'ref.run(pay, 1); }); }\n'
+    '  button(onPressed: () {\n'
+    '    if (ref.read(pay).isLoading) return;\n'
+    '    start(ref);\n'
+    '  });',
+  );
+
+  /// Not in a function declaration, and no handler.
+  Future<void> test_guard_in_a_top_level_callback() => silent(
+    '$_pay\n'
+        'final again = action((ref, bool stop) async {\n'
+        '  if (stop) return;\n'
+        '  await ref.run(pay, 1);\n'
+        '});',
+    '',
+  );
+
   Future<void> test_caller_checks_before_it_calls() => silent(
     _pay,
     'void start(Ref ref) => ref.run(pay, 1);\n'

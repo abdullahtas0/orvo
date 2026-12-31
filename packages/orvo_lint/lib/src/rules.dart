@@ -918,12 +918,13 @@ class _PolicyVisitor extends SimpleAstVisitor<void> {
     final variable = ActionWithoutPolicy.variable(action);
     if (variable == null || !isActionDef(variable.type)) return;
     final handlers = ActionWithoutPolicy.eventHandlers(node);
+    if (handlers.isEmpty) return;
     if (_Guards(variable, node).isChecked) return;
     bool isSafe(HandlerUse use) =>
         _disabledWhileRunning(use.handler, variable) ||
         // The caller's check is old if the function waits before the start.
         use.call != null &&
-            !_Guards.waitsBefore(node) &&
+            !_Guards.startsLater(node) &&
             _Guards(variable, use.call!).isChecked;
     if (handlers.every(isSafe)) return;
     final definition = ActionWithoutPolicy.definition(variable);
@@ -960,26 +961,29 @@ class _Guards {
   /// The call that starts the action, or that calls the function that does.
   final AstNode start;
 
-  /// What runs when the event comes: the closure given to `on...`, or the
-  /// function around [start].
-  late final AstNode? _handler = _handlerOf(start);
+  /// The function [start] is in. A check outside it is an old one: a closure
+  /// can run later, when another tap has passed the same check.
+  late final AstNode? _function = _functionOf(start);
 
-  static AstNode? _handlerOf(AstNode start) => start.thisOrAncestorMatching(
-    (n) =>
-        n is MethodDeclaration ||
-        // A local function is a FunctionDeclaration too.
-        n is FunctionDeclaration ||
-        n is FunctionExpression && ActionWithoutPolicy.argumentOf(n) != null,
+  static AstNode? _functionOf(AstNode start) => start.thisOrAncestorMatching(
+    (n) => n is MethodDeclaration || n is FunctionExpression,
   );
 
-  /// Whether [start] waits for something else first.
-  static bool waitsBefore(AstNode start) {
-    final handler = _handlerOf(start);
-    return handler != null && _Awaits.between(handler, handler.offset, start);
+  /// Whether [start] does not run as soon as the method or function
+  /// declaration around it is called: it waits first, or is in a closure.
+  static bool startsLater(AstNode start) {
+    final function = _functionOf(start);
+    if (function == null) return true;
+    if (function is FunctionExpression &&
+        function.parent is! FunctionDeclaration) {
+      return true;
+    }
+    return _Awaits.between(function, function.offset, start);
   }
 
   bool get isChecked {
-    for (AstNode n = start; n != _handler; n = n.parent!) {
+    if (_function == null) return false;
+    for (AstNode n = start; n != _function; n = n.parent!) {
       final parent = n.parent;
       switch (parent) {
         case null:
@@ -1009,7 +1013,7 @@ class _Guards {
   /// Whether [condition] can only be [value] while the action does not run,
   /// and that still holds at [start].
   bool _excludes(Expression condition, {required bool value}) =>
-      !_Awaits.between(_handler!, condition.offset, start) &&
+      !_Awaits.between(_function!, condition.offset, start) &&
       _idleWhen(condition, value: value);
 
   bool _idleWhen(Expression expression, {required bool value}) {
@@ -1069,23 +1073,23 @@ class _Guards {
       return false;
     }
     return switch (e.methodName.name) {
-      // Outside the handler the watch builds it again when the state changes.
+      // Outside the function the watch builds it again when the state changes.
       'watch' => true,
       // There a read has the state of the last build.
       'read' =>
-        _contains(_handler!, e) && !_Awaits.between(_handler, e.offset, start),
+        _contains(_function!, e) &&
+            !_Awaits.between(_function, e.offset, start),
       _ => false,
     };
   }
 
-  /// The value a local variable has where [use] reads it, or null if that is
-  /// not one plain assignment.
+  /// The value of a local variable that is assigned nowhere else, or null.
   Expression? _valueOf(SimpleIdentifier use) {
     final variable = use.element;
     if (variable is! LocalVariableElement) return null;
-    final values = _Values(variable, before: use.offset);
-    use.thisOrAncestorOfType<CompilationUnit>()?.accept(values);
-    return values.last;
+    final value = _OnlyValue(variable);
+    use.thisOrAncestorOfType<CompilationUnit>()?.accept(value);
+    return value.isAssigned ? null : value.initializer;
   }
 
   static bool _contains(AstNode outer, AstNode inner) =>
@@ -1134,32 +1138,29 @@ class _Awaits extends RecursiveAstVisitor<void> {
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
-    // A closure that does not lead to the call waits on its own.
-    final around = node.offset <= call.offset && call.end <= node.end;
-    if (around || node.parent == function || node == function) {
-      super.visitFunctionExpression(node);
-    }
+    // Another function waits on its own.
+    if (node == function) super.visitFunctionExpression(node);
   }
 }
 
-/// Finds the last value given to [variable] before an offset.
-class _Values extends RecursiveAstVisitor<void> {
-  _Values(this.variable, {required this.before});
+/// Finds the initializer of [variable], and whether it gets another value.
+class _OnlyValue extends RecursiveAstVisitor<void> {
+  _OnlyValue(this.variable);
   final Element variable;
-  final int before;
-  Expression? last;
+  Expression? initializer;
+  bool isAssigned = false;
 
   @override
   void visitVariableDeclaration(VariableDeclaration node) {
-    if (node.declaredFragment?.element == variable) last = node.initializer;
+    if (node.declaredFragment?.element == variable) {
+      initializer = node.initializer;
+    }
     super.visitVariableDeclaration(node);
   }
 
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
-    if (node.writeElement == variable && node.offset < before) {
-      last = node.operator.type == TokenType.EQ ? node.rightHandSide : null;
-    }
+    if (node.writeElement == variable) isAssigned = true;
     super.visitAssignmentExpression(node);
   }
 }
