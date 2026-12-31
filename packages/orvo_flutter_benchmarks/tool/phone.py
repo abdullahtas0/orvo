@@ -16,6 +16,7 @@ when the battery is below --max-temperature.
 
 --resume goes on where a measurement stopped, for example because the cable
 came loose: finished runs in OUT_DIR are kept, the one cut off is made again.
+The APKs and --clock must be the same as before.
 
 --clock also records the clock speed of every CPU to OUT_DIR/runs/run-*/clock.txt
 and prints it next to the build times (issue #114). Recording is a load of its
@@ -132,7 +133,8 @@ def clock_blocks(run):
         rows = blocks[name] = []
         for i in range(0, len(starts), BLOCK):
             first = starts[i]
-            last = starts[min(i + BLOCK, len(starts)) - 1]
+            end = min(i + BLOCK, len(starts)) - 1
+            last = starts[end] + builds[end] / 1e3
             speeds = [max(mhz) for at, mhz in samples if first <= at <= last]
             rows.append((statistics.fmean(builds[i:i + BLOCK]),
                          statistics.fmean(speeds) if speeds else None))
@@ -167,18 +169,30 @@ def build(run, apks):
 
 def write_origin(apks):
     """What the APKs were built from."""
-    (apks / 'commit.txt').write_text(output('git', 'rev-parse', 'HEAD'))
     version = json.loads(output('flutter', '--version', '--machine'))
     (apks / 'flutter.txt').write_text(version['frameworkVersion'])
     (apks / 'versions.json').write_text(json.dumps(report.versions()))
+    (apks / 'commit.txt').write_text(output('git', 'rev-parse', 'HEAD'))
 
 
-def restore(phone, stay_on):
+def stay_on_setting(phone, saved):
+    """The setting of the phone before the first attempt. It is kept in the file
+    [saved] until it is restored: after a cable came loose the phone still has
+    ours."""
+    if not saved.exists():
+        saved.write_text(phone.shell('settings', 'get', 'global',
+                                     'stay_on_while_plugged_in'))
+    return saved.read_text()
+
+
+def restore(phone, saved):
     """Leaves the phone as it was. A step that fails is reported and does not
     stop the others, nor the report of what was measured."""
+    stay_on = saved.read_text()
     try:
         phone.shell('settings', 'put', 'global', 'stay_on_while_plugged_in',
                     stay_on if stay_on.isdigit() else '0')
+        saved.unlink()
     except subprocess.CalledProcessError as error:
         print(f'WARNING: stay_on_while_plugged_in is not back to {stay_on}: '
               f'{error.stderr}', file=sys.stderr)
@@ -223,6 +237,19 @@ def finished_runs(folder):
     return done
 
 
+def check_session(out, session):
+    """Stops when [out] has finished runs of other APKs or measured in another
+    way: one report cannot describe both."""
+    file = out / 'session.json'
+    if any((out / 'runs').glob('run-*/temperature.txt')):
+        before = json.loads(file.read_text()) if file.exists() else None
+        if before != session:
+            sys.exit(f'The finished runs in {out} were made with {before}, '
+                     f'these would be with {session}: use another OUT_DIR')
+    out.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(session))
+
+
 def drive(phone, apk):
     subprocess.run(
         ['flutter', 'drive', '--profile', '-d', phone.serial, '--no-pub',
@@ -263,10 +290,11 @@ def main():
         sys.exit('--name is needed: the report names the phone')
     if (out / 'runs').exists() and not args.resume:
         sys.exit(f'{out}/runs exists already: --resume goes on with it')
-    done = finished_runs(out / 'runs')
     phone = Phone(args.device)
     apks = given_apks or out / 'apks'
-    if not args.apks:
+    # Written last: the APKs of the attempt before are complete.
+    built = args.resume and (apks / 'commit.txt').exists()
+    if not args.apks and not built:
         for run in runs:
             build(run, apks)
         write_origin(apks)
@@ -276,7 +304,15 @@ def main():
     if not (apks / 'versions.json').exists():
         sys.exit(f'{apks}/versions.json is missing: build the APKs again')
 
-    stay_on = phone.shell('settings', 'get', 'global', 'stay_on_while_plugged_in')
+    check_session(out, {
+        'commit': (apks / 'commit.txt').read_text().strip(),
+        'flutter': (apks / 'flutter.txt').read_text().strip(),
+        'clock': args.clock,
+    })
+    done = finished_runs(out / 'runs')
+
+    saved = out / 'stay_on.txt'
+    stay_on_setting(phone, saved)
     phone.shell('svc', 'power', 'stayon', 'true')
     try:
         for run in runs:
@@ -289,7 +325,7 @@ def main():
             (out / 'runs' / f'run-{run:02}' / 'temperature.txt').write_text(
                 str(temperature))
     finally:
-        restore(phone, stay_on)
+        restore(phone, saved)
 
     measured = sorted((out / 'runs').glob('run-*'))
     if args.clock:

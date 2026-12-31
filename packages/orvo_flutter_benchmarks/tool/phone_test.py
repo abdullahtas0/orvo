@@ -1,6 +1,9 @@
+import contextlib
+import io
 import json
 import pathlib
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -34,6 +37,15 @@ class ClockTest(unittest.TestCase):
                          {'all_orvo': [(12.0, 1200), (8.0, 2800)]})
         self.assertIn('12.0 @ 1200, 8.0 @ 2800',
                       phone.clock_report([self.run_dir]))
+
+    def test_the_last_build_of_a_block_belongs_to_it(self):
+        self.write('starts_all_orvo.json',
+                   [100_000_000 + i * 10_000 for i in range(20)])
+        self.write('builds_all_orvo.json', [8_000] * 20)
+        # During the last build, and after it.
+        self.write('clock.txt', '100.195 1000000\n100.199 3000000\n101.0 1\n')
+        self.assertEqual(phone.clock_blocks(self.run_dir),
+                         {'all_orvo': [(8.0, 1000)]})
 
     def test_a_block_without_a_sample_says_so(self):
         self.write('starts_all_orvo.json', [1_000_000] * 20)
@@ -84,6 +96,47 @@ class ResumeTest(unittest.TestCase):
             self.assertEqual(sorted(f.name for f in folder.iterdir()),
                              ['run-01', 'run-10'])
             self.assertEqual(phone.finished_runs(folder / 'none'), set())
+
+    def test_finished_runs_of_another_session_are_not_mixed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = pathlib.Path(folder)
+            a = {'commit': 'a', 'flutter': '3', 'clock': False}
+            phone.check_session(out, {**a, 'commit': 'none finished yet'})
+            phone.check_session(out, a)
+            (out / 'runs' / 'run-01').mkdir(parents=True)
+            (out / 'runs' / 'run-01' / 'temperature.txt').write_text('28.0')
+            phone.check_session(out, a)
+            for other in ({**a, 'commit': 'b'}, {**a, 'clock': True}):
+                with self.assertRaises(SystemExit):
+                    phone.check_session(out, other)
+            (out / 'session.json').unlink()
+            with self.assertRaises(SystemExit):
+                phone.check_session(out, a)
+
+    def test_the_setting_of_the_phone_survives_a_lost_connection(self):
+        class Fake:
+            adb, serial, value, connected = 'true', 'x', '0', True
+
+            def shell(self, *command):
+                if not self.connected:
+                    raise subprocess.CalledProcessError(1, command, stderr='gone')
+                if command[:2] == ('settings', 'put'):
+                    self.value = command[-1]
+                return self.value if command[0] == 'settings' else ''
+
+        with tempfile.TemporaryDirectory() as folder, \
+                contextlib.redirect_stderr(io.StringIO()):
+            saved = pathlib.Path(folder) / 'stay_on.txt'
+            fake = Fake()
+            phone.stay_on_setting(fake, saved)
+            fake.value = '7'  # svc power stayon true
+            fake.connected = False
+            phone.restore(fake, saved)
+            fake.connected = True
+            self.assertEqual(phone.stay_on_setting(fake, saved), '0')
+            phone.restore(fake, saved)
+            self.assertEqual(fake.value, '0')
+            self.assertFalse(saved.exists())
 
 
 if __name__ == '__main__':

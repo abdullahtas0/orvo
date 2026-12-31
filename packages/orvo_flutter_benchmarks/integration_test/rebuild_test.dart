@@ -182,13 +182,14 @@ Future<void> _measure(
         writes.add(sw.elapsedMicroseconds);
         await tester.pump();
       }
+      // Here, not after traceAction: that also reads the timeline.
+      busy?.stop();
     },
     // 'all' would include the VM API stream, whose events overflow the
     // timeline buffer and push out the frame events.
     streams: const ['Dart', 'Embedder', 'GC'],
     reportKey: 'rebuild_${workload.name}_${lib.name}',
   );
-  busy?.stop();
   await _reportedFrames(builds);
   binding.removeTimingsCallback(onTimings);
 }
