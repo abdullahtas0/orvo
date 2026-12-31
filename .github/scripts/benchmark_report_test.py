@@ -93,6 +93,11 @@ class BenchmarkReport(unittest.TestCase):
         self.assertEqual(self.rows(times)['blocPerCell'][1],
                          'no clear difference (slower in 9 of 10)')
 
+    def test_a_difference_below_the_shown_digits_counts(self):
+        times = dict(TIMES, blocPerCell=[t + 0.00001 for t in TIMES['orvo']])
+        self.assertEqual(self.rows(times)['blocPerCell'][1],
+                         '1.00× (slower in 10 of 10)')
+
     def test_few_runs_never_give_a_clear_difference(self):
         times = {lib: t[:report.MIN_RUNS - 1]
                  for lib, t in TIMES.items()}
@@ -129,6 +134,7 @@ class BenchmarkReport(unittest.TestCase):
             'results': report.collect(self.runs())})
         for text in ['9.1.4', '3.5.0', '1.13.0', 'CPU X', 'abc1234',
                      'https://example.com/run/1', 'github.com/me/fork',
+                     '| 6.00 to 11.00 ms |',
                      "written by orvo's author", 'not a phone']:
             self.assertIn(text, page)
 

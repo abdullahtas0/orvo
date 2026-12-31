@@ -53,17 +53,17 @@ def collect(runs):
                     sys.exit(f'{run.name}: {len(builds)} frames of '
                              f'{len(writes)} for {name}')
                 frames = [(b + w) / 1000 for b, w in zip(builds, writes)]
-                means.append(round(statistics.mean(frames), 3))
+                means.append(statistics.fmean(frames))
                 p90s.append(statistics.quantiles(
                     frames, n=10, method='inclusive')[-1])
                 collections.append(json.loads(
                     (run / f'rebuild_{name}.timeline_summary.json')
                     .read_text())['new_gen_gc_count'])
             results.setdefault(workload, {})[lib] = {
-                'median': round(statistics.median(means), 3),
+                'median': statistics.median(means),
                 'min': min(means),
                 'max': max(means),
-                'p90': round(statistics.median(p90s), 3),
+                'p90': statistics.median(p90s),
                 'collections': statistics.median(collections),
                 'runs': means,
             }
@@ -130,11 +130,12 @@ def page(data):
     ]
     for workload, title in WORKLOADS.items():
         out += ['', f'## {title}', '',
-                '| Library | Frame | Slow frames (p90) | Added to Flutter '
-                '| Against orvo |',
-                '|---|---|---|---|---|']
+                '| Library | Frame | Fastest and slowest run | Slow frames (p90) '
+                '| Added to Flutter | Against orvo |',
+                '|---|---|---|---|---|---|']
         for lib, cell, over, note in rows(data['results'][workload]):
             out.append(f"| {LIBRARIES[lib]} | {cell['median']:.2f} ms "
+                       f"| {cell['min']:.2f} to {cell['max']:.2f} ms "
                        f"| {cell['p90']:.2f} ms | {over} | {note} |")
     out += [
         '',
