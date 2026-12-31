@@ -19,13 +19,13 @@
 - [x] T009 [S3] orvo news ve örnekte uyarıların değerlendirilmesi (FR-004)
 
 ## Senaryo 4: Yapay zekâ ölçümü (P2), #99
-- [ ] T010 [P] [S4] Görevler ve gizli testler; testler doğru ve hatalı örnek kodla denenir
-- [ ] T011 [S4] Çalıştırıcı: görev başına birden çok koşu, `llms-full.txt` ile ve onsuz; model, sürüm ve koşu sayısı kayda girer (FR-005)
-- [ ] T012 [S4] Repo sahibinin bütçe onayından sonra ölçüm; sonuç RESULTS.md'ye
+- [ ] T010 [P] [S4] Görevler ve gizli testler; testler doğru ve hatalı örnek kodla denenir **Kapsamdan çıktı** (repo sahibinin kararı, 2026-12-31).
+- [ ] T011 [S4] Çalıştırıcı: görev başına birden çok koşu, `llms-full.txt` ile ve onsuz; model, sürüm ve koşu sayısı kayda girer (FR-005) **Kapsamdan çıktı** (repo sahibinin kararı, 2026-12-31).
+- [ ] T012 [S4] Repo sahibinin bütçe onayından sonra ölçüm; sonuç RESULTS.md'ye **Kapsamdan çıktı** (repo sahibinin kararı, 2026-12-31).
 
 ## Senaryo 5: Telefon (P3), #100
 - [x] T013 [P] [S5] Platform klasörleri ve ölçüm betiği; rapor cihazı ve işletim sistemini yazar
-- [ ] T014 [S5] Orta seviye bir Android telefonda ölçüm; sonuç RESULTS.md'ye (ara sonuç: tur 17, Huawei P40 Pro; 2020'nin üst seviye telefonu olduğu için şartı karşılamaz)
+- [ ] T014 [S5] Orta seviye bir Android telefonda ölçüm; sonuç RESULTS.md'ye (ara sonuç: tur 17, Huawei P40 Pro; 2020'nin üst seviye telefonu olduğu için şartı karşılamaz) **Kapsamdan çıktı** (repo sahibinin kararı, 2026-12-31).
 
 ## Senaryo 6: Lint yayını (P3), #101
 - [x] T015 [P] [S6] Yayın iş akışı: testler, etiket ve sürüm denetimi, yayınlanmış sürümü atlama; PR'da deneme yayını
