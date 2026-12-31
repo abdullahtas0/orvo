@@ -7,6 +7,9 @@
 
 // The analysis server runs plugin rules with these; there is no public way.
 // ignore_for_file: implementation_imports
+@Tags(['own-code'])
+library;
+
 import 'dart:io';
 
 import 'package:analyzer/analysis_rule/rule_context.dart';
