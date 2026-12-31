@@ -11,6 +11,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:orvo_flutter_benchmarks/busy.dart';
 import 'package:orvo_flutter_benchmarks/main.dart';
 import 'package:orvo_flutter_benchmarks/order.dart';
+import 'package:orvo_flutter_benchmarks/writes.dart';
 
 const int frames = 120;
 
@@ -23,8 +24,9 @@ const String _libNames = String.fromEnvironment(
 /// Changes the order from run to run (see [balancedOrder]).
 const int _round = int.fromEnvironment('BENCH_ROUND');
 
-/// Keeps the UI thread busy between frames: for a phone, whose clock speed
-/// follows the load (see [BusyThread]).
+/// Keeps the UI thread busy between frames, for the whole run: for a phone,
+/// whose clock speed follows the load (see [BusyThread]). With pauses between
+/// the measurements, the first one of a workload got a lower clock.
 const bool _busy = bool.fromEnvironment('BENCH_BUSY');
 
 final List<Lib> _libs = balancedOrder([
@@ -59,6 +61,12 @@ void main() {
   // waits for it. benchmarkLive would ignore those requests (frames only via
   // pumpBenchmark) and breaks pumpAndSettle (flutter_test binding.dart).
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+
+  if (_busy) {
+    late BusyThread busy;
+    setUpAll(() => busy = BusyThread());
+    tearDownAll(() => busy.stop());
+  }
 
   // Not measured: the first frames of a process also pay for the raster
   // pipeline and shader warm-up, which made whichever library ran first look
@@ -140,8 +148,6 @@ Future<void> _measure(
   late Update update;
   await tester.pumpWidget(buildBenchApp(lib, workload, (u) => update = u));
   await tester.pumpAndSettle();
-  // From the warm-up on: the clock needs a moment to go up.
-  final busy = _busy ? BusyThread() : null;
   // Warm up.
   for (var round = 1; round <= 20; round++) {
     update(round);
@@ -156,7 +162,7 @@ Future<void> _measure(
   binding.addTimingsCallback(onTimings);
   // The writes run before each frame, outside the traced frame build, so they
   // are timed separately: the update call and the microtasks it queued (bloc
-  // delivers state changes in a microtask).
+  // delivers state changes in microtasks).
   final sw = Stopwatch();
   await binding.traceAction(
     () async {
@@ -165,7 +171,7 @@ Future<void> _measure(
           ..reset()
           ..start();
         update(round);
-        await Future<void>.microtask(() {});
+        await writesDelivered();
         sw.stop();
         writes.add(sw.elapsedMicroseconds);
         await tester.pump();
@@ -176,7 +182,6 @@ Future<void> _measure(
     streams: const ['Dart', 'Embedder', 'GC'],
     reportKey: 'rebuild_${workload.name}_${lib.name}',
   );
-  busy?.stop();
   await _reportedFrames(builds);
   binding.removeTimingsCallback(onTimings);
 }
