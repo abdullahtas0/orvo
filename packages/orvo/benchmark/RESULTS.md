@@ -835,7 +835,7 @@ The first full run of the public benchmark (`.github/workflows/benchmark.yml`, d
 - **For orvo:** nothing here calls for a change of the core.
 
 **2. The clock of the phone (#114).** 10 runs on the Huawei P40 Pro with the clock of every CPU recorded (`phone.py --clock`), before the change below:
-- With 100 writes the UI thread has little to do, and the fastest CPU was at 1.55 to 2.07 GHz, except for bloc with one list, at 2.6 to 2.8 GHz. With every cell written all libraries were at 2.8 GHz, so that comparison was fair.
+- With 100 writes the UI thread has little to do, and the fastest CPU was at 1.55 to 2.07 GHz, except for bloc with one list, at 2.6 to 2.8 GHz. With every cell written it was at about 2.8 GHz for all libraries. (The speed of the fastest CPU; which CPU ran the UI thread was not recorded.)
 - For orvo the spread of the runs (standard deviation / mean) is 9.0% in time and 3.2% in clock cycles; for riverpod 8.2% and 3.0%; for bloc with a `Cubit` per cell 8.6% and 2.1%. So the step within a measurement was the clock.
 - The benchmark now keeps the UI thread busy between the frames on a phone. In a trial of 2 runs 27 of 30 measurements were at 2.86 GHz. There is no full measurement with this change, so the phone has no reliable numbers for 100 writes, and the README gives none.
 
