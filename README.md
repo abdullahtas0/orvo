@@ -2,9 +2,9 @@
 
 The same features, written with each library, then tested and measured on GitHub's machine. This page is written by the [`benchmark` workflow](https://github.com/abdullahtas0/orvo/actions/workflows/benchmark.yml), not by hand.
 
-- **Measured:** 2027-01-01, 10 runs, [this run](https://github.com/abdullahtas0/orvo/actions/runs/53063062664), commit [`c1f9882`](https://github.com/abdullahtas0/orvo/tree/c1f988299766f7d6914b60db315400aaa1deb2ce)
-- **Versions:** orvo 1.13.0, flutter_riverpod 3.5.0, flutter_bloc 9.1.4, Flutter 3.50.4; without Flutter, riverpod 3.5.0 and bloc 9.2.3
-- **Machine:** Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz (4 cores), Linux desktop, profile mode
+- **Measured:** 2027-01-01, 10 runs, [this run](https://github.com/abdullahtas0/orvo/actions/runs/53115195748), commit [`6ff755e`](https://github.com/abdullahtas0/orvo/tree/6ff755e29217cf529ca46b1567f00f20f7fd9821)
+- **Versions:** orvo 1.14.0, flutter_riverpod 3.5.0, flutter_bloc 9.1.4, Flutter 3.50.4; without Flutter, riverpod 3.5.0 and bloc 9.2.3
+- **Machine:** AMD EPYC 9V74 80-Core Processor (4 cores), Linux desktop, profile mode
 
 ## One feature, three libraries
 
@@ -50,31 +50,31 @@ What the libraries do in the hard cases, in a release build. A second line shows
 
 | Library | Frame | Fastest and slowest run | Slow frames (p90) | Added to Flutter | Against orvo |
 |---|---|---|---|---|---|
-| orvo (a `state` per cell) | 7.57 ms | 7.34 to 7.84 ms | 9.05 ms | +0.02 ms | 1× |
-| Flutter alone (a `ValueNotifier` per cell) | 7.60 ms | 7.23 to 8.21 ms | 9.06 ms | – | no clear difference (slower in 5 of 10) |
-| bloc (a `Cubit` per cell, `BlocBuilder`) | 7.71 ms | 7.44 to 8.03 ms | 9.41 ms | +0.05 ms | no clear difference (slower in 8 of 10) |
-| riverpod (a `Notifier` per cell) | 8.10 ms | 7.70 to 8.38 ms | 10.64 ms | +0.54 ms | 1.08× (slower in 10 of 10) |
-| bloc (one `Cubit` with the list, `BlocSelector`) | 92.26 ms | 89.06 to 98.40 ms | 115.60 ms | +84.70 ms | 12.17× (slower in 10 of 10) |
+| Flutter alone (a `ValueNotifier` per cell) | 5.87 ms | 5.42 to 6.12 ms | 7.32 ms | – | no clear difference (faster in 7 of 10) |
+| orvo (a `state` per cell) | 5.90 ms | 5.68 to 6.23 ms | 7.37 ms | +0.10 ms | 1× |
+| bloc (a `Cubit` per cell, `BlocBuilder`) | 6.12 ms | 5.76 to 6.82 ms | 7.88 ms | +0.40 ms | no clear difference (slower in 8 of 10) |
+| riverpod (a `Notifier` per cell) | 6.40 ms | 6.28 to 6.62 ms | 8.42 ms | +0.58 ms | 1.09× (slower in 10 of 10) |
+| bloc (one `Cubit` with the list, `BlocSelector`) | 80.12 ms | 77.12 to 84.16 ms | 104.07 ms | +74.22 ms | 13.46× (slower in 10 of 10) |
 
 ### One cell written per frame
 
 | Library | Frame | Fastest and slowest run | Slow frames (p90) | Added to Flutter | Against orvo |
 |---|---|---|---|---|---|
-| bloc (a `Cubit` per cell, `BlocBuilder`) | 4.22 ms | 4.13 to 4.36 ms | 5.74 ms | -0.06 ms | no clear difference (faster in 7 of 10) |
-| orvo (a `state` per cell) | 4.23 ms | 4.08 to 4.41 ms | 5.73 ms | -0.02 ms | 1× |
-| riverpod (a `Notifier` per cell) | 4.28 ms | 4.19 to 4.35 ms | 5.76 ms | +0.02 ms | no clear difference (slower in 6 of 10) |
-| Flutter alone (a `ValueNotifier` per cell) | 4.28 ms | 4.11 to 4.42 ms | 5.70 ms | – | no clear difference (slower in 6 of 10) |
-| bloc (one `Cubit` with the list, `BlocSelector`) | 5.62 ms | 5.38 to 5.84 ms | 6.84 ms | +1.29 ms | 1.33× (slower in 10 of 10) |
+| orvo (a `state` per cell) | 3.43 ms | 3.23 to 3.63 ms | 4.03 ms | -0.01 ms | 1× |
+| Flutter alone (a `ValueNotifier` per cell) | 3.43 ms | 3.21 to 3.68 ms | 4.03 ms | – | no clear difference (slower in 5 of 10) |
+| riverpod (a `Notifier` per cell) | 3.48 ms | 3.28 to 3.69 ms | 4.07 ms | +0.08 ms | no clear difference (slower in 6 of 10) |
+| bloc (a `Cubit` per cell, `BlocBuilder`) | 3.48 ms | 3.37 to 3.81 ms | 4.28 ms | +0.12 ms | no clear difference (slower in 7 of 10) |
+| bloc (one `Cubit` with the list, `BlocSelector`) | 5.14 ms | 5.00 to 5.65 ms | 5.98 ms | +1.74 ms | 1.51× (slower in 10 of 10) |
 
 ### Every cell written per frame
 
 | Library | Frame | Fastest and slowest run | Slow frames (p90) | Added to Flutter | Against orvo |
 |---|---|---|---|---|---|
-| Flutter alone (a `ValueNotifier` per cell) | 22.42 ms | 21.74 to 24.34 ms | 26.24 ms | – | no clear difference (faster in 9 of 10) |
-| orvo (a `state` per cell) | 22.97 ms | 22.41 to 24.35 ms | 26.44 ms | +0.48 ms | 1× |
-| bloc (a `Cubit` per cell, `BlocBuilder`) | 23.46 ms | 22.68 to 24.58 ms | 27.87 ms | +0.88 ms | no clear difference (slower in 8 of 10) |
-| bloc (one `Cubit` with the list, `BlocSelector`) | 24.29 ms | 23.53 to 26.29 ms | 28.47 ms | +1.89 ms | 1.07× (slower in 10 of 10) |
-| riverpod (a `Notifier` per cell) | 27.20 ms | 26.82 to 28.30 ms | 32.39 ms | +4.64 ms | 1.19× (slower in 10 of 10) |
+| Flutter alone (a `ValueNotifier` per cell) | 18.86 ms | 17.79 to 19.71 ms | 22.23 ms | – | no clear difference (faster in 8 of 10) |
+| orvo (a `state` per cell) | 19.43 ms | 18.55 to 20.17 ms | 22.67 ms | +0.42 ms | 1× |
+| bloc (a `Cubit` per cell, `BlocBuilder`) | 19.89 ms | 19.08 to 21.11 ms | 24.20 ms | +1.17 ms | no clear difference (slower in 8 of 10) |
+| bloc (one `Cubit` with the list, `BlocSelector`) | 20.58 ms | 20.05 to 21.51 ms | 24.41 ms | +1.88 ms | 1.06× (slower in 10 of 10) |
+| riverpod (a `Notifier` per cell) | 23.71 ms | 22.71 to 24.92 ms | 28.16 ms | +5.24 ms | 1.22× (slower in 10 of 10) |
 
 ## How to read it
 
@@ -95,7 +95,7 @@ What the libraries do in the hard cases, in a release build. A second line shows
 
 Fork the repository, open **Actions**, choose **benchmark** and press **Run workflow**. The result appears in the `benchmark-results` branch of your fork.
 
-- [The app](https://github.com/abdullahtas0/orvo/blob/c1f988299766f7d6914b60db315400aaa1deb2ce/packages/orvo_flutter_benchmarks/lib/main.dart). If a library can be written better, a pull request is welcome.
-- [The story feed](https://github.com/abdullahtas0/orvo/tree/c1f988299766f7d6914b60db315400aaa1deb2ce/packages/orvo_benchmarks/lib/torture), [its test](https://github.com/abdullahtas0/orvo/blob/c1f988299766f7d6914b60db315400aaa1deb2ce/packages/orvo_benchmarks/test/torture_test.dart) and [the checks of the reactive core](https://github.com/abdullahtas0/orvo/blob/c1f988299766f7d6914b60db315400aaa1deb2ce/packages/orvo_benchmarks/bin/correctness.dart).
+- [The app](https://github.com/abdullahtas0/orvo/blob/6ff755e29217cf529ca46b1567f00f20f7fd9821/packages/orvo_flutter_benchmarks/lib/main.dart). If a library can be written better, a pull request is welcome.
+- [The story feed](https://github.com/abdullahtas0/orvo/tree/6ff755e29217cf529ca46b1567f00f20f7fd9821/packages/orvo_benchmarks/lib/torture), [its test](https://github.com/abdullahtas0/orvo/blob/6ff755e29217cf529ca46b1567f00f20f7fd9821/packages/orvo_benchmarks/test/torture_test.dart) and [the checks of the reactive core](https://github.com/abdullahtas0/orvo/blob/6ff755e29217cf529ca46b1567f00f20f7fd9821/packages/orvo_benchmarks/bin/correctness.dart).
 - The method is the one in [Flutter's documentation](https://docs.flutter.dev/cookbook/testing/integration/profiling): an integration test with `traceAction`, in profile mode.
 - [`latest.json`](latest.json) has every run of this measurement, and [`runs/`](runs) the earlier ones.

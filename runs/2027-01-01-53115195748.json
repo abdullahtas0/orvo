@@ -1,0 +1,569 @@
+{
+  "date": "2027-01-01",
+  "commit": "6ff755e29217cf529ca46b1567f00f20f7fd9821",
+  "repository": "abdullahtas0/orvo",
+  "run_url": "https://github.com/abdullahtas0/orvo/actions/runs/53115195748",
+  "run_count": 10,
+  "machine": "AMD EPYC 9V74 80-Core Processor (4 cores)",
+  "platform": "Linux desktop",
+  "flutter": "3.50.4",
+  "versions": {
+    "orvo": "1.14.0",
+    "flutter_riverpod": "3.5.0",
+    "flutter_bloc": "9.1.4",
+    "riverpod": "3.5.0",
+    "bloc": "9.2.3"
+  },
+  "behavior": {
+    "libraries": {
+      "orvo": {
+        "lines": 50,
+        "types": 0,
+        "packages": []
+      },
+      "riverpod": {
+        "lines": 181,
+        "types": 7,
+        "packages": []
+      },
+      "bloc": {
+        "lines": 223,
+        "types": 12,
+        "packages": [
+          "bloc_concurrency",
+          "hydrated_bloc",
+          "stream_transform"
+        ]
+      }
+    },
+    "scenarios": {
+      "search is debounced: one request for the final text": {
+        "orvo": {
+          "passed": true,
+          "by_hand": null
+        },
+        "riverpod": {
+          "passed": true,
+          "by_hand": "a delay, then a check for a newer query"
+        },
+        "bloc": {
+          "passed": true,
+          "by_hand": null
+        }
+      },
+      "a newer query aborts the one in flight; its result never shows": {
+        "orvo": {
+          "passed": true,
+          "by_hand": null
+        },
+        "riverpod": {
+          "passed": true,
+          "by_hand": "an abort signal completed in `onDispose`"
+        },
+        "bloc": {
+          "passed": true,
+          "by_hand": "an abort signal per query"
+        }
+      },
+      "infinite scroll: pages, no double load, the end is known": {
+        "orvo": {
+          "passed": true,
+          "by_hand": null
+        },
+        "riverpod": {
+          "passed": true,
+          "by_hand": "the pages, and the guard against a double load"
+        },
+        "bloc": {
+          "passed": true,
+          "by_hand": "the pages"
+        }
+      },
+      "a new query starts again from the first page": {
+        "orvo": {
+          "passed": true,
+          "by_hand": null
+        },
+        "riverpod": {
+          "passed": true,
+          "by_hand": null
+        },
+        "bloc": {
+          "passed": true,
+          "by_hand": null
+        }
+      },
+      "a like shows at once in the detail and the list row": {
+        "orvo": {
+          "passed": true,
+          "by_hand": null
+        },
+        "riverpod": {
+          "passed": true,
+          "by_hand": "an update of both notifiers"
+        },
+        "bloc": {
+          "passed": true,
+          "by_hand": "a stream that updates both blocs"
+        }
+      },
+      "a refused like goes back in both places, with the error": {
+        "orvo": {
+          "passed": true,
+          "by_hand": null
+        },
+        "riverpod": {
+          "passed": true,
+          "by_hand": "the rollback"
+        },
+        "bloc": {
+          "passed": true,
+          "by_hand": "the rollback"
+        }
+      },
+      "offline: the like shows, waits, survives a restart, then is sent": {
+        "orvo": {
+          "passed": true,
+          "by_hand": null
+        },
+        "riverpod": {
+          "passed": true,
+          "by_hand": "the queue, and showing the waiting like"
+        },
+        "bloc": {
+          "passed": true,
+          "by_hand": "the queue, and showing the waiting like"
+        }
+      },
+      "after process death: the same query and the same open story": {
+        "orvo": {
+          "passed": true,
+          "by_hand": null
+        },
+        "riverpod": {
+          "passed": true,
+          "by_hand": "notifiers saved with the experimental `persist`"
+        },
+        "bloc": {
+          "passed": true,
+          "by_hand": "JSON of each bloc, saved with `hydrated_bloc`"
+        }
+      }
+    },
+    "checks": {
+      "release": {
+        "libraries": [
+          "orvo (sync)",
+          "orvo (microtask)",
+          "preact_signals 7.0.0",
+          "alien_signals 2.5.2",
+          "riverpod 3.5.0",
+          "mobx 2.8.1"
+        ],
+        "checks": {
+          "Glitch-free diamond": {
+            "orvo (sync)": "\u2705 1 join per write",
+            "orvo (microtask)": "\u2705 1 join per write",
+            "preact_signals 7.0.0": "\u2705 1 join per write",
+            "alien_signals 2.5.2": "\u2705 1 join per write",
+            "riverpod 3.5.0": "\u2705 1 join per write",
+            "mobx 2.8.1": "\u2705 1 join per write"
+          },
+          "No notification for an unchanged result": {
+            "orvo (sync)": "\u2705",
+            "orvo (microtask)": "\u2705",
+            "preact_signals 7.0.0": "\u2705",
+            "alien_signals 2.5.2": "\u2705",
+            "riverpod 3.5.0": "\u2705",
+            "mobx 2.8.1": "\u2705"
+          },
+          "A \u2192 B \u2192 A is not a change": {
+            "orvo (sync)": "\u2705 in a batch",
+            "orvo (microtask)": "\u2705 in a batch",
+            "preact_signals 7.0.0": "\u2705 in a batch",
+            "alien_signals 2.5.2": "\u2705 in a batch",
+            "riverpod 3.5.0": "\u274c 2 notifications same turn (no batch API)",
+            "mobx 2.8.1": "\u2705 in a batch"
+          },
+          "Throwing listener isolated (#4808)": {
+            "orvo (sync)": "\u2705 error reported, others and later updates delivered",
+            "orvo (microtask)": "\u2705 error reported, others and later updates delivered",
+            "preact_signals 7.0.0": "\u2705 error reported, others and later updates delivered",
+            "alien_signals 2.5.2": "\u274c seen=[2], errors=1",
+            "riverpod 3.5.0": "\u2705 error reported, others and later updates delivered",
+            "mobx 2.8.1": "\u274c seen=[1, 2], errors=0"
+          },
+          "Cycle detected, recovers": {
+            "orvo (sync)": "\u2705 CycleError, recovers",
+            "orvo (microtask)": "\u2705 CycleError, recovers",
+            "preact_signals 7.0.0": "\u2705 SignalEffectException, recovers",
+            "alien_signals 2.5.2": "\u274c no error",
+            "riverpod 3.5.0": "\u274c crashed: Stack Overflow",
+            "mobx 2.8.1": "\u2705 MobXCaughtException, recovers"
+          },
+          "Listener writes mid-update (#4808 scenario)": {
+            "orvo (sync)": "\u2705 later updates delivered, values consistent",
+            "orvo (microtask)": "\u2705 later updates delivered, values consistent",
+            "preact_signals 7.0.0": "\u2705 later updates delivered, values consistent",
+            "alien_signals 2.5.2": "\u2705 later updates delivered, values consistent",
+            "riverpod 3.5.0": "\u2705 later updates delivered, values consistent",
+            "mobx 2.8.1": "\u2705 later updates delivered, values consistent"
+          }
+        }
+      },
+      "debug": {
+        "libraries": [
+          "orvo (sync)",
+          "orvo (microtask)",
+          "preact_signals 7.0.0",
+          "alien_signals 2.5.2",
+          "riverpod 3.5.0",
+          "mobx 2.8.1"
+        ],
+        "checks": {
+          "Glitch-free diamond": {
+            "orvo (sync)": "\u2705 1 join per write",
+            "orvo (microtask)": "\u2705 1 join per write",
+            "preact_signals 7.0.0": "\u2705 1 join per write",
+            "alien_signals 2.5.2": "\u2705 1 join per write",
+            "riverpod 3.5.0": "\u2705 1 join per write",
+            "mobx 2.8.1": "\u2705 1 join per write"
+          },
+          "No notification for an unchanged result": {
+            "orvo (sync)": "\u2705",
+            "orvo (microtask)": "\u2705",
+            "preact_signals 7.0.0": "\u2705",
+            "alien_signals 2.5.2": "\u2705",
+            "riverpod 3.5.0": "\u2705",
+            "mobx 2.8.1": "\u2705"
+          },
+          "A \u2192 B \u2192 A is not a change": {
+            "orvo (sync)": "\u2705 in a batch",
+            "orvo (microtask)": "\u2705 in a batch",
+            "preact_signals 7.0.0": "\u2705 in a batch",
+            "alien_signals 2.5.2": "\u2705 in a batch",
+            "riverpod 3.5.0": "\u274c 2 notifications same turn (no batch API)",
+            "mobx 2.8.1": "\u2705 in a batch"
+          },
+          "Throwing listener isolated (#4808)": {
+            "orvo (sync)": "\u2705 error reported, others and later updates delivered",
+            "orvo (microtask)": "\u2705 error reported, others and later updates delivered",
+            "preact_signals 7.0.0": "\u2705 error reported, others and later updates delivered",
+            "alien_signals 2.5.2": "\u274c seen=[2], errors=1",
+            "riverpod 3.5.0": "\u2705 error reported, others and later updates delivered",
+            "mobx 2.8.1": "\u274c seen=[1, 2], errors=0"
+          },
+          "Cycle detected, recovers": {
+            "orvo (sync)": "\u2705 CycleError, recovers",
+            "orvo (microtask)": "\u2705 CycleError, recovers",
+            "preact_signals 7.0.0": "\u2705 SignalEffectException, recovers",
+            "alien_signals 2.5.2": "\u274c no error",
+            "riverpod 3.5.0": "\u2705 ProviderException, recovers",
+            "mobx 2.8.1": "\u2705 MobXCaughtException, recovers"
+          },
+          "Listener writes mid-update (#4808 scenario)": {
+            "orvo (sync)": "\u2705 later updates delivered, values consistent",
+            "orvo (microtask)": "\u2705 later updates delivered, values consistent",
+            "preact_signals 7.0.0": "\u2705 later updates delivered, values consistent",
+            "alien_signals 2.5.2": "\u2705 later updates delivered, values consistent",
+            "riverpod 3.5.0": "\u274c unrelated listener ran 0\u00d7 (expected 1), read threw ProviderException",
+            "mobx 2.8.1": "\u2705 later updates delivered, values consistent"
+          }
+        }
+      }
+    }
+  },
+  "results": {
+    "burst": {
+      "plain": {
+        "median": 5.8696166666666665,
+        "min": 5.417516666666667,
+        "max": 6.116566666666667,
+        "p90": 7.317550000000001,
+        "collections": 28.0,
+        "runs": [
+          5.417516666666667,
+          6.017475,
+          5.875525,
+          6.067983333333333,
+          5.751283333333333,
+          6.0131,
+          6.116566666666667,
+          5.734283333333334,
+          5.863708333333333,
+          5.717966666666666
+        ]
+      },
+      "orvo": {
+        "median": 5.9016416666666665,
+        "min": 5.678991666666667,
+        "max": 6.226491666666666,
+        "p90": 7.373999999999999,
+        "collections": 28.0,
+        "runs": [
+          5.822041666666666,
+          6.226491666666666,
+          6.043033333333333,
+          6.079283333333334,
+          6.076883333333333,
+          5.768891666666667,
+          5.751141666666666,
+          5.848675,
+          5.954608333333334,
+          5.678991666666667
+        ]
+      },
+      "riverpodNotifier": {
+        "median": 6.4016875,
+        "min": 6.275641666666667,
+        "max": 6.6159,
+        "p90": 8.418,
+        "collections": 34.0,
+        "runs": [
+          6.275641666666667,
+          6.331116666666667,
+          6.6159,
+          6.614333333333334,
+          6.466691666666667,
+          6.5895,
+          6.338633333333333,
+          6.456433333333334,
+          6.346941666666667,
+          6.296049999999999
+        ]
+      },
+      "bloc": {
+        "median": 80.115775,
+        "min": 77.121175,
+        "max": 84.15539166666667,
+        "p90": 104.07059999999998,
+        "collections": 627.0,
+        "runs": [
+          84.15539166666667,
+          80.78709166666667,
+          79.55300833333334,
+          81.00083333333333,
+          78.30860833333332,
+          77.121175,
+          78.93854166666667,
+          82.05325833333333,
+          80.67854166666666,
+          77.79606666666668
+        ]
+      },
+      "blocPerCell": {
+        "median": 6.124520833333333,
+        "min": 5.761375,
+        "max": 6.8243,
+        "p90": 7.882900000000001,
+        "collections": 30.0,
+        "runs": [
+          6.074966666666667,
+          6.5220166666666675,
+          6.028975,
+          6.8243,
+          5.761375,
+          6.081816666666667,
+          5.798091666666666,
+          6.259408333333334,
+          6.167225,
+          6.255975
+        ]
+      }
+    },
+    "one": {
+      "plain": {
+        "median": 3.4344458333333336,
+        "min": 3.213575,
+        "max": 3.6788499999999997,
+        "p90": 4.03315,
+        "collections": 10.0,
+        "runs": [
+          3.6788499999999997,
+          3.4518333333333335,
+          3.4067833333333337,
+          3.6103083333333337,
+          3.47975,
+          3.4852583333333333,
+          3.4170583333333338,
+          3.306633333333333,
+          3.213575,
+          3.3889750000000003
+        ]
+      },
+      "orvo": {
+        "median": 3.4279916666666668,
+        "min": 3.232558333333333,
+        "max": 3.625525,
+        "p90": 4.026249999999999,
+        "collections": 10.0,
+        "runs": [
+          3.4184083333333333,
+          3.232558333333333,
+          3.6133333333333337,
+          3.625525,
+          3.4375750000000003,
+          3.5721,
+          3.3160833333333333,
+          3.521066666666667,
+          3.3149,
+          3.2676333333333334
+        ]
+      },
+      "riverpodNotifier": {
+        "median": 3.4762708333333334,
+        "min": 3.278825,
+        "max": 3.6917416666666667,
+        "p90": 4.071949999999999,
+        "collections": 10.0,
+        "runs": [
+          3.3850166666666666,
+          3.278825,
+          3.597358333333333,
+          3.6917416666666667,
+          3.534283333333333,
+          3.3204333333333333,
+          3.5887000000000002,
+          3.3798916666666665,
+          3.4182583333333336,
+          3.6420000000000003
+        ]
+      },
+      "bloc": {
+        "median": 5.137695833333334,
+        "min": 4.997966666666667,
+        "max": 5.6452,
+        "p90": 5.9845500000000005,
+        "collections": 15.0,
+        "runs": [
+          5.1146666666666665,
+          5.6452,
+          5.385416666666667,
+          5.277566666666667,
+          5.214816666666667,
+          4.997966666666667,
+          5.160725,
+          5.0571,
+          5.049616666666666,
+          5.040141666666667
+        ]
+      },
+      "blocPerCell": {
+        "median": 3.4802125000000004,
+        "min": 3.369225,
+        "max": 3.811516666666667,
+        "p90": 4.2774,
+        "collections": 10.0,
+        "runs": [
+          3.811516666666667,
+          3.444258333333333,
+          3.369225,
+          3.556541666666667,
+          3.444058333333333,
+          3.6934833333333335,
+          3.57815,
+          3.45105,
+          3.4633583333333333,
+          3.497066666666667
+        ]
+      }
+    },
+    "all": {
+      "plain": {
+        "median": 18.863979166666667,
+        "min": 17.79008333333333,
+        "max": 19.711383333333334,
+        "p90": 22.231,
+        "collections": 194.0,
+        "runs": [
+          18.565350000000002,
+          18.845558333333333,
+          17.79008333333333,
+          19.3835,
+          19.128933333333336,
+          19.198925,
+          18.8824,
+          19.711383333333334,
+          18.091741666666667,
+          17.93025833333333
+        ]
+      },
+      "orvo": {
+        "median": 19.426475000000003,
+        "min": 18.5476,
+        "max": 20.168200000000002,
+        "p90": 22.66915,
+        "collections": 195.0,
+        "runs": [
+          18.5476,
+          18.581500000000002,
+          18.884083333333333,
+          19.709341666666667,
+          20.168200000000002,
+          19.457800000000002,
+          19.39515,
+          19.99588333333333,
+          19.681441666666668,
+          19.172858333333334
+        ]
+      },
+      "riverpodNotifier": {
+        "median": 23.711233333333332,
+        "min": 22.709999999999997,
+        "max": 24.924241666666667,
+        "p90": 28.156850000000002,
+        "collections": 256.0,
+        "runs": [
+          22.709999999999997,
+          24.413275,
+          23.783441666666665,
+          24.924241666666667,
+          23.639025,
+          23.1456,
+          24.011433333333333,
+          24.127783333333333,
+          23.440299999999997,
+          23.427575
+        ]
+      },
+      "bloc": {
+        "median": 20.582420833333334,
+        "min": 20.052425000000003,
+        "max": 21.512291666666666,
+        "p90": 24.412950000000002,
+        "collections": 232.0,
+        "runs": [
+          20.53140833333333,
+          20.633433333333336,
+          20.052425000000003,
+          21.512291666666666,
+          20.424316666666666,
+          20.91166666666667,
+          20.678316666666667,
+          21.151408333333332,
+          20.071466666666666,
+          20.23078333333333
+        ]
+      },
+      "blocPerCell": {
+        "median": 19.8853875,
+        "min": 19.083616666666668,
+        "max": 21.114058333333332,
+        "p90": 24.19715,
+        "collections": 206.0,
+        "runs": [
+          19.116558333333334,
+          20.6468,
+          19.255808333333334,
+          20.199391666666667,
+          21.114058333333332,
+          20.549466666666667,
+          19.571383333333333,
+          20.246991666666666,
+          19.279483333333335,
+          19.083616666666668
+        ]
+      }
+    }
+  }
+}
