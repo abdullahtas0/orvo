@@ -1,3 +1,10 @@
+## Unreleased
+
+Found by building a shop against a slow store.
+
+- **Fix:** `ref.update` on a `persisted` state before an asynchronous store (secure storage, a file) has answered no longer loses the saved value. The update runs again on the saved value when it arrives, and nothing is saved until then. Before, adding an item in the first moment replaced a saved cart with that one item, also in the store. `ref.set` still wins over the saved value. Issue #133 ([ADR-0028](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0028-kalicilik.md)).
+- **Fix:** a `persisted` state opened again while its last save still runs (a keyed state whose screen is closed and opened at once) no longer restores the value from before that save, over a store or codec that is asynchronous. Issue #135.
+
 ## 1.14.0
 
 - `action(..., concurrencyKey: (item) => item.id)` applies the concurrency policy per key instead of to all calls together: two likes in a list are sent at the same time, two taps on one like in order. Issue #113 ([ADR-0053](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0053-anahtar-basina-eszamanlilik.md)).

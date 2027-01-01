@@ -49,7 +49,12 @@ Bu elle yazımda dört eksik var:
 
 **5. Geri yükleme.** Node oluşturulurken depo okunur.
 - **Senkron yol:** depo ve codec senkron cevap verirse (shared_preferences'ın cache'li sürümü, hive) ilk değer saklı değerdir. Ekran bir an varsayılanı göstermez.
-- **Async yol:** ilk değer `initial`'dır. Okuma bitince değer saklı değerle değiştirilir. Arada kullanıcı bir yazma yaptıysa kullanıcının değeri kalır ve kaydedilir.
+- **Async yol:** ilk değer `initial`'dır. Okuma bitince değer saklı değerle değiştirilir. Arada yapılan yazmalar korunur (2027-01-01'de değişti, #133):
+  - `update`, saklı değere sırayla yeniden uygulanır. Saklı değer gelene kadar hiçbir şey kaydedilmez; gelince sonuç hemen kaydedilir. Fonksiyon iki kez çalışabilir, bu yüzden yan etkisiz olmalıdır (dartdoc ve rehber söyler). Saklı değerde hata fırlatan bir `update` bildirilir ve atlanır; saklı değer ve öbür `update`'ler kalır.
+  - `set` saklı değeri geçer ve kaydedilir; ondan sonraki `update`'ler `set` edilen değere uygulanmış olarak kalır.
+  - Okuma başarısız olursa 6. madde geçerlidir: hata bildirilir, `update`'ler `initial`'a uygulanmış olarak kalır ve kaydedilir.
+  - **Eski karar** her yazmada kullanıcının değerini tutuyordu. `update` için bu değer `initial`'dan hesaplanmıştır: ilk anda sepete ürün eklemek, saklı sepeti tek ürünle değiştiriyordu (örnek mağaza uygulaması buldu).
+  - **Yeniden açma (#135):** bir state kapanırken (anahtarlı node bırakılınca, container dispose edilince) başlayan kayıt ya da bekleyen `update` bitmeden aynı anahtar yeniden açılırsa, async okuma onu bekler ve yeni kayıt ondan sonra başlar. Senkron cevap veren depo ve codec beklemez: ilk kare varsayılanı göstermemelidir.
 - **Geri yükleme bir yazma değildir:** saklı değer yeniden diske yazılmaz.
 
 **6. Hata.** Depo okuma, çözme ya da migrasyon hatası:
@@ -80,6 +85,7 @@ Bu elle yazımda dört eksik var:
 
 ## Doğrulama
 - **Birim testleri:** her karar maddesi için, sahte saat ile (debounce).
+- **Property testi (geri yüklemeden önceki yazmalar):** rastgele depo gecikmesi, `update`, `set`, `hidden` ve yeniden açma ile hiçbir `update`'in ve saklı değerin kaybolmadığı.
 - **Property testi:** rastgele yazmalar, gecikmeli ve başarısız depo yazmaları, `hidden` ve dispose ile INV-45'in ilk iki maddesini sınar: diskteki son değer son değerdir, `hidden`'dan sonra başlamamış yazma kalmaz.
 - **Dogfood:** orvo news'in yer imleri, okundu bilgisi ve teması `persisted` ile yazılır, eski anahtarlar sürüm 0 olarak devralınır.
 - **Karşılaştırma:** hydrated_bloc 11.0.1 ile migrasyon senaryosu.

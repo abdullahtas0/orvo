@@ -369,6 +369,8 @@ final class _Persist<T> implements Persist {
 /// - An asynchronous store restores a moment after the first read; wrap it
 ///   in a [PreloadedPersistStore] before `runApp` to have the saved values
 ///   from the first frame.
+///   Until then a `ref.set` wins over the saved value, and a `ref.update`
+///   is applied to it when it arrives.
 /// - The result is an ordinary state: `ref.set`, `ref.update`, `family`
 ///   and overrides work as for any state. An override replaces it, without
 ///   persistence.

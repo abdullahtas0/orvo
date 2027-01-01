@@ -2357,7 +2357,10 @@ Widget app(Prefs prefs, Widget child) => OrvoScope(
 );
 ```
 
-A store that answers `read` synchronously (like `SharedPreferencesWithCache`, or hive) restores values before anything reads them, so the first frame already shows the saved theme. An asynchronous store (secure storage) restores them a moment later: the state starts from its initial value, and the saved value replaces it when it arrives, unless the user changed it in the meantime.
+A store that answers `read` synchronously (like `SharedPreferencesWithCache`, or hive) restores values before anything reads them, so the first frame already shows the saved theme. An asynchronous store (secure storage) restores them a moment later: the state starts from its initial value, and the saved value replaces it when it arrives. What the user does in between is kept:
+
+- `ref.update` runs again on the saved value, so an item added to a cart in the first moment is added to the saved cart. Nothing is saved until then. The function can therefore run twice: compute the new value from its argument, and do nothing else in it.
+- `ref.set` wins over the saved value. Use `ref.update` whenever the new value depends on the old one: `ref.set(cart.to([...ref.read(cart), item]))` in that first moment replaces the saved cart with one item.
 
 To have saved values in the first frame over an asynchronous store, read them before `runApp` with `PreloadedPersistStore`. The theme, the language and an app lock are then right from the start:
 
