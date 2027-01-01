@@ -3,13 +3,15 @@
 //   flutter drive --profile -d macos \
 //     --driver=test_driver/perf_driver.dart \
 //     --target=integration_test/rebuild_test.dart
-import 'dart:ui' show FrameTiming;
+import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:orvo_flutter_benchmarks/busy.dart';
 import 'package:orvo_flutter_benchmarks/main.dart';
 import 'package:orvo_flutter_benchmarks/order.dart';
+import 'package:orvo_flutter_benchmarks/writes.dart';
 
 const int frames = 120;
 
@@ -22,6 +24,12 @@ const String _libNames = String.fromEnvironment(
 /// Changes the order from run to run (see [balancedOrder]).
 const int _round = int.fromEnvironment('BENCH_ROUND');
 
+/// Keeps the UI thread busy between the frames of a measurement: for a phone,
+/// whose clock speed follows the load (see [BusyThread]). Not between the
+/// measurements: it would slow down reading the timeline, from seconds to
+/// minutes.
+const bool _busy = bool.fromEnvironment('BENCH_BUSY');
+
 final List<Lib> _libs = balancedOrder([
   for (final name in _libNames.split(',')) Lib.values.byName(name),
 ], _round);
@@ -29,13 +37,20 @@ final List<Lib> _libs = balancedOrder([
 /// Waits until the engine has reported the frames drawn so far: it sends
 /// them in batches, at most 100 ms apart in profile mode, after their raster.
 /// With [builds], waits for all [frames] of them, for at most 5 seconds.
-Future<void> _reportedFrames([List<int>? builds]) async {
+Future<void> _reportedFrames([List<FrameTiming>? builds]) async {
   await Future<void>.delayed(const Duration(milliseconds: 500));
   if (builds == null) return;
   for (var i = 0; i < 45 && builds.length < frames; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 }
+
+/// When the build of a frame started, in microseconds since the epoch: the
+/// phone's clock speed is recorded with the same clock (tool/phone.py).
+int _startOf(FrameTiming t) =>
+    t.timestampInMicroseconds(FramePhase.rasterFinishWallTime) -
+    t.timestampInMicroseconds(FramePhase.rasterFinish) +
+    t.timestampInMicroseconds(FramePhase.buildStart);
 
 /// How often a measurement is repeated when the engine did not report every
 /// frame. A phone can drop one (Huawei P40 Pro: 118 of 120 reported).
@@ -68,10 +83,19 @@ void main() {
   });
 
   for (final workload in Workload.values) {
+    // The first measurement of a workload got a lower clock on the phone
+    // (Huawei P40 Pro: 2.5 GHz, all others 2.9). So one is made and not
+    // used; the real one of this library replaces its timeline.
+    if (_busy) {
+      testWidgets('${workload.name}: not used', (tester) async {
+        await _measure(tester, binding, workload, _libs.first, [], []);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
     for (final lib in _libs) {
       testWidgets('${workload.name} of $cellCount cells per frame: '
           '${lib.name}', (tester) async {
-        final builds = <int>[];
+        final builds = <FrameTiming>[];
         final writes = <int>[];
         var repeats = -1;
         do {
@@ -84,7 +108,12 @@ void main() {
         expect(builds, hasLength(frames));
         binding.reportData!['repeats_${workload.name}_${lib.name}'] = repeats;
         binding.reportData!['writes_${workload.name}_${lib.name}'] = writes;
-        binding.reportData!['builds_${workload.name}_${lib.name}'] = builds;
+        binding.reportData!['builds_${workload.name}_${lib.name}'] = [
+          for (final t in builds) t.buildDuration.inMicroseconds,
+        ];
+        binding.reportData!['starts_${workload.name}_${lib.name}'] = [
+          for (final t in builds) _startOf(t),
+        ];
         final last = (100 + frames - 1).toString();
         switch (workload) {
           case Workload.all:
@@ -118,11 +147,13 @@ Future<void> _measure(
   Workload workload,
   Lib lib,
   List<int> writes,
-  List<int> builds,
+  List<FrameTiming> builds,
 ) async {
   late Update update;
   await tester.pumpWidget(buildBenchApp(lib, workload, (u) => update = u));
   await tester.pumpAndSettle();
+  // From the warm-up on: the clock needs a moment to go up.
+  final busy = _busy ? BusyThread() : null;
   // Warm up.
   for (var round = 1; round <= 20; round++) {
     update(round);
@@ -133,12 +164,11 @@ Future<void> _measure(
   // the semantics (RendererBinding.drawFrame), and it had only 89 to 102 of
   // bloc's 120 frames.
   await _reportedFrames();
-  void onTimings(List<FrameTiming> timings) =>
-      builds.addAll([for (final t in timings) t.buildDuration.inMicroseconds]);
+  final onTimings = builds.addAll;
   binding.addTimingsCallback(onTimings);
   // The writes run before each frame, outside the traced frame build, so they
   // are timed separately: the update call and the microtasks it queued (bloc
-  // delivers state changes in a microtask).
+  // delivers state changes in microtasks).
   final sw = Stopwatch();
   await binding.traceAction(
     () async {
@@ -147,11 +177,13 @@ Future<void> _measure(
           ..reset()
           ..start();
         update(round);
-        await Future<void>.microtask(() {});
+        await writesDelivered();
         sw.stop();
         writes.add(sw.elapsedMicroseconds);
         await tester.pump();
       }
+      // Here, not after traceAction: that also reads the timeline.
+      busy?.stop();
     },
     // 'all' would include the VM API stream, whose events overflow the
     // timeline buffer and push out the frame events.

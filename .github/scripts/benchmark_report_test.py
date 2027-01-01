@@ -141,7 +141,7 @@ class BenchmarkReport(unittest.TestCase):
         page = report.page(data)
         for text in ['Phone Y (chip Z), Android 10, profile mode',
                      '## Frame cost', '| 6.00 to 11.00 ms |', '1.13.0',
-                     'tool/phone.py', 'one phone']:
+                     'tool/phone.py', 'one phone', 'keeps the UI thread busy']:
             self.assertIn(text, page)
         for text in ["GitHub's machine", 'Linux', 'not a phone',
                      'One feature', 'Run workflow', 'runs/']:

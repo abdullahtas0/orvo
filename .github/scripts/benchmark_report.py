@@ -196,6 +196,10 @@ def page(data):
             *out,
             '- It is one phone. Compare the libraries within one table, not the '
             'milliseconds with another device.',
+            '- Between frames the benchmark keeps the UI thread busy. A phone '
+            'lowers its clock speed when an app has little to do, and the '
+            'library that does the least would get the slowest CPU. In an app '
+            'that waits between frames, a frame can take longer than here.',
             ''])
     out += [
         '- It runs on a shared Linux machine, not a phone. Compare the '

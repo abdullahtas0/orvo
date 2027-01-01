@@ -10,7 +10,8 @@ Three workloads run per library:
 - 100 separate writes per frame.
 
 The integration test runs 20 warm-up frames, then traces 120 frames. It
-times the writes before each frame (with the microtasks they queue), and
+times the writes before each frame (until all of them are delivered to the
+widgets, `lib/writes.dart`), and
 reads the frame build time from the timeline.
 
 ```sh
@@ -40,6 +41,12 @@ branch. `--dart-define=BENCH_LIBS=plain,orvo` chooses the libraries and
 debugging on): 10 runs in the same balanced order, and the same report with
 the phone's name. It keeps the screen on, waits until the phone has cooled
 down before each run, and removes the app afterwards.
+
+A phone lowers its clock speed when a thread waits, so the library that does
+the least would be measured on the slowest CPU. The APKs are therefore built
+with `--dart-define=BENCH_BUSY=true`, which keeps the UI thread busy between
+frames (`lib/busy.dart`). `--clock` records the clock speeds during the
+measurement, to check that. `--resume` goes on after the cable came loose.
 
 ```sh
 python3 tool/phone.py --name "Huawei P40 Pro (Kirin 990)" out
