@@ -1,4 +1,4 @@
-## Unreleased
+## 1.5.1
 
 - `orvo_action_without_policy` also reports an action that a method of the same file starts, when the method is the event handler (`onPressed: _pay`) or is called by one (`onPressed: () => _pay(ref)`). It no longer reports a handler that checks right before the start that the action is not running, such as `if (ref.read(pay).isLoading) return;` (orvo issue #106).
 - README: when the plugin does not run although it is set up (orvo issue #105).

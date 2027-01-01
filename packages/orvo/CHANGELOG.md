@@ -1,4 +1,4 @@
-## Unreleased
+## 1.14.0
 
 - `action(..., concurrencyKey: (item) => item.id)` applies the concurrency policy per key instead of to all calls together: two likes in a list are sent at the same time, two taps on one like in order. Issue #113 ([ADR-0053](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0053-anahtar-basina-eszamanlilik.md)).
 - `action.queued(changes: (id) => [story(id).change(...)])`: what a call in an `offlineQueue` changes on screen shows while the call is queued, also on screens opened later and after a restart. It is undone if the call is discarded, and stays until the reload's data arrives if it succeeds. Issue #107 ([ADR-0054](https://github.com/abdullahtas0/orvo/blob/main/docs/adr/0054-kuyruktaki-cagrinin-degisikligi.md)).

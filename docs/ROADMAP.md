@@ -20,6 +20,7 @@ orvo's public API only grows within 1.x: nothing is removed or changes meaning (
 | 1.11 | An async value nothing watches is stale until it is read or watched: a change or `invalidate` does not run it, and the next read gets the new load |
 | 1.12 | Failed loads, pages and actions reach a `GraphObserver`; `ref.setData` and `optimistic(reload: false)` without a reload; `keepPrevious: false` for data that belongs to an account; `paged` retries and is released after its cache time; a migration section on riverpod mappings that behave differently |
 | 1.13 | `query(refetchIntervalFor:)`: polling that depends on the data and stops when the result is final; `keepPrevious: false` drops the old data also when nothing on screen watches the value |
+| 1.14 | `action(concurrencyKey:)`: the concurrency policy per item instead of for all calls; `action.queued(changes:)`: what an offline call changes shows at once and after a restart; an `offlineQueue` no longer loses or writes over stored calls |
 
 Details: [CHANGELOG](../packages/orvo/CHANGELOG.md).
 
