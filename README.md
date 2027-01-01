@@ -508,10 +508,10 @@ Speed is not the reason to choose orvo; the behavior above is. This is what orvo
 
 | Added per frame | 100 cells written | One cell written | Every cell written |
 |---|---|---|---|
-| Linux desktop, AMD EPYC 9V74 | +0.17 ms | -0.01 ms | +1.00 ms on 19.82 ms |
-| Huawei P40 Pro, Android 10 | -0.06 ms | +0.14 ms | +0.53 ms on 37.84 ms |
+| Linux desktop, Intel Xeon 8370C | +0.02 ms | -0.02 ms | +0.48 ms on 22.42 ms |
+| Huawei P40 Pro, Android 10 | not reliable | +0.14 ms | +0.53 ms on 37.84 ms |
 
-<sub>orvo 1.13.0, Flutter 3.50.4, profile mode, 2026-12-31. The difference within each run, then the median of 10 runs; a value near zero, also a negative one, is within the noise.</sub>
+<sub>orvo 1.13.0, Flutter 3.50.4, profile mode, 2026-12-31 (phone) and 2027-01-01. The difference within each run, then the median of 10 runs; a value near zero, also a negative one, is within the noise. Not reliable: the phone changed its clock speed during that test.</sub>
 
 The [benchmark page](https://github.com/abdullahtas0/orvo/tree/main/packages/orvo/benchmark) has every table and the method, also next to other libraries, and [the latest measurement](https://github.com/abdullahtas0/orvo/tree/benchmark-results) is repeated every week.
 

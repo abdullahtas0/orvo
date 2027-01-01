@@ -272,7 +272,9 @@ def page(compare, keyed, memory, date, machine):
             '1000 cells each show their own value. bloc is written in two ways: one `Cubit` with the whole list, which copies it on every change and runs every `BlocSelector`, and a `Cubit` per cell. '
             'Time per frame: the writes, then the frame build on the UI thread. '
             'The [public benchmark](https://github.com/abdullahtas0/orvo/tree/benchmark-results) measures this again every week. '
-            'Method and analysis: [RESULTS.md, round 16](RESULTS.md#round-16-2026-12-31-orvo-bloc-and-riverpod-on-githubs-machine); '
+            'With 100 writes to one list, all 1000 selectors run 100 times per frame. '
+            'Method: [RESULTS.md, round 16](RESULTS.md#round-16-2026-12-31-orvo-bloc-and-riverpod-on-githubs-machine); '
+            'analysis: [round 18](RESULTS.md#round-18-2027-01-01-all-writes-timed-and-the-clock-of-the-phone); '
             'provider and signals: [round 8](RESULTS.md#round-8-2026-12-03-flutter-widgets-with-bloc-and-provider); '
             'code: `packages/orvo_flutter_benchmarks`; chart: `tool/frame_chart.py`.\n\n'
         )

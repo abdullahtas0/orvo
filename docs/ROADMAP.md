@@ -26,7 +26,7 @@ Details: [CHANGELOG](../packages/orvo/CHANGELOG.md).
 ## Next
 
 - More `orvo_lint` rules, as real projects show which mistakes are common.
-- Frame costs on an iPhone (#112), and a steadier measurement on Android (#114).
+- Frame costs on an iPhone (#112).
 
 ## Staying current with Flutter and Dart
 
