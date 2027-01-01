@@ -1,5 +1,5 @@
 """The Flutter frame costs on the benchmark page (orvo,
-bloc, riverpod and Flutter alone; RESULTS round 16).
+bloc, riverpod and Flutter alone; RESULTS rounds 16 and 18).
 
     python3 tool/frame_chart.py REPORT.json
 
@@ -95,7 +95,7 @@ def main():
             f"{data['machine']} · {data['date']}",
             title='Time per frame: Flutter alone, orvo, bloc, riverpod',
             footnote='Lower is better. "bloc, cells": a Cubit per cell. "bloc, one list": one Cubit '
-                     'with the list. Method: packages/orvo/benchmark/RESULTS.md, round 16.',
+                     'with the list. Method: packages/orvo/benchmark/RESULTS.md, round 18.',
         )
         path = charts / f'flutter-{theme}.svg'
         path.write_text(text)

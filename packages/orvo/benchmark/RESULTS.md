@@ -524,6 +524,8 @@ Peak memory per node (20k nodes, 3 runs, baseline subtracted): orvo 376 bytes (r
 
 ## Round 8 (2026-12-03): Flutter widgets, with bloc and provider
 
+> **Corrected in [round 18](#round-18-2027-01-01-all-writes-timed-and-the-clock-of-the-phone):** the 100-writes numbers of bloc with one list are too low. Most of its work was not timed (#129). The other numbers are not affected.
+
 **Why:** bloc and provider were missing from the timing benchmarks. Their update models need Flutter: bloc delivers state on a stream, and provider notifies through the widget tree. So all five libraries now run the same app in `packages/orvo_flutter_benchmarks`.
 
 **The app.** There are 1000 cells, each showing its own value, written the way each library's docs model a list:
@@ -749,6 +751,8 @@ CI runs the same test on Linux (xvfb) and writes the table to the job summary.
 
 ## Round 16 (2026-12-31): orvo, bloc and riverpod on GitHub's machine
 
+> **Corrected in [round 18](#round-18-2027-01-01-all-writes-timed-and-the-clock-of-the-phone):** the 100-writes numbers of bloc with one list are too low. Most of its work was not timed (#129). The other numbers are not affected.
+
 The first full run of the public benchmark (`.github/workflows/benchmark.yml`, design: `specs/001-public-benchmark`). The page on the [`benchmark-results`](https://github.com/abdullahtas0/orvo/tree/benchmark-results) branch is replaced every week; this round keeps the first result: [run 52947156957](https://github.com/abdullahtas0/orvo/actions/runs/52947156957).
 
 **What is new against round 8:** a baseline without a package, a `Cubit` per cell next to the `Cubit` with the list, riverpod's `Notifier` instead of `StateProvider`, 10 runs in a balanced order, and every frame's build time from the engine.
@@ -773,6 +777,8 @@ The first full run of the public benchmark (`.github/workflows/benchmark.yml`, d
 **Limits:** a shared Linux machine, not a phone; many small updates on one screen; written by orvo's author.
 
 ## Round 17 (2026-12-31): the same benchmark on a phone, and a second run on GitHub
+
+> **Corrected in [round 18](#round-18-2027-01-01-all-writes-timed-and-the-clock-of-the-phone):** the 100-writes numbers of bloc with one list are too low. Most of its work was not timed (#129). The cause of the noise with 100 writes on the phone is also there (#114).
 
 **On the phone:** a Huawei P40 Pro (Kirin 990, Android 10, a 2020 flagship), the APKs of commit `58b8650`, profile mode, Flutter 3.50.4, orvo 1.13.0, flutter_riverpod 3.5.0, flutter_bloc 9.1.4. 10 runs in a balanced order with `packages/orvo_flutter_benchmarks/tool/phone.py`; the battery was at 31 to 35 °C before each run, and no measurement had to be repeated. The page and every run: [`phone/`](phone/README.md).
 
@@ -805,3 +811,32 @@ The first full run of the public benchmark (`.github/workflows/benchmark.yml`, d
 **What a frame time covers:** the writes and the build, until the picture goes to the raster thread. The semantics that follow are not in it; the test turns them on, and they are the same for every library.
 
 **Limits:** one phone, and not a mid-range one of today; many small updates on one screen; written by orvo's author.
+
+## Round 18 (2027-01-01): all writes timed, and the clock of the phone
+
+**Why:** two errors of the frame benchmark, both in the workload with 100 separate writes.
+
+**1. Work that was not timed (#129).** The stopwatch stopped one microtask after the writes. A bloc stream delivers one state per subscription and microtask, so after 100 writes to one `Cubit` with 1000 `BlocSelector`s only 1,000 of 100,000 deliveries were timed. Now the benchmark waits until all are delivered, equally long for every library (`packages/orvo_flutter_benchmarks/lib/writes.dart`). A test checks for every library and workload that no work is left.
+
+**The full run on GitHub** ([run 53063062664](https://github.com/abdullahtas0/orvo/actions/runs/53063062664), Intel Xeon Platinum 8370C, commit `c1f9882`, 10 runs, versions as in round 16). Added to plain Flutter per frame, mean of the paired differences with the 95% confidence interval, in ms:
+
+| Library | 100 separate writes | One cell | Every cell |
+|---|---|---|---|
+| orvo | -0.03 ±0.20 | -0.03 ±0.08 | +0.45 ±0.54 |
+| bloc, a `Cubit` per cell | +0.12 ±0.16 | -0.05 ±0.06 | +0.89 ±0.35 |
+| riverpod, a `Notifier` per cell | +0.50 ±0.24 | +0.00 ±0.09 | +4.72 ±0.37 |
+| bloc, one `Cubit` with the list | +85.01 ±1.91 | +1.34 ±0.12 | +1.96 ±0.49 |
+
+**Reading:**
+- **bloc with one list and 100 writes** takes 92 ms per frame, 12× orvo's time, and not 2.64×. Each write copies the list and runs every selector: 100,000 selector calls per frame.
+- **That is the cost of one list in one `Cubit`, not of bloc.** A `Cubit` per cell is level with orvo in all three workloads. Writes that are made together can also be one `emit`; this workload stands for events that arrive one by one.
+- **riverpod** was slower than orvo in 10 of 10 runs with 100 writes (1.08×) and with every cell (1.19×). With one cell there is no difference.
+- **The other numbers** agree with rounds 16 and 17: the change affects only this one cell of the table.
+- **For orvo:** nothing here calls for a change of the core.
+
+**2. The clock of the phone (#114).** 10 runs on the Huawei P40 Pro with the clock of every CPU recorded (`phone.py --clock`), before the change below:
+- With 100 writes the UI thread has little to do, and the fastest CPU was at 1.55 to 2.07 GHz, except for bloc with one list, at 2.6 to 2.8 GHz. With every cell written all libraries were at 2.8 GHz, so that comparison was fair.
+- For orvo the spread of the runs (standard deviation / mean) is 9.0% in time and 3.2% in clock cycles; for riverpod 8.2% and 3.0%; for bloc with a `Cubit` per cell 8.6% and 2.1%. So the step within a measurement was the clock.
+- The benchmark now keeps the UI thread busy between the frames on a phone. In a trial of 2 runs 27 of 30 measurements were at 2.86 GHz. The full measurement with this change is still to be made; until then the phone's table for 100 writes is the one of round 17.
+
+**Limits:** a shared Linux machine, not a phone, and another CPU than in round 16: compare within one table. Many small updates on one screen; written by orvo's author.

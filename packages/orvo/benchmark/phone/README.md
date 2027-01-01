@@ -6,6 +6,8 @@ The same Flutter app, written with each library and measured on one phone by han
 - **Versions:** orvo 1.13.0, flutter_riverpod 3.5.0, flutter_bloc 9.1.4, Flutter 3.50.4
 - **Machine:** Huawei P40 Pro (Kirin 990), Android 10, profile mode
 
+> **Known error:** with 100 separate writes, bloc with one list is shown faster than it is, and the clock of the phone was not the same for every library ([round 18](../RESULTS.md#round-18-2027-01-01-all-writes-timed-and-the-clock-of-the-phone)). A new measurement will replace this page.
+
 ## Frame cost
 
 1000 cells each show their own value. The time is what one frame costs on the UI thread: the writes, then the frame build, until the picture goes to the raster thread. Lower is better, and the fastest is first.

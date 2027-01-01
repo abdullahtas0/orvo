@@ -1,61 +1,61 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="412" viewBox="0 0 1200 412" role="img" aria-label="Time per frame: Flutter alone, orvo, bloc, riverpod">
-<title>Time per frame: Flutter alone, orvo, bloc, riverpod: 1000 cells · median of 10 runs · AMD EPYC 9V74 80-Core Processor (4 cores) · 2026-12-31</title>
+<title>Time per frame: Flutter alone, orvo, bloc, riverpod: 1000 cells · median of 10 runs · Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz (4 cores) · 2027-01-01</title>
 <rect width="100%" height="100%" fill="#0D1117"/>
 <text x="32" y="50" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="26" font-weight="700" fill="#E6EDF3">Time per frame: Flutter alone, orvo, bloc, riverpod</text>
-<text x="32" y="80" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#8B949E">1000 cells · median of 10 runs · AMD EPYC 9V74 80-Core Processor (4 cores) · 2026-12-31</text>
+<text x="32" y="80" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#8B949E">1000 cells · median of 10 runs · Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz (4 cores) · 2027-01-01</text>
 <rect x="32.0" y="104" width="365.3" height="256" rx="12" fill="#161B22" stroke="#30363D"/>
 <text x="52.0" y="138" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#E6EDF3">100 separate writes per frame</text>
 <text x="52.0" y="160" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">writes + frame build</text>
 <text x="146.0" y="199" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">Flutter alone</text>
-<path d="M156.0,184 h48.6 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-48.6 z" fill="#7C8794"/>
-<text x="216.6" y="199" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">6.07 ms</text>
+<path d="M156.0,184 h7.8 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-7.8 z" fill="#7C8794"/>
+<text x="175.8" y="199" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">7.60 ms</text>
 <text x="146.0" y="233" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">orvo</text>
-<path d="M156.0,218 h49.9 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-49.9 z" fill="#E8590C"/>
-<text x="217.9" y="233" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">6.22 ms</text>
+<path d="M156.0,218 h7.8 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-7.8 z" fill="#E8590C"/>
+<text x="175.8" y="233" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">7.57 ms</text>
 <text x="146.0" y="267" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">bloc, cells</text>
-<path d="M156.0,252 h49.6 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-49.6 z" fill="#7C8794"/>
-<text x="217.6" y="267" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">6.18 ms</text>
+<path d="M156.0,252 h8.0 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-8.0 z" fill="#7C8794"/>
+<text x="176.0" y="267" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">7.71 ms</text>
 <text x="146.0" y="301" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">riverpod</text>
-<path d="M156.0,286 h53.5 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-53.5 z" fill="#7C8794"/>
-<text x="221.5" y="301" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">6.64 ms</text>
+<path d="M156.0,286 h8.6 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-8.6 z" fill="#7C8794"/>
+<text x="176.6" y="301" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">8.10 ms</text>
 <text x="146.0" y="335" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">bloc, one list</text>
 <path d="M156.0,320 h139.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-139.3 z" fill="#7C8794"/>
-<text x="307.3" y="335" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">16.54 ms</text>
+<text x="307.3" y="335" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">92.26 ms</text>
 <rect x="417.3" y="104" width="365.3" height="256" rx="12" fill="#161B22" stroke="#30363D"/>
 <text x="437.3" y="138" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#E6EDF3">One cell written per frame</text>
 <text x="437.3" y="160" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">writes + frame build</text>
 <text x="531.3" y="199" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">Flutter alone</text>
-<path d="M541.3,184 h93.5 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-93.5 z" fill="#7C8794"/>
-<text x="646.9" y="199" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">3.64 ms</text>
+<path d="M541.3,184 h105.2 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-105.2 z" fill="#7C8794"/>
+<text x="658.5" y="199" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">4.28 ms</text>
 <text x="531.3" y="233" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">orvo</text>
-<path d="M541.3,218 h93.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-93.3 z" fill="#E8590C"/>
-<text x="646.6" y="233" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">3.63 ms</text>
+<path d="M541.3,218 h103.9 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-103.9 z" fill="#E8590C"/>
+<text x="657.2" y="233" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">4.23 ms</text>
 <text x="531.3" y="267" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">bloc, cells</text>
-<path d="M541.3,252 h91.1 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-91.1 z" fill="#7C8794"/>
-<text x="644.4" y="267" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">3.55 ms</text>
+<path d="M541.3,252 h103.6 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-103.6 z" fill="#7C8794"/>
+<text x="657.0" y="267" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">4.22 ms</text>
 <text x="531.3" y="301" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">riverpod</text>
-<path d="M541.3,286 h94.1 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-94.1 z" fill="#7C8794"/>
-<text x="647.4" y="301" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">3.66 ms</text>
+<path d="M541.3,286 h105.2 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-105.2 z" fill="#7C8794"/>
+<text x="658.5" y="301" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">4.28 ms</text>
 <text x="531.3" y="335" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">bloc, one list</text>
 <path d="M541.3,320 h139.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-139.3 z" fill="#7C8794"/>
-<text x="692.7" y="335" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">5.35 ms</text>
+<text x="692.7" y="335" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">5.62 ms</text>
 <rect x="802.7" y="104" width="365.3" height="256" rx="12" fill="#161B22" stroke="#30363D"/>
 <text x="822.7" y="138" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#E6EDF3">Every cell written per frame</text>
 <text x="822.7" y="160" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">writes + frame build</text>
 <text x="916.7" y="199" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">Flutter alone</text>
-<path d="M926.7,184 h108.0 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-108.0 z" fill="#7C8794"/>
-<text x="1046.7" y="199" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">19.82 ms</text>
+<path d="M926.7,184 h114.1 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-114.1 z" fill="#7C8794"/>
+<text x="1052.8" y="199" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">22.42 ms</text>
 <text x="916.7" y="233" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">orvo</text>
-<path d="M926.7,218 h114.1 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-114.1 z" fill="#E8590C"/>
-<text x="1052.7" y="233" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">20.89 ms</text>
+<path d="M926.7,218 h117.0 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-117.0 z" fill="#E8590C"/>
+<text x="1055.7" y="233" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#E6EDF3">22.97 ms</text>
 <text x="916.7" y="267" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">bloc, cells</text>
-<path d="M926.7,252 h114.0 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-114.0 z" fill="#7C8794"/>
-<text x="1052.7" y="267" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">20.88 ms</text>
+<path d="M926.7,252 h119.6 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-119.6 z" fill="#7C8794"/>
+<text x="1058.3" y="267" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">23.46 ms</text>
 <text x="916.7" y="301" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">riverpod</text>
 <path d="M926.7,286 h139.3 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-139.3 z" fill="#7C8794"/>
-<text x="1078.0" y="301" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">25.36 ms</text>
+<text x="1078.0" y="301" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">27.20 ms</text>
 <text x="916.7" y="335" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">bloc, one list</text>
-<path d="M926.7,320 h124.7 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-124.7 z" fill="#7C8794"/>
-<text x="1063.4" y="335" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">22.77 ms</text>
-<text x="32" y="392" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">Lower is better. "bloc, cells": a Cubit per cell. "bloc, one list": one Cubit with the list. Method: packages/orvo/benchmark/RESULTS.md, round 16.</text>
+<path d="M926.7,320 h124.0 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 h-124.0 z" fill="#7C8794"/>
+<text x="1062.7" y="335" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#E6EDF3">24.29 ms</text>
+<text x="32" y="392" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8B949E">Lower is better. "bloc, cells": a Cubit per cell. "bloc, one list": one Cubit with the list. Method: packages/orvo/benchmark/RESULTS.md, round 18.</text>
 </svg>

@@ -1,94 +1,96 @@
 {
-  "date": "2026-12-31",
-  "machine": "AMD EPYC 9V74 80-Core Processor (4 cores)",
+  "date": "2027-01-01",
+  "machine": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz (4 cores)",
   "flutter": "3.50.4",
   "versions": {
     "orvo": "1.13.0",
     "flutter_riverpod": "3.5.0",
-    "flutter_bloc": "9.1.4"
+    "flutter_bloc": "9.1.4",
+    "riverpod": "3.5.0",
+    "bloc": "9.2.3"
   },
   "run_count": 10,
-  "run_url": "https://github.com/abdullahtas0/orvo/actions/runs/52947156957",
+  "run_url": "https://github.com/abdullahtas0/orvo/actions/runs/53063062664",
   "results": {
     "burst": {
-      "plain": {
-        "frame_ms": 6.07,
-        "added": "\u2013",
-        "against_orvo": "no clear difference (faster in 8 of 10)"
-      },
-      "blocPerCell": {
-        "frame_ms": 6.18,
-        "added": "+0.14 ms",
-        "against_orvo": "no clear difference (slower in 6 of 10)"
-      },
       "orvo": {
-        "frame_ms": 6.22,
-        "added": "+0.17 ms",
+        "frame_ms": 7.57,
+        "added": "+0.02 ms",
         "against_orvo": "1\u00d7"
       },
+      "plain": {
+        "frame_ms": 7.6,
+        "added": "\u2013",
+        "against_orvo": "no clear difference (slower in 5 of 10)"
+      },
+      "blocPerCell": {
+        "frame_ms": 7.71,
+        "added": "+0.05 ms",
+        "against_orvo": "no clear difference (slower in 8 of 10)"
+      },
       "riverpodNotifier": {
-        "frame_ms": 6.64,
+        "frame_ms": 8.1,
         "added": "+0.54 ms",
-        "against_orvo": "no clear difference (slower in 9 of 10)"
+        "against_orvo": "1.08\u00d7 (slower in 10 of 10)"
       },
       "bloc": {
-        "frame_ms": 16.54,
-        "added": "+10.28 ms",
-        "against_orvo": "2.64\u00d7 (slower in 10 of 10)"
+        "frame_ms": 92.26,
+        "added": "+84.70 ms",
+        "against_orvo": "12.17\u00d7 (slower in 10 of 10)"
       }
     },
     "one": {
       "blocPerCell": {
-        "frame_ms": 3.55,
-        "added": "-0.08 ms",
+        "frame_ms": 4.22,
+        "added": "-0.06 ms",
         "against_orvo": "no clear difference (faster in 7 of 10)"
       },
       "orvo": {
-        "frame_ms": 3.63,
-        "added": "-0.01 ms",
+        "frame_ms": 4.23,
+        "added": "-0.02 ms",
         "against_orvo": "1\u00d7"
       },
-      "plain": {
-        "frame_ms": 3.64,
-        "added": "\u2013",
-        "against_orvo": "no clear difference (slower in 5 of 10)"
-      },
       "riverpodNotifier": {
-        "frame_ms": 3.66,
-        "added": "+0.04 ms",
-        "against_orvo": "no clear difference (faster in 6 of 10)"
+        "frame_ms": 4.28,
+        "added": "+0.02 ms",
+        "against_orvo": "no clear difference (slower in 6 of 10)"
+      },
+      "plain": {
+        "frame_ms": 4.28,
+        "added": "\u2013",
+        "against_orvo": "no clear difference (slower in 6 of 10)"
       },
       "bloc": {
-        "frame_ms": 5.35,
-        "added": "+1.77 ms",
-        "against_orvo": "1.49\u00d7 (slower in 10 of 10)"
+        "frame_ms": 5.62,
+        "added": "+1.29 ms",
+        "against_orvo": "1.33\u00d7 (slower in 10 of 10)"
       }
     },
     "all": {
       "plain": {
-        "frame_ms": 19.82,
+        "frame_ms": 22.42,
         "added": "\u2013",
-        "against_orvo": "0.95\u00d7 (faster in 10 of 10)"
-      },
-      "blocPerCell": {
-        "frame_ms": 20.88,
-        "added": "+1.26 ms",
-        "against_orvo": "no clear difference (slower in 5 of 10)"
+        "against_orvo": "no clear difference (faster in 9 of 10)"
       },
       "orvo": {
-        "frame_ms": 20.89,
-        "added": "+1.00 ms",
+        "frame_ms": 22.97,
+        "added": "+0.48 ms",
         "against_orvo": "1\u00d7"
       },
+      "blocPerCell": {
+        "frame_ms": 23.46,
+        "added": "+0.88 ms",
+        "against_orvo": "no clear difference (slower in 8 of 10)"
+      },
       "bloc": {
-        "frame_ms": 22.77,
-        "added": "+2.73 ms",
-        "against_orvo": "1.09\u00d7 (slower in 10 of 10)"
+        "frame_ms": 24.29,
+        "added": "+1.89 ms",
+        "against_orvo": "1.07\u00d7 (slower in 10 of 10)"
       },
       "riverpodNotifier": {
-        "frame_ms": 25.36,
-        "added": "+5.66 ms",
-        "against_orvo": "1.23\u00d7 (slower in 10 of 10)"
+        "frame_ms": 27.2,
+        "added": "+4.64 ms",
+        "against_orvo": "1.19\u00d7 (slower in 10 of 10)"
       }
     }
   }
